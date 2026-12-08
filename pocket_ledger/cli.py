@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from pocket_ledger.account_transfers import Ledger as AccountLedger
 from pocket_ledger.recurring_bills import Ledger
 
 _CADENCE_LABEL = {"weekly": "每周", "monthly": "每月", "yearly": "每年"}
@@ -37,6 +38,7 @@ def add_recurring_commands(commands):
     add_tx.add_argument("--description", required=True, help="交易说明")
     add_tx.add_argument("--amount", required=True, type=_cents, help="金额；支出用负数，例如 -128.50")
     add_tx.add_argument("--category", default="未分类", help="交易分类，默认未分类")
+    add_tx.add_argument("--account", type=int, help="归属账户编号；省略时保留为未归属账目")
     _db_option(add_tx)
     list_tx = actions.add_parser("list", help="查看真实交易")
     _db_option(list_tx)
@@ -91,11 +93,14 @@ def run_recurring_command(args, db_path: str | Path) -> int:
     if args.command in ("transaction", "tx"):
         if args.transaction_action == "add":
             tx_date = date.fromisoformat(args.date)
-            transaction = ledger.add_transaction(tx_date, args.description, args.amount, args.category)
+            transaction = AccountLedger(db_path).add_transaction(
+                tx_date, args.description, args.amount, args.category, args.account
+            )
             print(f"已记录真实交易 #{transaction['id']}：{args.description}，{_money(args.amount)}")
         else:
-            for item in ledger.list_transactions():
-                print(f"#{item['id']} {item['date']}｜{item['description']}｜{_money(item['amount_cents'])}｜{item['category']}")
+            for item in AccountLedger(db_path).transactions():
+                account = item["account_name"] or "未归属"
+                print(f"#{item['id']} {item['date']}｜{item['description']}｜{_money(item['amount_cents'])}｜{item['category']}｜{account}")
         return 0
 
     if args.command == "bill":

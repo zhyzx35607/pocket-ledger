@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocket-ledger"
+version = "0.1.0"
+description = "本地优先的个人收支账本"
+requires-python = ">=3.10"
+
+[project.scripts]
+pocket-ledger = "pocket_ledger.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["pocket_ledger*"]
+
+[tool.setuptools.package-data]
+"pocket_ledger.account_transfers_ui" = ["*.html", "*.css", "*.js"]
+"pocket_ledger.refund_links_ui" = ["*.html", "*.css", "*.js"]

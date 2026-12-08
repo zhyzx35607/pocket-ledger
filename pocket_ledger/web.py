@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import database
 from .store import Ledger, parse_money
+from .account_transfers.service import Ledger as AccountLedger
 from .recurring_bills import Ledger as RecurringLedger
 from .recurring_bills_ui.server import make_handler as make_bill_handler
 from .transaction_splits import service as split_service
@@ -24,6 +25,22 @@ from .server import csv_response as refund_csv_response, decode_csv as decode_re
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
+_ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
+
+
+def _account_id(value: object) -> int:
+    """解析正整数账户编号，供网页接口统一校验。"""
+    if isinstance(value, bool):
+        raise ValueError("账户编号须为正整数")
+    if isinstance(value, int):
+        account_id = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()):
+        account_id = int(value.strip())
+    else:
+        raise ValueError("账户编号须为正整数")
+    if account_id <= 0:
+        raise ValueError("账户编号须为正整数")
+    return account_id
 
 
 def _refund_connection(db_path: str) -> sqlite3.Connection:
@@ -76,19 +93,21 @@ _PAGE = r'''<!doctype html>
     input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink)}input:focus,select:focus{outline:2px solid #83b79a;outline-offset:1px}button{cursor:pointer;background:var(--green);border-color:var(--green);color:white;font-weight:600}button:hover{background:#174f36}button.small{padding:6px 9px;font-size:13px}
     .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 8px #253a2b08}.card{padding:18px 20px}.card span{display:block;color:var(--muted);font-size:13px}.card strong{display:block;margin-top:4px;font-size:25px;font-variant-numeric:tabular-nums}.income{color:var(--green)}.expense{color:var(--red)}.bill-link{color:var(--green);font-weight:600}.bill-metrics{display:flex;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:13px}.bill-metrics b{color:var(--ink);font-size:16px;margin-left:5px}.bill-list{display:grid;gap:6px;margin-top:12px}.bill-row{display:grid;grid-template-columns:120px 1fr auto auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:9px 0;font-size:13px}.bill-state{font-size:12px;color:var(--muted)}
     .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}.panel{padding:19px 20px}.panel h3{margin:0 0 16px;font-size:16px}.trend{display:flex;align-items:stretch;gap:10px;min-height:164px;overflow-x:auto}.month-column{min-width:62px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;color:var(--muted);font-size:11px}.bars{height:118px;display:flex;align-items:flex-end;gap:4px}.bar{width:13px;border-radius:4px 4px 1px 1px;min-height:2px}.bar.in{background:#74aa86}.bar.out{background:#e49783}.legend{display:flex;gap:14px;color:var(--muted);font-size:12px;margin-top:12px}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}.category-list{display:grid;gap:13px}.category-row{display:grid;grid-template-columns:minmax(58px,100px) 1fr auto;gap:10px;align-items:center;font-size:13px}.track,.progress{background:#edf0eb;border-radius:99px;height:8px;overflow:hidden}.fill{height:100%;background:#5c9b72;border-radius:99px}.category-row b{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
-    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}
+    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}.account-balances{display:flex;gap:12px;flex-wrap:wrap}.account-balance{display:grid;gap:5px;min-width:155px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}.account-balance span{color:var(--muted);font-size:13px}.account-balance strong{font-size:20px;font-variant-numeric:tabular-nums}.transaction-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}.transaction-form label{display:grid;gap:5px;color:var(--muted);font-size:13px}.transaction-form button{min-height:42px}
     .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;justify-content:space-between;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.over .fill{background:var(--red)}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
-    @media(max-width:850px){.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}}
+    @media(max-width:850px){.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form{grid-template-columns:1fr}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}}
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
     <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div></article><article class="panel"><h3>本月分类支出</h3><div class="category-list" id="categories"></div></article></section>
     <section class="panel"><div class="section-head"><h3>固定账单</h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
-    <section class="lower"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
+    <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
+    <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><button>保存收支</button></form></section>
+    <section class="lower"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
       <aside class="side"><section class="panel"><h3>预算进度</h3><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button></form></section>
       <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
     </section>
@@ -97,6 +116,8 @@ _PAGE = r'''<!doctype html>
 const $ = (id) => document.getElementById(id);
 const month = $('month');
 month.value = new Date().toISOString().slice(0, 7);
+const transactionForm = $('transactionForm');
+transactionForm.elements.date.value = new Date().toISOString().slice(0, 10);
 let timer;
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function money(value) { return '¥' + Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
@@ -111,12 +132,19 @@ async function refresh() {
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
   const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value,q:$('search').value});
   try {
-    const data=await api('/api/dashboard?'+params);
+    const [data,accountData]=await Promise.all([api('/api/dashboard?'+params),api('/api/accounts')]);
     $('income').textContent=money(data.summary.income); $('expenses').textContent=money(data.summary.expenses); $('net').textContent=money(data.summary.net);
     $('net').className=data.summary.net<0?'expense':'income';
+    drawAccounts(accountData.accounts);
     drawTrend(data.trend); drawCategories(data.summary.categories); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills);
     drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions);
   } catch(error) { notice(error.message); }
+}
+function drawAccounts(accounts) {
+  const select=transactionForm.elements.account_id, selected=select.value;
+  select.innerHTML='<option value="">不指定账户</option>'+accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  if(accounts.some(a=>String(a.id)===selected))select.value=selected;
+  $('accountBalances').innerHTML=accounts.length?accounts.map(a=>`<a class="account-balance" href="/transfers?account_id=${encodeURIComponent(a.id)}"><span>${esc(a.name)}</span><strong>${money(a.current_balance_cents/100)}</strong></a>`).join(''):'<span class="empty">尚未建立账户，<a href="/transfers">先添加账户</a></span>';
 }
 function drawTrend(items) {
   const max=Math.max(1,...items.flatMap(x=>[x.income,x.expenses]));
@@ -128,7 +156,7 @@ function drawCategories(items) {
   $('categories').innerHTML=items.filter(x=>x.expenses>0).sort((a,b)=>b.expenses-a.expenses).map(item=>`<div class="category-row"><span>${esc(item.category)}</span><div class="track"><div class="fill" style="width:${item.expenses/max*100}%"></div></div><b>${money(item.expenses)}</b></div>`).join('') || '<p class="empty">本月暂无支出</p>';
 }
 function drawTransactions(items) {
-  $('transactions').innerHTML=items.length?items.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${t.amount<0?'<a class="transaction-detail" href="/transactions/'+t.id+'">拆分</a>':''}</td></tr>`).join(''):'<tr><td class="empty" colspan="5">没有符合条件的交易</td></tr>';
+  $('transactions').innerHTML=items.length?items.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${t.amount<0?'<a class="transaction-detail" href="/transactions/'+t.id+'">拆分</a>':''}</td></tr>`).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
   document.querySelectorAll('[data-save]').forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.save, input=document.querySelector(`[data-category="${id}"]`);
     try { await api('/api/category',{method:'POST',body:JSON.stringify({id:Number(id),category:input.value})}); notice('分类已更新'); refresh(); } catch(error) { notice(error.message); }
@@ -151,6 +179,7 @@ function drawCategoryFilter(categories,transactions) {
 }
 month.addEventListener('change',refresh); $('categoryFilter').addEventListener('change',refresh);
 $('search').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(refresh,250);});
+transactionForm.addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(transactionForm), direction=form.get('direction'), amount=String(form.get('amount'));const payload={date:form.get('date'),description:form.get('description'),amount:direction==='expense'?'-'+amount:amount,category:form.get('category'),account_id:form.get('account_id')||null};try{await api('/api/transactions',{method:'POST',body:JSON.stringify(payload)});transactionForm.reset();transactionForm.elements.date.value=new Date().toISOString().slice(0,10);notice('收支已保存');await refresh();}catch(error){notice(error.message);}});
 $('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});event.target.reset();notice('预算已保存');refresh();}catch(error){notice(error.message);}});
 $('ruleForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/rules',{method:'POST',body:JSON.stringify({keyword:form.get('keyword'),category:form.get('category')})});event.target.reset();notice('分类规则已保存');refresh();}catch(error){notice(error.message);}});
 refresh();
@@ -179,6 +208,7 @@ def _recent_months(month: str, count: int = 6) -> list[str]:
 def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
     """启动本地账本网页服务，并在进程结束前持续处理请求。"""
     ledger = Ledger(db_path)
+    account_ledger = AccountLedger(db_path)
     recurring_ledger = RecurringLedger(db_path)
     BillsPageHandler = make_bill_handler(db_path, base_path="/bills")
 
@@ -215,6 +245,35 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/transfers":
+                self._send_html((_ACCOUNT_TRANSFER_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/transfer-static/"):
+                name = parsed.path.removeprefix("/transfer-static/")
+                if name not in {"app.js", "style.css"}:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_ACCOUNT_TRANSFER_UI / name).read_bytes()
+                content_type = "text/javascript; charset=utf-8" if name.endswith(".js") else "text/css; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/accounts":
+                self._send_json({"accounts": account_ledger.list_accounts()})
+                return
+            if parsed.path == "/api/transfers":
+                try:
+                    query = parse_qs(parsed.query)
+                    raw_account_id = query.get("account_id", [None])[0]
+                    account_id = _account_id(raw_account_id) if raw_account_id not in (None, "") else None
+                    month = query.get("month", [None])[0]
+                    self._send_json({"transfers": account_ledger.list_transfers(month=month, account_id=account_id)})
+                except (TypeError, ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
             if parsed.path == "/refund-links":
                 body = (_REFUND_UI / "index.html").read_bytes()
                 self.send_response(200)
@@ -366,6 +425,51 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            transfer_match = re.fullmatch(r"/api/transfers/(\d+)", path)
+            if path in ("/api/accounts", "/api/transfers") or transfer_match:
+                try:
+                    payload = self._read_json()
+                    if path == "/api/accounts":
+                        account = account_ledger.create_account(
+                            str(payload.get("name", "")), parse_money(payload.get("opening_balance", "0"))
+                        )
+                        self._send_json({"account": account}, 201)
+                    else:
+                        transfer = {
+                            "from_account_id": _account_id(payload.get("from_account_id")),
+                            "to_account_id": _account_id(payload.get("to_account_id")),
+                            "amount_cents": parse_money(payload.get("amount", "")),
+                            "date": payload.get("date", ""),
+                            "note": payload.get("note", ""),
+                        }
+                        if transfer_match:
+                            saved = account_ledger.update_transfer(int(transfer_match.group(1)), **transfer)
+                        else:
+                            saved = account_ledger.create_transfer(**transfer)
+                        self._send_json({"transfer": saved}, 200 if transfer_match else 201)
+                except (KeyError, TypeError, ValueError, OverflowError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                    status = 404 if "找不到" in str(error) else 400
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, status)
+                return
+            if path == "/api/transactions":
+                try:
+                    payload = self._read_json()
+                    amount_cents = parse_money(payload.get("amount", ""))
+                    if amount_cents == 0:
+                        raise ValueError("交易金额必须大于零或小于零")
+                    account_id = payload.get("account_id")
+                    saved = account_ledger.add_transaction(
+                        payload.get("date", ""),
+                        str(payload.get("description", "")),
+                        amount_cents,
+                        str(payload.get("category", "")),
+                        _account_id(account_id) if account_id not in (None, "") else None,
+                    )
+                    self._send_json({"transaction": saved}, 201)
+                except (KeyError, TypeError, ValueError, OverflowError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                    status = 404 if "找不到" in str(error) else 400
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, status)
+                return
             if path in ("/api/import", "/api/refund-links"):
                 conn = None
                 try:
@@ -472,6 +576,14 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
 
         def do_DELETE(self) -> None:
+            transfer_match = re.fullmatch(r"/api/transfers/(\d+)", urlparse(self.path).path)
+            if transfer_match:
+                try:
+                    account_ledger.delete_transfer(int(transfer_match.group(1)))
+                    self._send_json({"ok": True})
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 404 if "找不到" in str(error) else 400)
+                return
             if urlparse(self.path).path == "/api/refund-links":
                 conn = _refund_connection(db_path)
                 try:
