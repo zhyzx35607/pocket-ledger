@@ -6,11 +6,16 @@ import json
 import re
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlparse
 
-from .store import Ledger
+from . import database
+from .store import Ledger, parse_money
 from .recurring_bills import Ledger as RecurringLedger
 from .recurring_bills_ui.server import make_handler as make_bill_handler
+from .transaction_splits import service as split_service
+from .transaction_splits_ui import render_transaction_detail
 
 
 _PAGE = r'''<!doctype html>
@@ -28,7 +33,7 @@ _PAGE = r'''<!doctype html>
     input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink)}input:focus,select:focus{outline:2px solid #83b79a;outline-offset:1px}button{cursor:pointer;background:var(--green);border-color:var(--green);color:white;font-weight:600}button:hover{background:#174f36}button.small{padding:6px 9px;font-size:13px}
     .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 8px #253a2b08}.card{padding:18px 20px}.card span{display:block;color:var(--muted);font-size:13px}.card strong{display:block;margin-top:4px;font-size:25px;font-variant-numeric:tabular-nums}.income{color:var(--green)}.expense{color:var(--red)}.bill-link{color:var(--green);font-weight:600}.bill-metrics{display:flex;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:13px}.bill-metrics b{color:var(--ink);font-size:16px;margin-left:5px}.bill-list{display:grid;gap:6px;margin-top:12px}.bill-row{display:grid;grid-template-columns:120px 1fr auto auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:9px 0;font-size:13px}.bill-state{font-size:12px;color:var(--muted)}
     .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}.panel{padding:19px 20px}.panel h3{margin:0 0 16px;font-size:16px}.trend{display:flex;align-items:stretch;gap:10px;min-height:164px;overflow-x:auto}.month-column{min-width:62px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;color:var(--muted);font-size:11px}.bars{height:118px;display:flex;align-items:flex-end;gap:4px}.bar{width:13px;border-radius:4px 4px 1px 1px;min-height:2px}.bar.in{background:#74aa86}.bar.out{background:#e49783}.legend{display:flex;gap:14px;color:var(--muted);font-size:12px;margin-top:12px}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}.category-list{display:grid;gap:13px}.category-row{display:grid;grid-template-columns:minmax(58px,100px) 1fr auto;gap:10px;align-items:center;font-size:13px}.track,.progress{background:#edf0eb;border-radius:99px;height:8px;overflow:hidden}.fill{height:100%;background:#5c9b72;border-radius:99px}.category-row b{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
-    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}
+    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}
     .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;justify-content:space-between;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.over .fill{background:var(--red)}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
     @media(max-width:850px){.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}}
   </style>
@@ -40,7 +45,7 @@ _PAGE = r'''<!doctype html>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
     <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div></article><article class="panel"><h3>本月分类支出</h3><div class="category-list" id="categories"></div></article></section>
     <section class="panel"><div class="section-head"><h3>固定账单</h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
-    <section class="lower"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
+    <section class="lower"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
       <aside class="side"><section class="panel"><h3>预算进度</h3><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button></form></section>
       <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
     </section>
@@ -60,6 +65,7 @@ async function api(path, options={}) {
   return body;
 }
 async function refresh() {
+  $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
   const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value,q:$('search').value});
   try {
     const data=await api('/api/dashboard?'+params);
@@ -79,7 +85,7 @@ function drawCategories(items) {
   $('categories').innerHTML=items.filter(x=>x.expenses>0).sort((a,b)=>b.expenses-a.expenses).map(item=>`<div class="category-row"><span>${esc(item.category)}</span><div class="track"><div class="fill" style="width:${item.expenses/max*100}%"></div></div><b>${money(item.expenses)}</b></div>`).join('') || '<p class="empty">本月暂无支出</p>';
 }
 function drawTransactions(items) {
-  $('transactions').innerHTML=items.length?items.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button></td></tr>`).join(''):'<tr><td class="empty" colspan="5">没有符合条件的交易</td></tr>';
+  $('transactions').innerHTML=items.length?items.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${t.amount<0?'<a class="transaction-detail" href="/transactions/'+t.id+'">拆分</a>':''}</td></tr>`).join(''):'<tr><td class="empty" colspan="5">没有符合条件的交易</td></tr>';
   document.querySelectorAll('[data-save]').forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.save, input=document.querySelector(`[data-category="${id}"]`);
     try { await api('/api/category',{method:'POST',body:JSON.stringify({id:Number(id),category:input.value})}); notice('分类已更新'); refresh(); } catch(error) { notice(error.message); }
@@ -143,6 +149,18 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             self.end_headers()
             self.wfile.write(body)
 
+        def _split_connection(self):
+            return database.connect(db_path)
+
+        def _send_html(self, page: str, status: int = 200) -> None:
+            body = page.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
         def _read_json(self) -> dict:
             length = int(self.headers.get("Content-Length", "0"))
             if length > 65536:
@@ -161,6 +179,68 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            detail_match = re.fullmatch(r"/transactions/(\d+)", parsed.path)
+            api_match = re.fullmatch(r"/api/transactions/(\d+)", parsed.path)
+            if detail_match or api_match:
+                transaction_id = int((detail_match or api_match).group(1))
+                conn = self._split_connection()
+                try:
+                    transaction = split_service.get_transaction(conn, transaction_id)
+                    splits = split_service.get_splits(conn, transaction_id)
+                    remaining = int(transaction["amount_cents"]) - sum(int(item["amount_cents"]) for item in splits)
+                    if detail_match:
+                        self._send_html(render_transaction_detail(transaction, splits))
+                    else:
+                        self._send_json({"transaction": transaction, "splits": splits, "remaining_cents": remaining})
+                except ValueError as error:
+                    status = 404 if "找不到交易" in str(error) else 400
+                    if detail_match:
+                        self._send_html(f"<p>{str(error)}</p><p><a href='/'>返回账本</a></p>", status)
+                    else:
+                        self._send_json({"error": str(error)}, status)
+                finally:
+                    conn.close()
+                return
+            if parsed.path in ("/api/report", "/api/budget"):
+                try:
+                    query = parse_qs(parsed.query)
+                    month = _month(query.get("month", [None])[0])
+                    conn = self._split_connection()
+                    try:
+                        if parsed.path == "/api/report":
+                            self._send_json({
+                                "month": month,
+                                "monthly_total_cents": split_service.monthly_total(conn, month),
+                                "category_totals": split_service.category_totals(conn, month),
+                            })
+                        else:
+                            self._send_json({"month": month, "budgets": split_service.budget_status(conn, month)})
+                    finally:
+                        conn.close()
+                except (ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            if parsed.path == "/export-splits.csv":
+                try:
+                    query = parse_qs(parsed.query)
+                    month = _month(query["month"][0]) if "month" in query else None
+                    conn = self._split_connection()
+                    try:
+                        with TemporaryDirectory(prefix=".ledger-export-", dir=Path(__file__).resolve().parents[1]) as folder:
+                            export_path = Path(folder) / "transaction-splits.csv"
+                            split_service.export_splits(conn, export_path, month=month)
+                            body = export_path.read_bytes()
+                    finally:
+                        conn.close()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", 'attachment; filename="transaction-splits.csv"')
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
                 return
             if parsed.path != "/api/dashboard":
                 super().do_GET()
@@ -187,7 +267,51 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self._send_json({"error": str(error)}, 400)
 
         def do_POST(self) -> None:
-            if not urlparse(self.path).path.startswith("/api/"):
+            path = urlparse(self.path).path
+            split_match = re.fullmatch(r"/api/transactions/(\d+)/splits", path)
+            if split_match:
+                try:
+                    payload = self._read_json()
+                    raw_splits = payload.get("splits")
+                    if not isinstance(raw_splits, list):
+                        raise ValueError("拆分明细须为列表")
+                    rows = []
+                    for item in raw_splits:
+                        if not isinstance(item, dict):
+                            raise ValueError("拆分明细格式错误")
+                        value = item.get("amount_cents")
+                        if value is None:
+                            amount_cents = parse_money(item.get("amount", ""))
+                        else:
+                            if isinstance(value, bool):
+                                raise ValueError("分金额须为整数")
+                            amount_cents = int(value)
+                            if str(value).strip() not in (str(amount_cents), f"{amount_cents}.0"):
+                                raise ValueError("分金额须为整数")
+                        rows.append({
+                            "category": str(item.get("category", "")).strip(),
+                            "amount_cents": amount_cents,
+                            "note": str(item.get("note", "")).strip(),
+                        })
+                    transaction_id = int(split_match.group(1))
+                    conn = self._split_connection()
+                    try:
+                        split_service.set_splits(conn, transaction_id, rows)
+                        transaction = split_service.get_transaction(conn, transaction_id)
+                        splits = split_service.get_splits(conn, transaction_id)
+                    finally:
+                        conn.close()
+                    self._send_json({
+                        "ok": True,
+                        "transaction": transaction,
+                        "splits": splits,
+                        "remaining_cents": int(transaction["amount_cents"]) - sum(int(item["amount_cents"]) for item in splits),
+                    })
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    status = 404 if "找不到交易" in str(error) else 400
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, status)
+                return
+            if not path.startswith("/api/"):
                 super().do_POST()
                 return
             try:
@@ -217,6 +341,21 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     self._send_json({"error": "未找到该接口"}, 404)
             except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
                 self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+
+        def do_DELETE(self) -> None:
+            match = re.fullmatch(r"/api/transactions/(\d+)/splits", urlparse(self.path).path)
+            if not match:
+                super().do_DELETE()
+                return
+            conn = self._split_connection()
+            try:
+                split_service.undo_splits(conn, int(match.group(1)))
+                self._send_json({"ok": True, "splits": []})
+            except ValueError as error:
+                status = 404 if "找不到交易" in str(error) else 400
+                self._send_json({"error": str(error)}, status)
+            finally:
+                conn.close()
 
         def log_message(self, format: str, *args: object) -> None:
             return

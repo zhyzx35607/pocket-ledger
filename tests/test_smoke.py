@@ -38,6 +38,18 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         )
         return result.stdout
 
+    def test_cli_help_uses_simplified_chinese(self):
+        for command in (("--help",), ("split-set", "--help")):
+            result = subprocess.run(
+                [sys.executable, "-m", "pocket_ledger", *command],
+                cwd=ROOT, env=self.env, text=True, capture_output=True, check=True,
+            )
+            self.assertIn("用法：", result.stdout)
+            self.assertIn("选项:", result.stdout)
+            self.assertIn("显示帮助信息并退出", result.stdout)
+            self.assertNotIn("show this help message", result.stdout)
+        self.assertIn("拆分明细，可重复填写", result.stdout)
+
     def test_cli_import_link_restart_dates_pause_and_amount_separation(self):
         source = self.root / "房租.csv"
         with source.open("w", newline="", encoding="utf-8-sig") as stream:

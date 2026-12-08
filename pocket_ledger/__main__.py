@@ -9,8 +9,10 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .argparse_zh import SimplifiedChineseArgumentParser
 from .cli import add_recurring_commands, run_recurring_command
 from .store import Ledger
+from .transaction_splits.cli import add_split_commands, run_split_command
 
 
 def default_db_path() -> Path:
@@ -23,8 +25,8 @@ def _add_db_argument(parser: argparse.ArgumentParser) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m pocket_ledger", description="本地个人收支分析工具")
-    parser.add_argument("--version", action="version", version=f"口袋账本 {__version__}")
+    parser = SimplifiedChineseArgumentParser(prog="python -m pocket_ledger", description="本地个人收支分析工具")
+    parser.add_argument("--version", action="version", version=f"口袋账本 {__version__}", help="显示版本号并退出")
     commands = parser.add_subparsers(dest="command", required=True)
 
     import_parser = commands.add_parser("import", help="导入并校验 CSV 账单")
@@ -58,6 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--output", required=True, type=Path, help="演示文件输出目录")
     _add_db_argument(demo_parser)
     add_recurring_commands(commands)
+    add_split_commands(commands, _add_db_argument)
     return parser
 
 
@@ -111,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command in ("transaction", "tx", "bill", "upcoming", "overview"):
         return run_recurring_command(args, args.db or default_db_path())
+    if args.command in ("splits", "split-set", "split-undo", "export-splits"):
+        return run_split_command(args, args.db or default_db_path())
     if args.command == "demo":
         db_path = args.db or (args.output / "ledger.sqlite3")
         return _demo(args.output, db_path)

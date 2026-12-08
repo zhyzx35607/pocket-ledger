@@ -92,31 +92,53 @@ class Ledger:
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connection() as db:
-            db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS transactions (
-                    id INTEGER PRIMARY KEY,
-                    date TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    amount_cents INTEGER NOT NULL,
-                    category TEXT NOT NULL,
-                    source_hash TEXT NOT NULL UNIQUE
-                );
-                CREATE INDEX IF NOT EXISTS transactions_date_idx ON transactions(date);
-                CREATE INDEX IF NOT EXISTS transactions_category_idx ON transactions(category);
-                CREATE TABLE IF NOT EXISTS rules (
-                    id INTEGER PRIMARY KEY,
-                    keyword TEXT NOT NULL UNIQUE,
-                    category TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS budgets (
-                    month TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    amount_cents INTEGER NOT NULL,
-                    PRIMARY KEY (month, category)
-                );
-                """
-            )
+            self._initialize(db)
+
+    @staticmethod
+    def _initialize(db: sqlite3.Connection) -> None:
+        """初始化现有账本结构，并为旧数据库补上交易来源与拆分表。"""
+        db.execute("PRAGMA foreign_keys = ON")
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS transactions (
+                id INTEGER PRIMARY KEY,
+                date TEXT NOT NULL,
+                description TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                source_hash TEXT NOT NULL UNIQUE
+            );
+            CREATE INDEX IF NOT EXISTS transactions_date_idx ON transactions(date);
+            CREATE INDEX IF NOT EXISTS transactions_category_idx ON transactions(category);
+            CREATE TABLE IF NOT EXISTS rules (
+                id INTEGER PRIMARY KEY,
+                keyword TEXT NOT NULL UNIQUE,
+                category TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS budgets (
+                month TEXT NOT NULL,
+                category TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                PRIMARY KEY (month, category)
+            );
+            """
+        )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
+        if "source_name" not in columns:
+            db.execute("ALTER TABLE transactions ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS splits (
+                id INTEGER PRIMARY KEY,
+                transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+                category TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+                note TEXT NOT NULL DEFAULT '',
+                position INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS splits_transaction_id_idx ON splits(transaction_id);
+            """
+        )
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -194,8 +216,8 @@ class Ledger:
                         fingerprint = f"id\x1f{external_id}" if external_id else "\x1f".join((transaction_date, description.casefold(), str(amount_cents)))
                         source_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
                         cursor = db.execute(
-                            "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash) VALUES (?, ?, ?, ?, ?)",
-                            (transaction_date, description, amount_cents, category, source_hash),
+                            "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name) VALUES (?, ?, ?, ?, ?, ?)",
+                            (transaction_date, description, amount_cents, category, source_hash, source.name),
                         )
                         key = "imported" if cursor.rowcount else "duplicates"
                         report[key] = int(report[key]) + 1
@@ -236,16 +258,36 @@ class Ledger:
     def summary(self, month: str) -> dict[str, object]:
         month = _month(month)
         with self._connection() as db:
-            rows = db.execute("SELECT category, amount_cents FROM transactions WHERE date LIKE ?", (month + "-%",)).fetchall()
+            rows = db.execute(
+                "SELECT id, category, amount_cents FROM transactions WHERE date LIKE ?",
+                (month + "-%",),
+            ).fetchall()
+            split_rows = db.execute(
+                """SELECT s.transaction_id, s.category, s.amount_cents
+                   FROM splits s JOIN transactions t ON t.id = s.transaction_id
+                   WHERE t.date LIKE ? AND t.amount_cents < 0
+                   ORDER BY s.position, s.id""",
+                (month + "-%",),
+            ).fetchall()
         income_cents = sum(row["amount_cents"] for row in rows if row["amount_cents"] > 0)
         expense_cents = -sum(row["amount_cents"] for row in rows if row["amount_cents"] < 0)
         categories: dict[str, list[int]] = {}
+        splits_by_transaction: dict[int, list[sqlite3.Row]] = {}
+        for split in split_rows:
+            splits_by_transaction.setdefault(split["transaction_id"], []).append(split)
         for row in rows:
-            pair = categories.setdefault(row["category"], [0, 0])
             if row["amount_cents"] >= 0:
+                pair = categories.setdefault(row["category"], [0, 0])
                 pair[0] += row["amount_cents"]
             else:
-                pair[1] += -row["amount_cents"]
+                splits = splits_by_transaction.get(row["id"])
+                if splits:
+                    for split in splits:
+                        pair = categories.setdefault(split["category"], [0, 0])
+                        pair[1] += split["amount_cents"]
+                else:
+                    pair = categories.setdefault(row["category"], [0, 0])
+                    pair[1] += -row["amount_cents"]
         return {
             "month": month,
             "income": _money(income_cents),
@@ -288,16 +330,31 @@ class Ledger:
         month = _month(month)
         with self._connection() as db:
             rows = db.execute(
-                """
-                SELECT b.category, b.amount_cents, COALESCE(SUM(CASE WHEN t.amount_cents < 0 THEN -t.amount_cents ELSE 0 END), 0) AS spent_cents
-                FROM budgets b LEFT JOIN transactions t ON t.category = b.category AND t.date LIKE ?
-                WHERE b.month = ? GROUP BY b.category, b.amount_cents ORDER BY b.category
-                """,
-                (month + "-%", month),
+                "SELECT category, amount_cents FROM budgets WHERE month = ? ORDER BY category",
+                (month,),
             ).fetchall()
+            spending_rows = db.execute(
+                """
+                SELECT category, SUM(amount_cents) AS spent_cents FROM (
+                    SELECT s.category, s.amount_cents
+                    FROM splits s JOIN transactions t ON t.id = s.transaction_id
+                    WHERE t.date LIKE ? AND t.amount_cents < 0
+                    UNION ALL
+                    SELECT t.category, -t.amount_cents
+                    FROM transactions t
+                    WHERE t.date LIKE ? AND t.amount_cents < 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM splits s WHERE s.transaction_id = t.id
+                      )
+                ) GROUP BY category
+                """,
+                (month + "-%", month + "-%"),
+            ).fetchall()
+        spent_by_category = {row["category"]: row["spent_cents"] for row in spending_rows}
         result = []
         for row in rows:
-            amount_cents, spent_cents = row["amount_cents"], row["spent_cents"]
+            amount_cents = row["amount_cents"]
+            spent_cents = spent_by_category.get(row["category"], 0)
             result.append({
                 "category": row["category"],
                 "amount": _money(amount_cents),

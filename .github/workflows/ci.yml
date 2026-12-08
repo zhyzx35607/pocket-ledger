@@ -19,3 +19,5 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: 验证演示导入
         run: python3 -m pocket_ledger demo --output .ci-demo
+      - name: 验证交易拆分端到端流程
+        run: python3 scripts/smoke_split.py

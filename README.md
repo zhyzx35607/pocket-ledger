@@ -80,6 +80,41 @@ python3 -m pocket_ledger budget list --month 2026-12
 
 预算使用金额根据该分类当月的支出计算，网页会显示金额和使用进度。
 
+## 交易拆分
+
+遇到一笔同时包含食品、日用品和个护用品的超市消费，可以在交易详情中按明细分类。拆分沿用原交易编号、日期、摘要和导入文件名；它只改变分类统计和预算口径，月度支出及账户金额仍只计算原交易一次。金额以原账单的正负号表示方向，拆分支出时填写正的分项金额，合计须等于原支出绝对值。
+
+下面用隔离的本地数据库导入原创示例账单，并为三个分类设置预算：
+
+```sh
+python3 -m pocket_ledger import examples/market-receipt.csv --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger budget set --month 2026-12 --category 食品 --amount 120 --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger budget set --month 2026-12 --category 日用品 --amount 50 --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger budget set --month 2026-12 --category 个护用品 --amount 25 --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger serve --host 127.0.0.1 --port 8000 --db .demo/split-ledger.sqlite3
+```
+
+打开 `http://127.0.0.1:8000/transactions/1`，把邻里优选超市的 **168.50 元**支出拆成食品 **100.20 元**、日用品 **48.30 元**和个护用品 **20.00 元**。保存后，月度支出仍为 168.50 元，分类趋势和三个预算立即按明细刷新。交易详情始终显示原日期、摘要和来源账单；页面可以撤销拆分并恢复原分类统计。
+
+也可以通过 CLI 查看或设置拆分，导出的 CSV 每行都带有原交易编号：
+
+```sh
+python3 -m pocket_ledger splits 1 --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger split-set 1 \
+  --item '食品=100.20:蔬菜水果与牛奶' \
+  --item '日用品=48.30:清洁用品' \
+  --item '个护用品=20.00:洗护用品' \
+  --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger export-splits splits.csv --month 2026-12 --db .demo/split-ledger.sqlite3
+python3 -m pocket_ledger split-undo 1 --db .demo/split-ledger.sqlite3
+```
+
+`examples/market-receipt.csv` 使用本账本支持的 `日期,摘要,金额,分类` 格式，金额为负数表示支出。运行以下端到端冒烟脚本可验证网页拆分、分类预算、CSV 导出、重启持久化和撤销：
+
+```sh
+python3 scripts/smoke_split.py
+```
+
 ## 示例数据
 
 `examples/sample.csv` 是跨多个自然月的虚构账单，仅用于体验功能和运行测试。你也可以用 demo 命令在临时目录重新生成独立的演示账单、数据库和汇总文件。

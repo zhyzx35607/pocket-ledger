@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import html
 import os
@@ -10,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from pocket_ledger.argparse_zh import SimplifiedChineseArgumentParser
 from pocket_ledger.recurring_bills import Ledger
 
 
@@ -333,7 +333,7 @@ def serve(db_path=None, host="127.0.0.1", port=8765):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="启动口袋账本固定账单网页")
+    parser = SimplifiedChineseArgumentParser(description="启动口袋账本固定账单网页")
     parser.add_argument("--db", default=os.environ.get("POCKET_LEDGER_DB"), help="账本 SQLite 文件路径")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机）")
     parser.add_argument("--port", type=int, default=8765, help="监听端口")
