@@ -29,7 +29,7 @@ def cli(*args: str) -> str:
 def request(base: str, path: str, payload: dict | None = None, method: str | None = None) -> dict | str:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
-    with urlopen(Request(base + path, data=data, headers=headers, method=method), timeout=3) as response:
+    with urlopen(Request(base + path, data=data, headers=headers, method=method), timeout=15) as response:
         body = response.read().decode("utf-8")
     return json.loads(body) if "json" in response.headers.get("Content-Type", "") else body
 

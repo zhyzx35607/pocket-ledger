@@ -24,7 +24,7 @@ def _database_path(value: Path | None) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = SimplifiedChineseArgumentParser(prog="python -m pocket_ledger", description="本地优先的个人收支账本")
+    parser = SimplifiedChineseArgumentParser(prog="pocket-ledger", description="本地优先的个人收支账本")
     commands = parser.add_subparsers(dest="command")
     add_account_transfer_commands(commands)
     add_recurring_commands(commands)

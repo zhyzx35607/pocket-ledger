@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pocket_ledger.account_transfers.service import Ledger as AccountLedger
 from pocket_ledger.store import Ledger
 
 
@@ -96,6 +97,27 @@ class LedgerWorkflowTest(unittest.TestCase):
         self.assertIn("已导入 2 笔交易", result.stdout)
         may = Ledger(db_path).summary("2026-05")
         self.assertEqual((may["income"], may["expenses"], may["net"]), (8000, 2800, 5200))
+
+    def test_transfer_moves_balance_without_affecting_spending_or_budget(self):
+        ledger = AccountLedger(self.root / "ledger.sqlite3")
+        cash = ledger.create_account("零钱", 100_000)
+        card = ledger.create_account("银行卡", 10_000)
+        ledger.set_budget("2026-05", "餐饮", 100)
+        transfer = ledger.create_transfer(cash["id"], card["id"], 20_000, "2026-05-01", "账户调拨")
+
+        balances = [item["current_balance_cents"] for item in ledger.list_accounts()]
+        self.assertEqual(balances, [80_000, 30_000])
+        self.assertEqual(sum(balances), 110_000)
+        summary = ledger.summary("2026-05")
+        self.assertEqual((summary["income"], summary["expenses"]), (0, 0))
+        self.assertEqual(ledger.budgets("2026-05")[0]["spent"], 0)
+
+        ledger.add_transaction("2026-05-02", "银行卡消费", -5_000, "餐饮", card["id"])
+        balances = [item["current_balance_cents"] for item in ledger.list_accounts()]
+        self.assertEqual(balances, [80_000, 25_000])
+        self.assertEqual(ledger.summary("2026-05")["expenses"], 50)
+        self.assertEqual(ledger.budgets("2026-05")[0]["spent"], 50)
+        self.assertEqual(ledger.list_transfers("2026-05")[0]["id"], transfer["id"])
 
 
 if __name__ == "__main__":
