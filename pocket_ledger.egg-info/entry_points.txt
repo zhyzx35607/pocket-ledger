@@ -1,2 +1,0 @@
-[console_scripts]
-pocket-ledger = pocket_ledger.__main__:main
