@@ -230,8 +230,11 @@ def main() -> None:
             spending(50.0, 5000)
 
             request(base, f"/api/transfers/{transfer_id}", method="DELETE")
-            if request(base, f"/api/transfers?month={month}")["transfers"]:
-                raise AssertionError("网页删除转账后，转账记录仍可见")
+            remaining_transfers = request(base, f"/api/transfers?month={month}")["transfers"]
+            if any(item["id"] == transfer_id for item in remaining_transfers):
+                raise AssertionError("网页删除转账后，该转账记录仍可见")
+            if not any(item["id"] == web_transfer_id for item in remaining_transfers):
+                raise AssertionError("删除一个转账时，网页创建的另一笔转账被意外删除")
             balances(97500, 7500, 105000)
             spending(50.0, 5000)
             if "CLI 初始转账" not in listing:
