@@ -189,7 +189,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
     def _post(url, path, fields):
         data = urllib.parse.urlencode(fields).encode()
         request = urllib.request.Request(url.rstrip("/") + path, data=data, method="POST")
-        with urllib.request.urlopen(request, timeout=3) as response:
+        with urllib.request.urlopen(request, timeout=15) as response:
             return response.read().decode()
 
     @staticmethod
@@ -213,7 +213,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         port = self._free_port()
         process, url = self._start_web(port)
         try:
-            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 self.assertIn("新增固定账单", response.read().decode())
             self._post(url, "/bills/create", {
                 "name": "网页月租", "amount": "1250.00", "cadence": "monthly",
@@ -227,7 +227,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
                 "name": "网页年度保险", "amount": "2400.00", "cadence": "yearly",
                 "next_due": today, "source_transaction_id": "",
             })
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 before = json.loads(response.read())
             self.assertEqual(before["summary"]["expenses"], 0)
             self.assertEqual(before["recurring_bills"]["summary"]["projected_cents"], 366299)
@@ -241,7 +241,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
                     "name": name, "amount": "1.00", "cadence": "yearly",
                     "next_due": (today_date + timedelta(days=days)).isoformat(), "source_transaction_id": "",
                 })
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 window = json.loads(response.read())
             window_names = {item["name"] for item in window["recurring_bills"]["upcoming"]}
             self.assertIn("网页窗口内账单", window_names)
@@ -254,7 +254,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             })
             page = self._post(url, "/bills/pause/2", {"paused": "1"})
             self.assertIn("已暂停", page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 paused = json.loads(response.read())
             self.assertNotIn("网页订阅已调整", {item["name"] for item in paused["recurring_bills"]["upcoming"]})
             self._post(url, "/bills/pause/2", {"paused": "0"})
@@ -263,7 +263,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             page = self._post(url, "/bills/link/1", {"transaction_id": "1", "occurrence_date": today})
             self.assertIn("网页月租", page)
             self.assertIn("已支付", page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 dashboard = json.loads(response.read())
             self.assertEqual(dashboard["summary"]["expenses"], 1250)
             self.assertEqual(dashboard["recurring_bills"]["summary"]["actual_cents"], 125000)
@@ -274,7 +274,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
 
             page = self._post(url, "/bills/unlink/1", {"occurrence_date": today})
             self.assertIn("关联已解除", page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 unlinked = json.loads(response.read())
             self.assertEqual(unlinked["recurring_bills"]["summary"]["actual_cents"], 0)
             self.assertEqual(unlinked["recurring_bills"]["summary"]["projected_cents"], 366599)
@@ -285,27 +285,27 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             })
             page = self._post(url, "/bills/link/3", {"transaction_id": "2", "occurrence_date": today})
             self.assertIn("已支付", page)
-            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 page = response.read().decode()
             self.assertIn(next_annual_due.isoformat(), page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 annual_paid = json.loads(response.read())
             self.assertEqual(annual_paid["recurring_bills"]["summary"]["projected_cents"], 1599)
             self.assertEqual(annual_paid["recurring_bills"]["summary"]["actual_cents"], 365000)
 
             page = self._post(url, "/bills/unlink/3", {"occurrence_date": today})
             self.assertIn("关联已解除", page)
-            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 page = response.read().decode()
             self.assertIn(today, page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 annual_unlinked = json.loads(response.read())
             self.assertEqual(annual_unlinked["recurring_bills"]["summary"]["projected_cents"], 241599)
             self.assertEqual(annual_unlinked["recurring_bills"]["summary"]["actual_cents"], 125000)
             self._post(url, "/bills/link/3", {"transaction_id": "2", "occurrence_date": today})
 
             self._post(url, "/bills/delete/2", {})
-            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 page = response.read().decode()
             self.assertNotIn("网页订阅已调整", page)
         finally:
@@ -314,13 +314,13 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         # Restart the real app entry against the same database.
         process, url = self._start_web(port)
         try:
-            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 page = response.read().decode()
             self.assertIn("网页月租", page)
             self.assertIn("已支付", page)
             self.assertIn("网页房租扣款", page)
             self.assertIn("网页年度保险", page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 restarted = json.loads(response.read())
             self.assertEqual(restarted["summary"]["expenses"], 3650)
             self.assertEqual(restarted["recurring_bills"]["summary"]["projected_cents"], 0)

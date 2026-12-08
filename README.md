@@ -75,66 +75,69 @@ pocket-ledger account list --db "$demo_db"
 
 修改后余额为 750 元和 300 元；删除后恢复为 1,000 元和 50 元，银行卡的 50 元消费仍保留在当月支出中。
 
-仓库提供可重复使用的账户与转账演示数据和端到端冒烟流程：
+仓库提供可重复使用的账户与转账演示脚本。它会通过已安装的命令行入口创建演示账户、转账，并输出当前余额和转账记录：
 
 ```bash
 bash examples/account_transfer_demo.sh data/pocket-ledger-account-demo.sqlite3
-python3 scripts/smoke_account_transfers.py
 ```
 
-演示脚本创建“日常现金”（期初 1,000 元）和“银行卡”（期初 100 元），并记录 200 元转账。冒烟流程通过安装后的主 CLI 和网页验证余额、月度统计、真实消费、转账修改与删除，以及历史未归属交易、退款和分类拆分仍可查看。
+演示脚本创建“日常现金”（期初 1,000 元）和“银行卡”（期初 100 元），并记录 200 元转账。网页端可通过上一节的启动命令查看账户与转账；本地账本的其他功能检查见下方“检查与验收”。
 
 网页也可通过首页的“固定账单”创建、编辑和管理账单。预计付款和真实支出分别列出，账单不会自动付款，也不会把预计金额计入实际收入或消费。
 
 ## 固定账单示例
 
-### 从房租交易创建月度账单
+下面用一个独立的临时账本演示房租、会员订阅和年度保险。命令行与网页会读取同一份数据库；网页可从首页进入“固定账单”页面管理账单。示例账本中的编号从 1 开始。
 
-先记录一笔已经发生的房租支出，支出金额以负数填写：
+### 从已有房租交易创建月度账单
 
-```bash
-python3 -m pocket_ledger transaction add \
-  --date 2026-06-01 --description "6月房租" --amount -3800 --category 房租
-python3 -m pocket_ledger transaction list
-```
-
-从列表中找到这笔交易的编号，再创建每月账单。下面的 `1` 仅为示例编号，请替换成实际编号：
+先记录已经发生的房租，再从这笔真实支出创建下月账单。支出金额填写负数；固定账单只保存未来付款安排，不会再生成一笔消费。
 
 ```bash
-python3 -m pocket_ledger bill add \
-  --from-transaction 1 --cadence monthly --next-due 2026-07-01
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-账单-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-12-01 \
+  --description "12月房租" --amount -3800 --category 房租 --db "$demo_db"
+pocket-ledger bill add --from-transaction 1 \
+  --cadence monthly --next-due 2027-01-01 --db "$demo_db"
 ```
 
-账单会沿用交易说明和金额。也可以直接手动创建会员订阅或年度保险账单：
+### 手动添加会员订阅和年度保险
+
+没有对应历史交易时，可以直接创建固定账单。周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。如果每月按 31 日付款，二月会显示在当月最后一天，之后仍按 31 日锚点计算。
 
 ```bash
-python3 -m pocket_ledger bill add \
-  --name "云端音乐会员" --amount 12.00 --cadence monthly --next-due 2026-07-18
-python3 -m pocket_ledger bill add \
-  --name "家庭年度保险" --amount 2680.00 --cadence yearly --next-due 2027-02-28
+pocket-ledger bill add --name "云端音乐会员" --amount 12.99 \
+  --cadence monthly --next-due 2027-01-18 --db "$demo_db"
+pocket-ledger bill add --name "家庭年度保险" --amount 2680.00 \
+  --cadence yearly --next-due 2027-02-28 --db "$demo_db"
 ```
-
-周期参数为 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。如果每月账单按 31 日付款，二月会显示在当月最后一天；之后仍按原来的 31 日锚点计算。
 
 ### 查看、修改和关联实际付款
 
-```bash
-python3 -m pocket_ledger upcoming --days 30
-python3 -m pocket_ledger overview --month 2026-07
-python3 -m pocket_ledger bill list
-python3 -m pocket_ledger bill edit 1 --next-due 2026-07-03
-python3 -m pocket_ledger bill pause 1
-python3 -m pocket_ledger bill resume 1
-```
-
-付款实际发生后，先记录或导入真实支出，再查看它的交易编号并关联到账单：
+以下命令查看未来三十天的付款安排和 2027 年 1 月固定支出汇总，再把房租下次付款日改为 1 月 3 日。账单也可暂停、恢复或删除；暂停期间不会进入预计支出。
 
 ```bash
-python3 -m pocket_ledger bill link 1 2
-python3 -m pocket_ledger bill history
+pocket-ledger upcoming --days 30 --from-date 2026-12-08 --db "$demo_db"
+pocket-ledger overview --month 2027-01 --db "$demo_db"
+pocket-ledger bill list --db "$demo_db"
+pocket-ledger bill edit 1 --next-due 2027-01-03 --db "$demo_db"
+pocket-ledger bill pause 1 --db "$demo_db"
+pocket-ledger bill resume 1 --db "$demo_db"
 ```
 
-这里的 `1` 和 `2` 分别是账单编号与真实交易编号。关联只用于标记对应账期已支付，不会创建新的交易。需要更正时可用 `python3 -m pocket_ledger bill unlink 1 2` 解除关联；`bill delete` 可删除账单。
+实际扣款后，先把扣款记为真实交易，再关联到账单。下面的 `1`、`2` 分别是账单编号和交易编号；关联会标记账期已支付，不会创建或重复计算真实交易。可用 `bill history` 查看关联记录，或用 `bill unlink` 解除关联。
+
+```bash
+pocket-ledger transaction add --date 2027-01-03 \
+  --description "1月房租扣款" --amount -3800 --category 房租 --db "$demo_db"
+pocket-ledger bill link 1 2 --db "$demo_db"
+pocket-ledger bill history --db "$demo_db"
+pocket-ledger overview --month 2027-01 --db "$demo_db"
+pocket-ledger bill unlink 1 2 --db "$demo_db"
+```
+
+首页和 `overview` 会分别显示预计账单金额与已关联交易的真实支出；预计金额不会计入真实收支。要删除账单可运行 `pocket-ledger bill delete 编号`。
+
 
 ## 导入 CSV
 
