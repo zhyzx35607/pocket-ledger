@@ -65,9 +65,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1:
-        from .server import serve
-
-        serve()
-    else:
-        raise SystemExit(main())
+    raise SystemExit(main())

@@ -110,6 +110,12 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
          if str(_value(tx, "id", "transaction_id", default="")) == str(source_transaction_id)),
         None,
     )
+    if source_transaction is None and source_transaction_id is not None:
+        source_transaction = ledger.get_transaction(source_transaction_id)
+        if source_transaction and int(_value(source_transaction, "amount_cents", "amount", default=0)) < 0:
+            expense_transactions.insert(0, source_transaction)
+        else:
+            source_transaction = None
     actual_rows = []
     for payment in _value(summary, "actual", default=[]) or []:
         bill_id = _value(payment, "bill_id", default="")

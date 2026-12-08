@@ -138,6 +138,24 @@ pocket-ledger bill unlink 1 2 --db "$demo_db"
 
 首页和 `overview` 会分别显示预计账单金额与已关联交易的真实支出；预计金额不会计入真实收支。要删除账单可运行 `pocket-ledger bill delete 编号`。
 
+### 在网页中完成同一流程
+
+继续使用上面的 `$demo_db` 启动网页，打开首页的“固定账单”入口（`/bills`）。在账单列表中编辑“12月房租”，调整下次付款日并保存；也可以在“新增固定账单”表单手动创建会员订阅或保险。实际扣款后，在页面底部添加真实交易，再到对应账单旁选择该交易并关联。页面会显示“已支付”，首页月度概览只把真实交易计入实际支出。
+
+在当前终端启动网页并完成上述操作：
+
+```bash
+pocket-ledger serve --db "$demo_db"
+```
+
+按 `Ctrl+C` 停止服务后，在同一个终端检查 CLI 读取到的账单和付款状态；然后重新执行 `serve`，网页仍会显示保存后的数据：
+
+```bash
+pocket-ledger bill list --db "$demo_db"
+pocket-ledger upcoming --days 30 --from-date 2026-12-08 --db "$demo_db"
+pocket-ledger serve --db "$demo_db"
+```
+
 
 ## 导入 CSV
 

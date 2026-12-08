@@ -94,7 +94,7 @@ def main() -> None:
     process = start_server(port, db_path)
     try:
         wait_ready(process, base)
-        status, page, _ = request(base, "/")
+        status, page, _ = request(base, "/refund-links")
         page_text = page.decode("utf-8")
         check(status == 200 and "口袋账本" in page_text, "首页没有返回实际账本页面")
         (ARTIFACTS / "page.html").write_bytes(page)
