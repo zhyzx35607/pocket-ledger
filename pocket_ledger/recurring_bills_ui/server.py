@@ -61,7 +61,7 @@ def _options(items, selected=None, *, include_blank=False):
         value = _value(item, "id", "transaction_id", default="")
         label = _value(item, "description", "name", "title", default=f"交易 {value}")
         date = _value(item, "date", "transaction_date", default="")
-        amount = _value(item, "amount_cents", "amount", default=0)
+        amount = abs(int(_value(item, "amount_cents", "amount", default=0)))
         label = f"{date} · {label} · {_money(amount)}"
         choice = " selected" if str(value) == str(selected) else ""
         bits.append(f'<option value="{_esc(value)}"{choice}>{_esc(label)}</option>')

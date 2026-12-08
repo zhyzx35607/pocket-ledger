@@ -173,10 +173,24 @@ pocket-ledger serve --db "$demo_db"
 python3 scripts/smoke_recurring_bills.py
 ```
 
-运行实际 HTTP 冒烟流程（启动应用、导入示例、关联和解除退款、核对统计、重启并验证保存状态）：
+运行本地 HTTP 冒烟流程，实际启动应用、导入示例、关联和解除退款、核对统计，并重启验证保存状态：
 
 ```bash
 python3 scripts/smoke_refunds.py
 ```
 
-页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。仓库 CI 会运行编译检查、固定账单与退款关联冒烟流程，以及账本功能测试。
+完整 CI 还会执行以下检查：
+
+```bash
+python3 -m compileall -q pocket_ledger scripts
+PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
+  bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+python3 scripts/smoke_refunds.py
+POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_bills.py
+python3 -m unittest discover -s tests -p 'test_functional.py' -v
+POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+  python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
+```
+
+其中 `RUNNER_TEMP` 由 GitHub Actions 提供；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。
