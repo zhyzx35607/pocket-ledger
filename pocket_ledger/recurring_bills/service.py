@@ -11,6 +11,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
+from pocket_ledger.database import connect as connect_ledger, default_db_path
+from pocket_ledger.store import Ledger as TransactionLedger
+
 
 CADENCES = {"weekly", "monthly", "yearly"}
 
@@ -46,8 +49,7 @@ class Ledger:
 
     def __init__(self, db_path: str | Path | None = None):
         if db_path is None:
-            data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-            db_path = data_home / "pocket-ledger" / "ledger.sqlite3"
+            db_path = os.environ.get("POCKET_LEDGER_DB") or default_db_path()
         self.db_path = str(db_path)
         if self.db_path != ":memory:":
             Path(self.db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
@@ -56,10 +58,11 @@ class Ledger:
         if self.db_path == ":memory:":
             self._memory_db = sqlite3.connect(":memory:")
             self._memory_db.row_factory = sqlite3.Row
-            self._initialize(self._memory_db)
+            TransactionLedger._initialize(self._memory_db)
+            self._initialize_bills(self._memory_db)
         else:
             with self._connect() as db:
-                self._initialize(db)
+                self._initialize_bills(db)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -71,9 +74,8 @@ class Ledger:
                 self._memory_db.rollback()
                 raise
             return
-        db = sqlite3.connect(self.db_path)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
+        # 账单和已有交易共用同一账本数据库，保证网页与 CLI 看到同一份数据。
+        db = connect_ledger(self.db_path)
         try:
             yield db
             db.commit()
@@ -84,18 +86,10 @@ class Ledger:
             db.close()
 
     @staticmethod
-    def _initialize(db: sqlite3.Connection) -> None:
+    def _initialize_bills(db: sqlite3.Connection) -> None:
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(
             """
-            CREATE TABLE IF NOT EXISTS transactions (
-                id INTEGER PRIMARY KEY,
-                date TEXT NOT NULL,
-                description TEXT NOT NULL,
-                amount_cents INTEGER NOT NULL,
-                category TEXT NOT NULL,
-                source_hash TEXT NOT NULL UNIQUE
-            );
             CREATE TABLE IF NOT EXISTS bills (
                 id INTEGER PRIMARY KEY,
                 name TEXT NOT NULL,
