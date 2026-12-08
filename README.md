@@ -1,2 +1,95 @@
-# pocket-ledger
-本地优先的个人收支分析工具，导入 CSV 即可分类交易、查看月度支出并制定预算。
+# Pocket Ledger
+
+Pocket Ledger 是一个本机运行的个人收支分析工具。导入 CSV 账单后，可以检查和筛选交易、按规则分类、查看月度收支与分类趋势，并跟踪每月预算。账单和设置保存在本机 SQLite 数据库中。
+
+## 功能
+
+- 导入常见 CSV 账单，校验表头、日期和金额，并报告无法导入的行。
+- 对重复交易去重，重复运行导入不会重复累计账单。
+- 在本地网页中按月份、分类和关键词筛选交易，并调整交易分类。
+- 添加按关键词匹配的分类规则，查看每月收入、支出和分类趋势。
+- 设置分类月预算并查看已使用金额和进度。
+- 使用合成示例账单快速体验，不需要提供任何个人账单。
+
+## 安装与一键体验
+
+需要 Python 3.11 或更高版本，无需安装第三方 Python 依赖。进入仓库目录后运行：
+
+```sh
+python3 -m pocket_ledger demo --output /tmp/pocket-ledger-demo
+python3 -m pocket_ledger serve --db /tmp/pocket-ledger-demo/ledger.sqlite3
+```
+
+第一条命令会在指定目录生成 `账单.csv`、`ledger.sqlite3` 和可核对月度汇总 `summary.json`，并在终端打印汇总。第二条命令启动本地网页服务，打开终端显示的地址即可查看账单。按 `Ctrl+C` 停止服务。
+
+若希望使用默认数据库，可直接运行：
+
+```sh
+python3 -m pocket_ledger serve
+```
+
+默认数据库位于 `~/.local/share/pocket-ledger/ledger.sqlite3`。CLI 子命令都支持 `--db PATH`，可以为导入或演示指定另一个数据库文件。
+
+## 导入账单
+
+```sh
+python3 -m pocket_ledger import examples/sample.csv
+```
+
+账单至少需要包含日期、交易摘要和金额列。分类列可选。常见中英文列名均可使用，推荐格式如下：
+
+```csv
+日期,摘要,金额,分类
+2026-12-01,早餐,-18.50,餐饮
+2026-12-05,工资,8500.00,收入
+```
+
+金额使用正负号表示方向，正数计为收入，负数计为支出。日期使用 `YYYY-MM-DD` 格式。导入器会检查必要列、日期和金额；错误信息会指出账单行及原因。重复导入会跳过已有交易。可使用 `--db PATH` 选择数据库，例如：
+
+```sh
+python3 -m pocket_ledger import examples/sample.csv --db ./my-ledger.sqlite3
+```
+
+## 网页分析
+
+启动服务后，可在网页中选择月份，查看当月收入、支出、净额和分类趋势。交易列表支持分类与关键词筛选，并可直接修改分类。规则和预算也可以在网页界面中管理。
+
+```sh
+python3 -m pocket_ledger serve --host 127.0.0.1 --port 8765
+```
+
+服务默认只监听本机地址。修改某笔交易的分类会更新本地数据库。
+
+## 分类规则与预算
+
+添加规则后，匹配关键词的交易会按指定分类归类：
+
+```sh
+python3 -m pocket_ledger rules add --keyword 咖啡 --category 餐饮
+```
+
+设置和查看某月的分类预算：
+
+```sh
+python3 -m pocket_ledger budget set --month 2026-12 --category 餐饮 --amount 1200
+python3 -m pocket_ledger budget list --month 2026-12
+```
+
+预算使用金额根据该分类当月的支出计算，网页会显示金额和使用进度。
+
+## 示例数据
+
+`examples/sample.csv` 是跨多个自然月的虚构账单，仅用于体验功能和运行测试。你也可以用 demo 命令在临时目录重新生成独立的演示账单、数据库和汇总文件。
+
+## 数据与隐私
+
+所有账单和设置均保存在本机 SQLite 文件，不会由应用上传。默认数据库路径为 `~/.local/share/pocket-ledger/ledger.sqlite3`。请像保护原始账单一样保护该文件。备份时先停止服务，再复制数据库文件到你控制的位置。
+
+## 开发与检查
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 -m pocket_ledger demo --output /tmp/pocket-ledger-demo
+```
+
+GitHub Actions 会在 Python 3.11 和 3.12 上运行相同的精简功能测试，并执行演示导入冒烟检查。
