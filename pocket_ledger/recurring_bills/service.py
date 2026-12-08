@@ -1,0 +1,415 @@
+"""SQLite-backed recurring bill storage and schedule calculations."""
+
+from __future__ import annotations
+
+import calendar
+import os
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Iterator
+
+
+CADENCES = {"weekly", "monthly", "yearly"}
+
+
+def _date(value: str | date) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("日期须采用 YYYY-MM-DD 格式") from exc
+
+
+def next_due_date(current: str | date, cadence: str, anchor_day: int | None = None) -> date:
+    """计算下一次付款日；月末截短时仍保留原始日作为后续锚点。"""
+    current = _date(current)
+    if cadence not in CADENCES:
+        raise ValueError("周期须为 weekly、monthly 或 yearly")
+    if cadence == "weekly":
+        return current + timedelta(days=7)
+    anchor_day = anchor_day or current.day
+    if cadence == "monthly":
+        year, month = current.year + (current.month == 12), current.month % 12 + 1
+        return date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
+    year = current.year + 1
+    return date(year, current.month, min(anchor_day, calendar.monthrange(year, current.month)[1]))
+
+
+class Ledger:
+    """本地账本。交易以分存储；固定账单预计金额不会写入交易表。"""
+
+    def __init__(self, db_path: str | Path | None = None):
+        if db_path is None:
+            data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+            db_path = data_home / "pocket-ledger" / "ledger.sqlite3"
+        self.db_path = str(db_path)
+        if self.db_path != ":memory:":
+            Path(self.db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+            self.db_path = str(Path(self.db_path).expanduser())
+        self._memory_db = None
+        if self.db_path == ":memory:":
+            self._memory_db = sqlite3.connect(":memory:")
+            self._memory_db.row_factory = sqlite3.Row
+            self._initialize(self._memory_db)
+        else:
+            with self._connect() as db:
+                self._initialize(db)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        if self._memory_db is not None:
+            try:
+                yield self._memory_db
+                self._memory_db.commit()
+            except Exception:
+                self._memory_db.rollback()
+                raise
+            return
+        db = sqlite3.connect(self.db_path)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _initialize(db: sqlite3.Connection) -> None:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS transactions (
+                id INTEGER PRIMARY KEY,
+                date TEXT NOT NULL,
+                description TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                source_hash TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE IF NOT EXISTS bills (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+                cadence TEXT NOT NULL CHECK(cadence IN ('weekly', 'monthly', 'yearly')),
+                next_due_date TEXT NOT NULL,
+                anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
+                source_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+                paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0, 1)),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS bill_payments (
+                id INTEGER PRIMARY KEY,
+                bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+                transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
+                occurrence_date TEXT NOT NULL,
+                linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(bill_id, occurrence_date)
+            );
+            """
+        )
+
+    @staticmethod
+    def _dict(row: sqlite3.Row | None) -> dict | None:
+        return dict(row) if row is not None else None
+
+    @staticmethod
+    def _valid_cadence(cadence: str) -> None:
+        if cadence not in CADENCES:
+            raise ValueError("周期须为 weekly、monthly 或 yearly")
+
+    @staticmethod
+    def _valid_amount(amount_cents: int) -> None:
+        if isinstance(amount_cents, bool) or not isinstance(amount_cents, int) or amount_cents <= 0:
+            raise ValueError("账单金额须为大于零的整数分")
+
+    def add_transaction(
+        self,
+        tx_date: str | date,
+        description: str,
+        amount_cents: int,
+        category: str = "固定支出",
+    ) -> dict:
+        tx_date = _date(tx_date).isoformat()
+        description = description.strip()
+        if not description:
+            raise ValueError("交易说明不能为空")
+        if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
+            raise ValueError("交易金额须以整数分表示")
+        category = category.strip()
+        if not category:
+            raise ValueError("交易分类不能为空")
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash) VALUES (?, ?, ?, ?, ?)",
+                (tx_date, description, amount_cents, category, uuid.uuid4().hex),
+            )
+            return self._dict(db.execute("SELECT * FROM transactions WHERE id = ?", (cursor.lastrowid,)).fetchone())
+
+    def list_transactions(self, limit: int = 100) -> list[dict]:
+        with self._connect() as db:
+            rows = db.execute("SELECT * FROM transactions ORDER BY date DESC, id DESC LIMIT ?", (limit,)).fetchall()
+            return [dict(row) for row in rows]
+
+    def get_transaction(self, transaction_id: int) -> dict | None:
+        with self._connect() as db:
+            return self._dict(db.execute("SELECT * FROM transactions WHERE id = ?", (transaction_id,)).fetchone())
+
+    def create_bill(
+        self,
+        name: str,
+        amount_cents: int,
+        cadence: str,
+        next_due: str | date,
+        source_transaction_id: int | None = None,
+    ) -> dict:
+        name = name.strip()
+        due = _date(next_due)
+        if not name:
+            raise ValueError("账单名称不能为空")
+        self._valid_amount(amount_cents)
+        self._valid_cadence(cadence)
+        with self._connect() as db:
+            cursor = db.execute(
+                """INSERT INTO bills(name, amount_cents, cadence, next_due_date, anchor_day, source_transaction_id)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (name, amount_cents, cadence, due.isoformat(), due.day, source_transaction_id),
+            )
+            return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (cursor.lastrowid,)).fetchone())
+
+    def get_bill(self, bill_id: int) -> dict | None:
+        with self._connect() as db:
+            return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone())
+
+    def list_bills(self, include_paused: bool = True) -> list[dict]:
+        query = "SELECT * FROM bills"
+        if not include_paused:
+            query += " WHERE paused = 0"
+        query += " ORDER BY next_due_date, id"
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(query).fetchall()]
+
+    def edit_bill(
+        self,
+        bill_id: int,
+        *,
+        name: str | None = None,
+        amount_cents: int | None = None,
+        cadence: str | None = None,
+        next_due: str | date | None = None,
+    ) -> dict:
+        bill = self.get_bill(bill_id)
+        if bill is None:
+            raise ValueError("找不到固定账单")
+        new_name = bill["name"] if name is None else name.strip()
+        new_amount = bill["amount_cents"] if amount_cents is None else amount_cents
+        new_cadence = bill["cadence"] if cadence is None else cadence
+        due = _date(bill["next_due_date"] if next_due is None else next_due)
+        if not new_name:
+            raise ValueError("账单名称不能为空")
+        self._valid_amount(new_amount)
+        self._valid_cadence(new_cadence)
+        anchor_day = bill["anchor_day"]
+        if next_due is not None:
+            month_end = calendar.monthrange(due.year, due.month)[1]
+            anchor_day = anchor_day if due.day == month_end and due.day < anchor_day else due.day
+        with self._connect() as db:
+            db.execute(
+                "UPDATE bills SET name = ?, amount_cents = ?, cadence = ?, next_due_date = ?, anchor_day = ? WHERE id = ?",
+                (new_name, new_amount, new_cadence, due.isoformat(), anchor_day, bill_id),
+            )
+        return self.get_bill(bill_id)
+
+    def set_paused(self, bill_id: int, paused: bool = True) -> dict:
+        with self._connect() as db:
+            result = db.execute("UPDATE bills SET paused = ? WHERE id = ?", (int(paused), bill_id))
+            if not result.rowcount:
+                raise ValueError("找不到固定账单")
+        return self.get_bill(bill_id)
+
+    def delete_bill(self, bill_id: int) -> None:
+        with self._connect() as db:
+            result = db.execute("DELETE FROM bills WHERE id = ?", (bill_id,))
+            if not result.rowcount:
+                raise ValueError("找不到固定账单")
+
+    def link_payment(
+        self,
+        bill_id: int,
+        transaction_id: int,
+        occurrence_date: str | date | None = None,
+    ) -> dict:
+        """关联真实交易并推进下次付款日；交易本身不会被重复创建。"""
+        with self._connect() as db:
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            tx = db.execute("SELECT * FROM transactions WHERE id = ?", (transaction_id,)).fetchone()
+            if bill is None:
+                raise ValueError("找不到固定账单")
+            if tx is None:
+                raise ValueError("找不到真实交易")
+            if tx["amount_cents"] >= 0:
+                raise ValueError("只能将支出交易关联为固定账单的实际付款")
+            occurrence = _date(occurrence_date) if occurrence_date is not None else _date(bill["next_due_date"])
+            db.execute(
+                "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
+                (bill_id, transaction_id, occurrence.isoformat()),
+            )
+            current = _date(bill["next_due_date"])
+            if occurrence >= current:
+                next_due = next_due_date(occurrence, bill["cadence"], bill["anchor_day"])
+                db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (next_due.isoformat(), bill_id))
+            row = db.execute(
+                """SELECT p.*, t.date AS transaction_date, t.description AS transaction_description,
+                          t.amount_cents AS transaction_amount_cents
+                   FROM bill_payments p JOIN transactions t ON t.id = p.transaction_id
+                   WHERE p.bill_id = ? AND p.transaction_id = ?""",
+                (bill_id, transaction_id),
+            ).fetchone()
+            return dict(row)
+
+    def unlink_payment(
+        self,
+        bill_id: int,
+        transaction_id: int | str | date | None = None,
+        occurrence_date: str | date | None = None,
+    ) -> None:
+        # Accept the transaction ID used by CLI/UI, or an occurrence date for callers
+        # that identify the monthly cycle directly.
+        if occurrence_date is None and isinstance(transaction_id, (str, date)):
+            occurrence_date, transaction_id = transaction_id, None
+        if transaction_id is None and occurrence_date is None:
+            raise ValueError("请指定要解除关联的交易或付款日期")
+        with self._connect() as db:
+            if transaction_id is not None:
+                payment = db.execute(
+                    "SELECT * FROM bill_payments WHERE bill_id = ? AND transaction_id = ?",
+                    (bill_id, transaction_id),
+                ).fetchone()
+            else:
+                occurrence_date = _date(occurrence_date)
+                payment = db.execute(
+                    "SELECT * FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
+                    (bill_id, occurrence_date.isoformat()),
+                ).fetchone()
+            if payment is None:
+                raise ValueError("找不到这笔关联")
+            occurrence = _date(payment["occurrence_date"])
+            db.execute("DELETE FROM bill_payments WHERE id = ?", (payment["id"],))
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            if bill and occurrence < _date(bill["next_due_date"]):
+                later = db.execute(
+                    "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
+                    (bill_id, occurrence.isoformat()),
+                ).fetchone()
+                if not later:
+                    db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (occurrence.isoformat(), bill_id))
+
+    def list_payments(self, bill_id: int | None = None) -> list[dict]:
+        query = """SELECT p.*, b.name AS bill_name, t.date AS transaction_date,
+                          t.description AS transaction_description, t.amount_cents AS transaction_amount_cents
+                   FROM bill_payments p JOIN bills b ON b.id = p.bill_id
+                   JOIN transactions t ON t.id = p.transaction_id"""
+        params: tuple = ()
+        if bill_id is not None:
+            query += " WHERE p.bill_id = ?"
+            params = (bill_id,)
+        query += " ORDER BY t.date DESC, p.id DESC"
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(query, params).fetchall()]
+
+    def occurrences(
+        self,
+        start_date: str | date | None = None,
+        end_date: str | date | None = None,
+    ) -> list[dict]:
+        """列出时间窗内未暂停的预计账单；已关联账单已推进到下一期。"""
+        start = _date(start_date or date.today())
+        end = _date(end_date or (start + timedelta(days=29)))
+        if end < start:
+            raise ValueError("结束日期不能早于开始日期")
+        result: list[dict] = []
+        for bill in self.list_bills(include_paused=False):
+            due = _date(bill["next_due_date"])
+            while due < start:
+                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
+            while due <= end:
+                result.append({
+                    "bill_id": bill["id"],
+                    "name": bill["name"],
+                    "amount_cents": bill["amount_cents"],
+                    "cadence": bill["cadence"],
+                    "due_date": due.isoformat(),
+                    "status": "pending",
+                })
+                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
+        # Keep paid dates visible in the same list when they fall in its date window.
+        with self._connect() as db:
+            paid = db.execute(
+                """SELECT p.bill_id, p.occurrence_date, p.transaction_id, p.linked_at,
+                          b.name, b.amount_cents, b.cadence,
+                          t.date AS transaction_date, t.description AS transaction_description,
+                          t.amount_cents AS transaction_amount_cents
+                   FROM bill_payments p JOIN bills b ON b.id = p.bill_id
+                   JOIN transactions t ON t.id = p.transaction_id
+                   WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?""",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        for row in paid:
+            result.append({
+                "bill_id": row["bill_id"],
+                "name": row["name"],
+                "amount_cents": row["amount_cents"],
+                "cadence": row["cadence"],
+                "due_date": row["occurrence_date"],
+                "status": "paid",
+                "transaction_id": row["transaction_id"],
+                "transaction_date": row["transaction_date"],
+                "transaction_description": row["transaction_description"],
+                "transaction_amount_cents": row["transaction_amount_cents"],
+            })
+        return sorted(result, key=lambda item: (item["due_date"], item["bill_id"]))
+
+    def upcoming(self, days: int = 30, start_date: str | date | None = None) -> list[dict]:
+        if days < 1:
+            raise ValueError("天数须大于零")
+        start = _date(start_date or date.today())
+        return self.occurrences(start, start + timedelta(days=days - 1))
+
+    def monthly_summary(self, year: int, month: int) -> dict:
+        if month not in range(1, 13):
+            raise ValueError("月份须为 1 到 12")
+        start = date(year, month, 1)
+        end = date(year, month, calendar.monthrange(year, month)[1])
+        schedule = self.occurrences(start, end)
+        projected = [item for item in schedule if item["status"] == "pending"]
+        with self._connect() as db:
+            payments = db.execute(
+                """SELECT p.*, b.name AS bill_name, t.date AS transaction_date,
+                          t.description AS transaction_description, t.amount_cents AS transaction_amount_cents
+                   FROM bill_payments p JOIN bills b ON b.id = p.bill_id
+                   JOIN transactions t ON t.id = p.transaction_id
+                   WHERE substr(t.date, 1, 7) = ? ORDER BY t.date, p.id""",
+                (f"{year:04d}-{month:02d}",),
+            ).fetchall()
+        actual = [dict(row) for row in payments]
+        return {
+            "month": f"{year:04d}-{month:02d}",
+            "projected_cents": sum(item["amount_cents"] for item in projected),
+            "actual_cents": sum(abs(item["transaction_amount_cents"]) for item in actual),
+            "projected": projected,
+            "actual": actual,
+        }
+
+    def close(self) -> None:
+        if self._memory_db is not None:
+            self._memory_db.close()
+            self._memory_db = None
