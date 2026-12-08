@@ -117,11 +117,13 @@ def calculate_summary(
     transactions: Sequence[Mapping[str, Any]],
     links: Sequence[Mapping[str, Any]],
     month: str,
+    splits: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """计算指定月份现金流和按原消费月/分类归属的净消费。
 
     月度现金流遵循退款实际到账日期。消费统计把已关联退款归回原支出月份和分类；
-    未关联退款不会扣减消费。普通收入始终与退款分列。
+    未关联退款不会扣减消费。普通收入始终与退款分列。若提供主账本的拆分行，
+    退款影响按原交易各分类的拆分金额比例分配。
     """
     by_id = _transactions_by_id(transactions)
     month = str(month)
@@ -130,11 +132,36 @@ def calculate_summary(
     refund = sum(int(item["amount_cents"]) for item in month_transactions if item.get("kind") == "refund")
     cash_expense = sum(int(item["amount_cents"]) for item in month_transactions if item.get("kind") == "expense")
 
+    # 主账本拆分 API 返回扁平行；按交易编号归组，保持未拆分记录的旧调用兼容。
+    splits_by_expense: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for split in splits:
+        expense_id = str(split["transaction_id"])
+        split_cents = int(split["amount_cents"])
+        if split_cents > 0:
+            category = str(split.get("category") or "未分类")
+            splits_by_expense[expense_id][category] += split_cents
+
+    expense_amounts = {
+        str(item["id"]): int(item["amount_cents"])
+        for item in transactions
+        if item.get("kind") == "expense"
+    }
+
+    def expense_categories(expense: Mapping[str, Any]) -> dict[str, int]:
+        expense_id = str(expense["id"])
+        amount = expense_amounts[expense_id]
+        split_categories = splits_by_expense.get(expense_id)
+        # Split service enforces equality. Fall back to the source category for legacy or
+        # incomplete rows instead of losing part of the original transaction amount.
+        if split_categories and sum(split_categories.values()) == amount:
+            return dict(split_categories)
+        return {str(expense.get("category") or "未分类"): amount}
+
     gross_by_category: dict[str, int] = defaultdict(int)
     for item in transactions:
         if item.get("kind") == "expense" and str(item.get("date", ""))[:7] == month:
-            category = str(item.get("category") or "未分类")
-            gross_by_category[category] += int(item["amount_cents"])
+            for category, amount in expense_categories(item).items():
+                gross_by_category[category] += amount
 
     refunds_by_expense: dict[str, int] = defaultdict(int)
     for link in links:
@@ -150,15 +177,21 @@ def calculate_summary(
             refunds_by_expense[str(link["expense_id"])] += int(refund_transaction["amount_cents"])
 
     refund_by_category: dict[str, int] = defaultdict(int)
-    expense_amounts = {
-        str(item["id"]): int(item["amount_cents"])
-        for item in transactions
-        if item.get("kind") == "expense"
-    }
     for expense_id, refund_amount in refunds_by_expense.items():
         source = by_id[expense_id]
-        category = str(source.get("category") or "未分类")
-        refund_by_category[category] += min(refund_amount, expense_amounts[expense_id])
+        categories = expense_categories(source)
+        total = sum(categories.values())
+        allocated = min(refund_amount, expense_amounts[expense_id])
+        # Apportion integer cents by largest remainder so category refunds always add
+        # back to the exact linked amount, independent of the number of split rows.
+        shares: list[tuple[str, int, int]] = []
+        for category, category_amount in categories.items():
+            cents, remainder = divmod(allocated * category_amount, total)
+            shares.append((category, cents, remainder))
+        leftover = allocated - sum(cents for _, cents, _ in shares)
+        shares.sort(key=lambda item: (-item[2], item[0]))
+        for index, (category, cents, _) in enumerate(shares):
+            refund_by_category[category] += cents + (1 if index < leftover else 0)
 
     categories = []
     for category in sorted(gross_by_category):

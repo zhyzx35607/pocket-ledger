@@ -28,6 +28,8 @@ jobs:
             "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
       - name: 本地 HTTP 退款流程冒烟
         run: python3 scripts/smoke_refunds.py
+      - name: 主账本退款关联端到端冒烟
+        run: python3 scripts/smoke_refund_ledger.py
       - name: 固定账单网页与命令行冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

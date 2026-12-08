@@ -4,7 +4,7 @@
 
 ## 功能亮点
 
-- 导入收入、支出和退款 CSV；按月份查看现金流与分类消费。
+- 导入收入、支出和退款 CSV；在交易详情关联退款，并按月份查看现金流与分类消费。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
 - 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
 - 查看交易详情，按分类拆分一笔交易，并为分类设置月度预算。
@@ -171,9 +171,9 @@ pocket-ledger serve --db "$demo_db"
 
 ## 导入 CSV
 
-网页提供 CSV 导入框。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。金额最多精确到分。示例账单位于 [`examples/refund_example.csv`](examples/refund_example.csv)，包含普通收入、两笔支出和同一笔购物支出的两次部分退款。
+启动应用后打开 <http://127.0.0.1:8000/refund-links>，在退款关联页导入 CSV；导入记录保存在主账本中。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。金额最多精确到分。示例账单位于 [`examples/refund_example.csv`](examples/refund_example.csv)，包含普通收入、两笔支出和同一笔购物支出的两次部分退款。
 
-导入示例后，在一月的“咖啡机部分退款”记录中选择“咖啡机”，再把二月的“咖啡机第二次退款”也关联到它。原支出金额为 1,200 元，累计退款为 500 元，实际支出为 700 元。关联前一月消费统计仍为 1,500 元；关联后是一月 1,000 元，其中“家电”净支出 700 元、“食品”300 元。二月的 300 元退款仍按到账日期计入二月现金流的退款流入，但消费统计留在一月原支出中，不会把退款再算作普通收入或扣减二月消费。
+导入示例后，在 `/refund-links` 的交易列表中找到一月“咖啡机部分退款”，点击“搜索并关联原支出”，搜索并选择“咖啡机”；再把二月“咖啡机第二次退款”关联到同一笔支出。也可以从主账本交易明细打开退款详情进行关联；需要撤销时，在退款记录旁或退款详情中点击“解除关联”。原支出金额保持 1,200 元，累计退款为 500 元，实际支出为 700 元。关联前一月消费统计为 1,500 元；关联后是一月 1,000 元，其中“家电”净支出 700 元、“食品”300 元。二月的 300 元退款仍按到账日期计入二月现金流的退款流入，但消费统计留在一月原支出中，不会把退款再算作普通收入或扣减二月消费。
 
 消费统计的退款抵扣只针对已关联退款；未关联退款仍会作为退款流入出现在现金流中，但不会猜测其原支出。退款按原交易分类抵扣。
 
@@ -205,6 +205,12 @@ python3 scripts/smoke_recurring_bills.py
 python3 scripts/smoke_refunds.py
 ```
 
+运行主账本退款关联网页验收流程。它通过 README 中的启动方式运行真实应用，导入原创示例账单，核对关联前后的一月、二月现金流和分类净支出，实际关联与解除退款，重启后确认关联仍保存，并导出 CSV。页面、汇总、验收记录和导出文件保存在 `artifacts/refunds/`：
+
+```bash
+python3 scripts/smoke_refund_ledger.py
+```
+
 完整 CI 还会执行以下检查：
 
 ```bash
@@ -216,6 +222,7 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
 PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
+python3 scripts/smoke_refund_ledger.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
 python3 -m unittest discover -s tests -v
@@ -223,4 +230,4 @@ POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
 ```
 
-这些命令在安装后的真实主 CLI 上运行账户转账演示及网页冒烟流程；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。
+这些命令在安装后的真实主 CLI 上运行账户转账演示及网页冒烟流程；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。退款网页验收的页面 HTML、检查用汇总、验收记录及 CSV 导出保存在 `artifacts/refunds/`。
