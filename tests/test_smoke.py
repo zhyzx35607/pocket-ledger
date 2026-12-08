@@ -20,6 +20,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def cli_command(*args):
+    entrypoint = os.environ.get("POCKET_LEDGER_CLI")
+    if entrypoint:
+        return [entrypoint, *args]
+    return [sys.executable, "-m", "pocket_ledger", *args]
+
+
+class CliHelpSmokeTest(unittest.TestCase):
+    def test_cli_help_uses_simplified_chinese(self):
+        for command in (("--help",), ("split-set", "--help"), ("transfer", "add", "--help")):
+            result = subprocess.run(
+                cli_command(*command),
+                cwd=ROOT, text=True, capture_output=True, check=True,
+            )
+            self.assertIn("用法：", result.stdout)
+            self.assertIn("选项:", result.stdout)
+            self.assertIn("显示帮助信息并退出", result.stdout)
+            self.assertNotIn("show this help message", result.stdout)
+            if command[:2] == ("transfer", "add"):
+                self.assertIn("--from-account 转出账户编号", result.stdout)
+                self.assertIn("--to-account 转入账户编号", result.stdout)
+            if command == ("split-set", "--help"):
+                self.assertIn("拆分明细，可重复填写", result.stdout)
+
+
 class RecurringBillsSmokeTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT)
@@ -33,27 +58,17 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.temp.cleanup()
 
     def cli(self, *args):
+        cli_env = self.env.copy()
+        cli_cwd = ROOT
+        if cli_env.get("POCKET_LEDGER_CLI"):
+            # Exercise the installed package without importing from the checkout.
+            cli_env.pop("PYTHONPATH", None)
+            cli_cwd = self.root
         result = subprocess.run(
-            [sys.executable, "-m", "pocket_ledger", *args, "--db", self.db],
-            cwd=ROOT, env=self.env, text=True, capture_output=True, check=True,
+            cli_command(*args, "--db", self.db),
+            cwd=cli_cwd, env=cli_env, text=True, capture_output=True, check=True,
         )
         return result.stdout
-
-    def test_cli_help_uses_simplified_chinese(self):
-        for command in (("--help",), ("split-set", "--help"), ("transfer", "add", "--help")):
-            result = subprocess.run(
-                [sys.executable, "-m", "pocket_ledger", *command],
-                cwd=ROOT, env=self.env, text=True, capture_output=True, check=True,
-            )
-            self.assertIn("用法：", result.stdout)
-            self.assertIn("选项:", result.stdout)
-            self.assertIn("显示帮助信息并退出", result.stdout)
-            self.assertNotIn("show this help message", result.stdout)
-            if command[:2] == ("transfer", "add"):
-                self.assertIn("--from-account 转出账户编号", result.stdout)
-                self.assertIn("--to-account 转入账户编号", result.stdout)
-            if command == ("split-set", "--help"):
-                self.assertIn("拆分明细，可重复填写", result.stdout)
 
     def test_cli_import_link_restart_dates_pause_and_amount_separation(self):
         source = self.root / "房租.csv"
@@ -157,6 +172,15 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.assertIn("音乐订阅已调整", remaining)
         self.assertNotIn("年度保险", remaining)
 
+    def test_cli_weekly_schedule_advances_by_seven_days(self):
+        self.cli(
+            "bill", "add", "--name", "每周云盘订阅", "--amount", "5.00",
+            "--cadence", "weekly", "--next-due", "2027-05-01",
+        )
+        schedule = self.cli("upcoming", "--from-date", "2027-05-01", "--days", "8")
+        dates = [line.split("｜", 1)[0] for line in schedule.strip().splitlines()]
+        self.assertEqual(dates, ["2027-05-01", "2027-05-08"])
+
     @staticmethod
     def _free_port():
         with socket.socket() as sock:
@@ -215,9 +239,12 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         try:
             with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 self.assertIn("新增固定账单", response.read().decode())
+            self._post(url, "/bills/transaction", {
+                "date": today, "description": "网页房租扣款", "amount": "1250.00",
+            })
             self._post(url, "/bills/create", {
                 "name": "网页月租", "amount": "1250.00", "cadence": "monthly",
-                "next_due": today, "source_transaction_id": "",
+                "next_due": today, "source_transaction_id": "1",
             })
             self._post(url, "/bills/create", {
                 "name": "网页订阅", "amount": "12.99", "cadence": "monthly",
@@ -227,9 +254,11 @@ class RecurringBillsSmokeTest(unittest.TestCase):
                 "name": "网页年度保险", "amount": "2400.00", "cadence": "yearly",
                 "next_due": today, "source_transaction_id": "",
             })
+            with urllib.request.urlopen(url + "bills", timeout=15) as response:
+                self.assertIn("来源交易 #1", response.read().decode())
             with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
                 before = json.loads(response.read())
-            self.assertEqual(before["summary"]["expenses"], 0)
+            self.assertEqual(before["summary"]["expenses"], 1250)
             self.assertEqual(before["recurring_bills"]["summary"]["projected_cents"], 366299)
             self.assertEqual(before["recurring_bills"]["summary"]["actual_cents"], 0)
             self.assertEqual({item["name"] for item in before["recurring_bills"]["upcoming"]}, {
@@ -259,7 +288,6 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             self.assertNotIn("网页订阅已调整", {item["name"] for item in paused["recurring_bills"]["upcoming"]})
             self._post(url, "/bills/pause/2", {"paused": "0"})
 
-            self._post(url, "/bills/transaction", {"date": today, "description": "网页房租扣款", "amount": "1250.00"})
             page = self._post(url, "/bills/link/1", {"transaction_id": "1", "occurrence_date": today})
             self.assertIn("网页月租", page)
             self.assertIn("已支付", page)
@@ -308,6 +336,20 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             with urllib.request.urlopen(url + "bills", timeout=15) as response:
                 page = response.read().decode()
             self.assertNotIn("网页订阅已调整", page)
+
+            # The CLI opens the same SQLite file as the live web process.
+            cli_bills = self.cli("bill", "list")
+            cli_transactions = self.cli("transaction", "list")
+            self.assertIn("网页月租", cli_bills)
+            self.assertIn("网页年度保险", cli_bills)
+            self.assertIn("网页房租扣款", cli_transactions)
+            self.assertIn("网页年度保险扣款", cli_transactions)
+            self.cli("bill", "unlink", "1", "1")
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=15) as response:
+                cli_unlinked = json.loads(response.read())
+            self.assertEqual(cli_unlinked["recurring_bills"]["summary"]["projected_cents"], 125000)
+            self.assertEqual(cli_unlinked["recurring_bills"]["summary"]["actual_cents"], 240000)
+            self.cli("bill", "link", "1", "1")
         finally:
             self._stop(process)
 
@@ -328,6 +370,15 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             self.assertEqual({item["name"] for item in restarted["recurring_bills"]["upcoming"]}, {
                 "网页月租", "网页年度保险",
             })
+            # After the web server restart, fresh CLI processes still read the same bills,
+            # payment links, transactions, and monthly totals from that database.
+            self.assertIn("网页月租", self.cli("bill", "list"))
+            self.assertIn(next_annual_due.isoformat(), self.cli("bill", "list"))
+            self.assertIn("真实交易 #1", self.cli("bill", "history"))
+            self.assertIn("网页年度保险扣款", self.cli("transaction", "list"))
+            cli_summary = self.cli("overview", "--month", summary_month)
+            self.assertIn("预计 0.00 元", cli_summary)
+            self.assertIn("已支付真实交易 3,650.00 元", cli_summary)
         finally:
             self._stop(process)
 

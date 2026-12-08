@@ -149,10 +149,16 @@ pocket-ledger bill unlink 1 2 --db "$demo_db"
 
 ## 检查与验收
 
+运行固定账单的真实网页与命令行冒烟流程。流程使用临时账本，验证两种入口对同一份数据的读取、账单操作和服务重启后的数据保存：
+
+```bash
+python3 scripts/smoke_recurring_bills.py
+```
+
 运行实际 HTTP 冒烟流程（启动应用、导入示例、关联和解除退款、核对统计、重启并验证保存状态）：
 
 ```bash
 python3 scripts/smoke_refunds.py
 ```
 
-页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。仓库 CI 会运行编译检查和退款关联冒烟流程。
+页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。仓库 CI 会运行编译检查、固定账单与退款关联冒烟流程，以及账本功能测试。

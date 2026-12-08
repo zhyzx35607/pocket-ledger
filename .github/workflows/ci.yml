@@ -24,5 +24,13 @@ jobs:
             bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
       - name: 本地 HTTP 退款流程冒烟
         run: python3 scripts/smoke_refunds.py
-      - name: 功能与固定账单冒烟
-        run: python3 -m unittest discover -s tests -v
+      - name: 固定账单网页与命令行冒烟
+        run: |
+          POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_bills.py
+      - name: 账本功能测试
+        run: python3 -m unittest discover -s tests -p 'test_functional.py' -v
+      - name: 命令行帮助文案检查
+        run: |
+          POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+            python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
