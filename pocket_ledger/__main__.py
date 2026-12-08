@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .cli import add_recurring_commands, run_recurring_command
 from .store import Ledger
 
 
@@ -56,6 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     demo_parser = commands.add_parser("demo", help="生成示例账单、导入数据并打印月度汇总")
     demo_parser.add_argument("--output", required=True, type=Path, help="演示文件输出目录")
     _add_db_argument(demo_parser)
+    add_recurring_commands(commands)
     return parser
 
 
@@ -107,6 +109,8 @@ def _demo(output: Path, db_path: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command in ("transaction", "tx", "bill", "upcoming", "overview"):
+        return run_recurring_command(args, args.db or default_db_path())
     if args.command == "demo":
         db_path = args.db or (args.output / "ledger.sqlite3")
         return _demo(args.output, db_path)

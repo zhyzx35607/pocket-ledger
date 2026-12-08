@@ -1,6 +1,6 @@
-# Pocket Ledger
+# 口袋账本
 
-Pocket Ledger 是一个本机运行的个人收支分析工具。导入 CSV 账单后，可以检查和筛选交易、按规则分类、查看月度收支与分类趋势，并跟踪每月预算。账单和设置保存在本机 SQLite 数据库中。
+口袋账本是一款本机运行的个人收支分析工具。导入 CSV 账单后，可以检查和筛选交易、按规则分类、查看月度收支与分类趋势、跟踪每月预算，也可以管理房租、订阅等固定账单。交易、预算和账单都保存在同一个本机 SQLite 数据库中。
 
 ## 功能
 
@@ -9,6 +9,9 @@ Pocket Ledger 是一个本机运行的个人收支分析工具。导入 CSV 账�
 - 在本地网页中按月份、分类和关键词筛选交易，并调整交易分类。
 - 添加按关键词匹配的分类规则，查看每月收入、支出和分类趋势。
 - 设置分类月预算并查看已使用金额和进度。
+- 管理每周、每月或每年的固定账单，查看未来三十天预计付款与当月固定支出。
+- 将真实交易关联到账期后标记为已支付；预计账单不会自动计入真实收支。
+- 自动处理月末日期，例如每月 31 日的账单会在二月最后一天显示，并在之后回到 31 日。
 - 使用合成示例账单快速体验，不需要提供任何个人账单。
 
 ## 安装与一键体验
@@ -16,8 +19,8 @@ Pocket Ledger 是一个本机运行的个人收支分析工具。导入 CSV 账�
 需要 Python 3.11 或更高版本，无需安装第三方 Python 依赖。进入仓库目录后运行：
 
 ```sh
-python3 -m pocket_ledger demo --output /tmp/pocket-ledger-demo
-python3 -m pocket_ledger serve --db /tmp/pocket-ledger-demo/ledger.sqlite3
+python3 -m pocket_ledger demo --output .demo
+python3 -m pocket_ledger serve --db .demo/ledger.sqlite3
 ```
 
 第一条命令会在指定目录生成 `账单.csv`、`ledger.sqlite3` 和可核对月度汇总 `summary.json`，并在终端打印汇总。第二条命令启动本地网页服务，打开终端显示的地址即可查看账单。按 `Ctrl+C` 停止服务。
@@ -89,7 +92,37 @@ python3 -m pocket_ledger budget list --month 2026-12
 
 ```sh
 python3 -m unittest discover -s tests -v
-python3 -m pocket_ledger demo --output /tmp/pocket-ledger-demo
+python3 -m pocket_ledger demo --output .ci-demo
 ```
 
 GitHub Actions 会在 Python 3.11 和 3.12 上运行相同的精简功能测试，并执行演示导入冒烟检查。
+
+## 固定账单
+
+启动网页后，首页会显示未来三十天的账单、当月预计待付金额和已关联的实际支出。点击“固定账单”可以新增、编辑、暂停、恢复或删除账单，也可以把实际交易关联到付款账期或解除关联。命令行与网页读取同一数据库。
+
+先在独立数据库中录入一笔房租交易，再从交易创建月度账单：
+
+```sh
+python3 -m pocket_ledger transaction add --db ./房租账本.sqlite3 --date 2026-12-01 --description "十二月房租" --amount -2800
+python3 -m pocket_ledger bill add --db ./房租账本.sqlite3 --from-transaction 1 --cadence monthly --next-due 2027-01-01
+python3 -m pocket_ledger upcoming --db ./房租账本.sqlite3
+```
+
+会员订阅可以手动设为每月账单，年度保险则设为每年账单：
+
+```sh
+python3 -m pocket_ledger bill add --name "音乐会员" --amount 18 --cadence monthly --next-due 2027-01-05
+python3 -m pocket_ledger bill add --name "家庭年度保险" --amount 1260 --cadence yearly --next-due 2027-06-20
+python3 -m pocket_ledger overview --month 2027-01
+```
+
+实际扣款后录入真实交易并关联到房租账单。关联会标记对应账期为已支付，并推进下次付款日；解除最新付款关联会恢复该期的待付状态：
+
+```sh
+python3 -m pocket_ledger transaction add --db ./房租账本.sqlite3 --date 2027-01-01 --description "一月房租扣款" --amount -2800
+python3 -m pocket_ledger bill link --db ./房租账本.sqlite3 1 2
+python3 -m pocket_ledger bill history --db ./房租账本.sqlite3
+```
+
+账单金额只用于预计；只有已经存在的真实交易才会计入月度收入、支出和预算。口袋账本不连接银行、不自动付款，也不发送通知。

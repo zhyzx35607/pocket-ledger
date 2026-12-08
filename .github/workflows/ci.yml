@@ -16,6 +16,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: 运行功能测试
-        run: python -m unittest discover -s tests -v
+        run: python3 -m unittest discover -s tests -v
       - name: 验证演示导入
-        run: python -m pocket_ledger demo --output "$RUNNER_TEMP/pocket-ledger-demo"
+        run: python3 -m pocket_ledger demo --output .ci-demo

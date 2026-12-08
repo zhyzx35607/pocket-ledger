@@ -11,7 +11,7 @@ from pocket_ledger.store import Ledger
 
 class LedgerWorkflowTest(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
         self.root = Path(self.temp_dir.name)
         self.ledger = Ledger(self.root / "ledger.sqlite3")
 
