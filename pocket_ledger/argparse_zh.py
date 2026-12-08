@@ -3,11 +3,43 @@
 import argparse
 
 
+_DEFAULT_METAVARS = {
+    "account": "账户编号",
+    "amount": "金额",
+    "cadence": "周期",
+    "category": "分类",
+    "date": "日期",
+    "days": "天数",
+    "db": "账本文件",
+    "description": "交易说明",
+    "from_account": "转出账户编号",
+    "from_date": "起始日期",
+    "from_transaction": "交易编号",
+    "host": "监听地址",
+    "id": "编号",
+    "month": "月份",
+    "name": "名称",
+    "next_due": "下次付款日",
+    "note": "备注",
+    "occurrence_date": "对应账期",
+    "opening_balance": "期初余额",
+    "path": "文件路径",
+    "port": "监听端口",
+    "to_account": "转入账户编号",
+    "transaction_id": "交易编号",
+}
+
+
 class SimplifiedChineseHelpFormatter(argparse.HelpFormatter):
     def _format_usage(self, usage, actions, groups, prefix):
         if prefix is None:
             prefix = "用法："
         return super()._format_usage(usage, actions, groups, prefix)
+
+    def _metavar_formatter(self, action, default_metavar):
+        if action.metavar is None and action.choices is None:
+            default_metavar = _DEFAULT_METAVARS.get(action.dest, "参数值")
+        return super()._metavar_formatter(action, default_metavar)
 
 
 class SimplifiedChineseArgumentParser(argparse.ArgumentParser):

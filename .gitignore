@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .tmp/
+build/
+*.egg-info/
 data/*.sqlite3
 acceptance/*.sqlite3
 acceptance/*.sqlite3-shm
