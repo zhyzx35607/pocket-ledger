@@ -97,6 +97,8 @@ def main() -> None:
         status, page, _ = request(base, "/")
         check(status == 200 and "口袋账本" in page.decode("utf-8"), "首页没有返回实际账本页面")
         (ARTIFACTS / "page.html").write_bytes(page)
+        status, refund_page, _ = request(base, "/refund-links")
+        check(status == 200 and "退款关联原支出" in refund_page.decode("utf-8"), "退款关联页面兼容入口不可用")
         for asset in ("refund-links-ui.js", "refund-links-ui.css"):
             status, content, _ = request(base, f"/static/{asset}")
             check(status == 200 and content, f"页面资源 {asset} 未能加载")

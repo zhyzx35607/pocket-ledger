@@ -16,3 +16,5 @@ jobs:
         run: python3 -m compileall -q pocket_ledger scripts
       - name: 本地 HTTP 退款流程冒烟
         run: python3 scripts/smoke_refunds.py
+      - name: 功能与固定账单冒烟
+        run: python3 -m unittest discover -s tests -p test_smoke.py -v

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import csv
+import io
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +19,46 @@ from .recurring_bills import Ledger as RecurringLedger
 from .recurring_bills_ui.server import make_handler as make_bill_handler
 from .transaction_splits import service as split_service
 from .transaction_splits_ui import render_transaction_detail
+from .refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
+from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
+
+
+_REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
+
+
+def _refund_connection(db_path: str) -> sqlite3.Connection:
+    """为旧退款关联页准备独立记录表，避免混淆主账本的有符号金额。"""
+    conn = database.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS refund_app_transactions (
+            id TEXT PRIMARY KEY,
+            date TEXT NOT NULL,
+            description TEXT NOT NULL,
+            category TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('income', 'expense', 'refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0)
+        );
+        CREATE TABLE IF NOT EXISTS refund_app_links (
+            refund_id TEXT PRIMARY KEY REFERENCES refund_app_transactions(id) ON DELETE CASCADE,
+            expense_id TEXT NOT NULL REFERENCES refund_app_transactions(id) ON DELETE CASCADE
+        );
+        """
+    )
+    return conn
+
+
+def _refund_transactions(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT id, date, description, category, kind, amount_cents "
+        "FROM refund_app_transactions ORDER BY date, id"
+    )]
+
+
+def _refund_links(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT refund_id, expense_id FROM refund_app_links"
+    )]
 
 
 _PAGE = r'''<!doctype html>
@@ -172,6 +215,61 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/refund-links":
+                body = (_REFUND_UI / "index.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path.startswith("/static/"):
+                name = parsed.path.removeprefix("/static/")
+                if name not in {"refund-links-ui.js", "refund-links-ui.css"}:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_REFUND_UI / name).read_bytes()
+                content_type = "text/javascript; charset=utf-8" if name.endswith(".js") else "text/css; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path in ("/api/transactions", "/api/summary", "/api/candidates", "/api/export.csv"):
+                try:
+                    with _refund_connection(db_path) as conn:
+                        transactions = _refund_transactions(conn)
+                        links = _refund_links(conn)
+                        if parsed.path == "/api/transactions":
+                            link_by_refund = {item["refund_id"]: item["expense_id"] for item in links}
+                            for transaction in transactions:
+                                transaction["linked_expense_id"] = link_by_refund.get(transaction["id"])
+                            self._send_json({"transactions": transactions})
+                        elif parsed.path == "/api/summary":
+                            query = parse_qs(parsed.query)
+                            month = _month(query.get("month", [None])[0])
+                            self._send_json(calculate_summary(transactions, links, month))
+                        elif parsed.path == "/api/candidates":
+                            query = parse_qs(parsed.query)
+                            candidates = search_candidates(
+                                transactions, links, query.get("refund_id", [""])[0], query.get("q", [""])[0]
+                            )
+                            self._send_json({"candidates": candidates})
+                        else:
+                            response = {}
+                            body = b"".join(refund_csv_response(
+                                lambda status, headers: response.update(status=status, headers=headers),
+                                transactions, links,
+                            ))
+                            self.send_response(int(response["status"].split(" ", 1)[0]))
+                            for key, value in response["headers"]:
+                                self.send_header(key, value)
+                            self.end_headers()
+                            self.wfile.write(body)
+                except (ValueError, KeyError, sqlite3.IntegrityError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
             if parsed.path == "/":
                 body = _PAGE.encode("utf-8")
                 self.send_response(200)
@@ -268,6 +366,37 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if path in ("/api/import", "/api/refund-links"):
+                conn = None
+                try:
+                    payload = self._read_json()
+                    conn = _refund_connection(db_path)
+                    if path == "/api/import":
+                        imported = decode_refund_csv(payload.get("csv", ""))
+                        conn.executemany(
+                            "INSERT INTO refund_app_transactions(id,date,description,category,kind,amount_cents) "
+                            "VALUES (:id,:date,:description,:category,:kind,:amount_cents)", imported,
+                        )
+                        conn.commit()
+                        self._send_json({"imported": len(imported)}, 201)
+                    else:
+                        refund_id = str(payload.get("refund_id", ""))
+                        expense_id = str(payload.get("expense_id", ""))
+                        links = link_refund(_refund_transactions(conn), _refund_links(conn), refund_id, expense_id)
+                        conn.execute("DELETE FROM refund_app_links WHERE refund_id = ?", (refund_id,))
+                        link = next(item for item in links if item["refund_id"] == refund_id)
+                        conn.execute(
+                            "INSERT INTO refund_app_links(refund_id, expense_id) VALUES (?, ?)",
+                            (refund_id, link["expense_id"]),
+                        )
+                        conn.commit()
+                        self._send_json({"refund_id": refund_id, "expense_id": link["expense_id"]})
+                except (KeyError, TypeError, ValueError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                finally:
+                    if conn is not None:
+                        conn.close()
+                return
             split_match = re.fullmatch(r"/api/transactions/(\d+)/splits", path)
             if split_match:
                 try:
@@ -343,6 +472,17 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
 
         def do_DELETE(self) -> None:
+            if urlparse(self.path).path == "/api/refund-links":
+                conn = _refund_connection(db_path)
+                try:
+                    refund_id = parse_qs(urlparse(self.path).query).get("refund_id", [""])[0]
+                    links = unlink_refund(_refund_links(conn), refund_id)
+                    conn.execute("DELETE FROM refund_app_links WHERE refund_id = ?", (refund_id,))
+                    conn.commit()
+                    self._send_json({"refund_id": refund_id, "linked": any(item["refund_id"] == refund_id for item in links)})
+                finally:
+                    conn.close()
+                return
             match = re.fullmatch(r"/api/transactions/(\d+)/splits", urlparse(self.path).path)
             if not match:
                 super().do_DELETE()

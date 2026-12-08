@@ -179,6 +179,16 @@ class Ledger:
         self._valid_amount(amount_cents)
         self._valid_cadence(cadence)
         with self._connect() as db:
+            if source_transaction_id is not None:
+                if isinstance(source_transaction_id, bool) or not isinstance(source_transaction_id, int):
+                    raise ValueError("来源交易编号须为整数")
+                source = db.execute(
+                    "SELECT amount_cents FROM transactions WHERE id = ?", (source_transaction_id,)
+                ).fetchone()
+                if source is None:
+                    raise ValueError("找不到来源交易")
+                if source["amount_cents"] >= 0:
+                    raise ValueError("固定账单只能从支出交易创建")
             cursor = db.execute(
                 """INSERT INTO bills(name, amount_cents, cadence, next_due_date, anchor_day, source_transaction_id)
                    VALUES (?, ?, ?, ?, ?, ?)""",
@@ -259,6 +269,15 @@ class Ledger:
             if tx["amount_cents"] >= 0:
                 raise ValueError("只能将支出交易关联为固定账单的实际付款")
             occurrence = _date(occurrence_date) if occurrence_date is not None else _date(bill["next_due_date"])
+            if db.execute(
+                "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经关联了实际交易")
+            if db.execute(
+                "SELECT 1 FROM bill_payments WHERE transaction_id = ?", (transaction_id,)
+            ).fetchone():
+                raise ValueError("这笔真实交易已经关联到固定账单")
             db.execute(
                 "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
                 (bill_id, transaction_id, occurrence.isoformat()),
