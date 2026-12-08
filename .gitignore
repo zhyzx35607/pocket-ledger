@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.tmp/
+data/*.sqlite3
+acceptance/*.sqlite3
+acceptance/*.sqlite3-shm
+acceptance/*.sqlite3-wal

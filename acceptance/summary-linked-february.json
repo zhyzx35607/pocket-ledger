@@ -1,0 +1,22 @@
+{
+  "month": "2026-02",
+  "cashflow": {
+    "income_cents": 400000,
+    "refund_cents": 30000,
+    "expense_cents": 50000,
+    "net_cents": 380000
+  },
+  "consumption": {
+    "gross_expense_cents": 50000,
+    "refund_cents": 0,
+    "net_expense_cents": 50000
+  },
+  "categories": [
+    {
+      "category": "餐饮",
+      "gross_expense_cents": 50000,
+      "refund_cents": 0,
+      "net_expense_cents": 50000
+    }
+  ]
+}
