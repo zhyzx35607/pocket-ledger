@@ -6,8 +6,9 @@ import csv
 import hashlib
 import re
 import sqlite3
+import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Iterator
@@ -100,6 +101,11 @@ class Ledger:
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(
             """
+            CREATE TABLE IF NOT EXISTS accounts (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                opening_balance_cents INTEGER NOT NULL DEFAULT 0
+            );
             CREATE TABLE IF NOT EXISTS transactions (
                 id INTEGER PRIMARY KEY,
                 date TEXT NOT NULL,
@@ -126,6 +132,8 @@ class Ledger:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
         if "source_name" not in columns:
             db.execute("ALTER TABLE transactions ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
+        if "account_id" not in columns:
+            db.execute("ALTER TABLE transactions ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS splits (
@@ -144,6 +152,7 @@ class Ledger:
     def _connection(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.db_path)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
         try:
             yield db
             db.commit()
@@ -225,24 +234,77 @@ class Ledger:
             errors.append(f"无法读取 CSV：{exc}")
         return report
 
-    def transactions(self, month: str | None = None, category: str | None = None, search: str | None = None) -> list[dict[str, object]]:
+    def add_transaction(
+        self,
+        tx_date: str | date,
+        description: str,
+        amount_cents: int,
+        category: str = UNCATEGORIZED,
+        account_id: int | None = None,
+    ) -> dict[str, object]:
+        """记录一笔真实收支；默认保留为未归属账目。"""
+        if isinstance(tx_date, (date, datetime)):
+            tx_date = tx_date.isoformat()
+        transaction_date = _parse_date(tx_date)
+        description, category = description.strip(), category.strip()
+        if not description:
+            raise ValueError("交易说明不能为空")
+        if not category:
+            raise ValueError("交易分类不能为空")
+        if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
+            raise ValueError("交易金额须以整数分表示")
+        if account_id is not None and (isinstance(account_id, bool) or not isinstance(account_id, int)):
+            raise ValueError("账户编号须为整数")
+        with self._connection() as db:
+            if account_id is not None and not db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
+                raise ValueError(f"找不到账户：{account_id}")
+            cursor = db.execute(
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id) VALUES (?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id),
+            )
+            return {
+                "id": cursor.lastrowid,
+                "date": transaction_date,
+                "description": description,
+                "amount_cents": amount_cents,
+                "amount": _money(amount_cents),
+                "category": category,
+                "account_id": account_id,
+            }
+
+    def transactions(
+        self,
+        month: str | None = None,
+        category: str | None = None,
+        search: str | None = None,
+        account_id: int | None = None,
+    ) -> list[dict[str, object]]:
         conditions: list[str] = []
         values: list[object] = []
         if month:
             month = _month(month)
-            conditions.append("date LIKE ?")
+            conditions.append("t.date LIKE ?")
             values.append(month + "-%")
         if category:
-            conditions.append("category = ?")
+            conditions.append("t.category = ?")
             values.append(category)
         if search:
-            conditions.append("description LIKE ?")
+            conditions.append("t.description LIKE ?")
             values.append("%" + search + "%")
+        if account_id is not None:
+            conditions.append("t.account_id = ?")
+            values.append(account_id)
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._connection() as db:
-            rows = db.execute(f"SELECT id, date, description, amount_cents, category FROM transactions{where} ORDER BY date DESC, id DESC", values)
+            rows = db.execute(
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.account_id, a.name AS account_name "
+                "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
+                + where
+                + " ORDER BY t.date DESC, t.id DESC",
+                values,
+            )
             return [
-                {"id": row["id"], "date": row["date"], "description": row["description"], "amount": _money(row["amount_cents"]), "category": row["category"]}
+                {"id": row["id"], "date": row["date"], "description": row["description"], "amount": _money(row["amount_cents"]), "amount_cents": row["amount_cents"], "category": row["category"], "account_id": row["account_id"], "account_name": row["account_name"]}
                 for row in rows
             ]
 

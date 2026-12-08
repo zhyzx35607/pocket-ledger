@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from pocket_ledger import database
+from pocket_ledger.account_transfers.cli import add_account_transfer_commands, run_account_transfer_command
 from pocket_ledger.argparse_zh import SimplifiedChineseArgumentParser
 from pocket_ledger.cli import add_recurring_commands, run_recurring_command
 from pocket_ledger.store import Ledger as StoreLedger
@@ -25,6 +26,7 @@ def _database_path(value: Path | None) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = SimplifiedChineseArgumentParser(prog="python -m pocket_ledger", description="本地优先的个人收支账本")
     commands = parser.add_subparsers(dest="command")
+    add_account_transfer_commands(commands)
     add_recurring_commands(commands)
     add_split_commands(commands, _add_db_argument)
 
@@ -52,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
             for error in report["errors"]:
                 print(f"导入提示：{error}", file=sys.stderr)
             return 1 if report["errors"] and not report["imported"] else 0
+        if args.command in {"account", "accounts", "transfer", "transfers"}:
+            return run_account_transfer_command(args, db_path)
         if args.command in {"bill", "transaction", "tx", "upcoming", "overview"}:
             return run_recurring_command(args, db_path)
         return run_split_command(args, db_path)
