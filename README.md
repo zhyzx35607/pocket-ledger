@@ -75,6 +75,16 @@ pocket-ledger account list --db "$demo_db"
 
 修改后余额为 750 元和 300 元；删除后恢复为 1,000 元和 50 元，银行卡的 50 元消费仍保留在当月支出中。
 
+### 网页端完整核对
+
+在另一个终端启动同一个演示账本：
+
+```bash
+pocket-ledger serve --db "$demo_db"
+```
+
+打开 <http://127.0.0.1:8000>，将月份选为 `2026-12`，确认转账没有增加收入或支出。首页的“账户余额”会显示 800 元和 300 元。在首页“记录一笔收支”表单中选择“支出”，填写 50 元和“餐饮”，账户选择“银行卡”，保存后银行卡余额应为 250 元，当月支出增加 50 元。点击“账户与转账”，把 200 元转账修改为 250 元，余额应为 750 元和 300 元；删除这笔转账后，余额应为 1,000 元和 50 元，而当月 50 元支出仍保留。转账列表中的两端账户名称都可以点击，查看与该账户相关的转账。
+
 仓库提供可重复使用的账户与转账演示脚本。它会通过已安装的命令行入口创建演示账户、转账，并输出当前余额和转账记录：
 
 ```bash
@@ -198,17 +208,19 @@ python3 scripts/smoke_refunds.py
 完整 CI 还会执行以下检查：
 
 ```bash
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
 python3 -m compileall -q pocket_ledger scripts
-PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
-  bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
-PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
-  "$RUNNER_TEMP/pocket-ledger-venv/bin/python" scripts/smoke_account_transfers.py
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sqlite3"
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
-POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
-python3 -m unittest discover -s tests -p 'test_functional.py' -v
-POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+python3 -m unittest discover -s tests -v
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
 ```
 
-其中 `RUNNER_TEMP` 由 GitHub Actions 提供；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。
+这些命令在安装后的真实主 CLI 上运行账户转账演示及网页冒烟流程；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。

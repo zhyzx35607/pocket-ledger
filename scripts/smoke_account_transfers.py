@@ -140,6 +140,19 @@ def main() -> None:
         listing = cli("transfer", "list", "--month", month, *db_arg)
         if "CLI 初始转账" not in listing or "200.00" not in listing:
             raise AssertionError(f"已安装 CLI 未能查看它创建的转账：{listing}")
+
+        def cli_balances(expected_source: int, expected_target: int) -> None:
+            accounts = cli("account", "list", *db_arg)
+            actual = []
+            for account_id, name in ((source_id, "演示零钱"), (target_id, "演示银行卡")):
+                match = re.search(rf"#{account_id} {name}｜余额 ([\d,]+)\.(\d{{2}}) 元", accounts)
+                if not match:
+                    raise AssertionError(f"CLI 未能读取账户 #{account_id} 的余额：{accounts}")
+                actual.append(int(match.group(1).replace(",", "")) * 100 + int(match.group(2)))
+            if actual != [expected_source, expected_target]:
+                raise AssertionError(f"CLI 账户余额错误，应为 {[expected_source, expected_target]} 分，实际为 {actual}")
+
+        cli_balances(80000, 30000)
         pending = cli(
             "transfer", "add", "--from-account", str(source_id), "--to-account", str(target_id),
             "--amount", "10.00", "--date", transfer_date, "--note", "CLI 待修改", *db_arg,
@@ -149,10 +162,12 @@ def main() -> None:
         listing = cli("transfer", "list", "--month", month, *db_arg)
         if "CLI 已修改" not in listing or "20.00" not in listing:
             raise AssertionError(f"已安装 CLI 未能修改并查看转账：{listing}")
+        cli_balances(78000, 32000)
         cli("transfer", "delete", str(pending_id), *db_arg)
         listing = cli("transfer", "list", "--month", month, *db_arg)
         if "CLI 已修改" in listing:
             raise AssertionError(f"已安装 CLI 删除后仍显示转账：{listing}")
+        cli_balances(80000, 30000)
 
         process, base = start_server(db)
         try:
@@ -160,6 +175,29 @@ def main() -> None:
             script = request(base, "/transfer-static/app.js")
             if "账户与转账" not in page or "transferForm" not in script:
                 raise AssertionError("已安装网页入口未提供转账页面或表单脚本")
+
+            def balances(expected_source: int, expected_target: int, expected_total: int) -> None:
+                accounts = request(base, "/api/accounts")["accounts"]
+                by_id = {item["id"]: item["current_balance_cents"] for item in accounts}
+                actual = (by_id[source_id], by_id[target_id], sum(by_id.values()))
+                if actual != (expected_source, expected_target, expected_total):
+                    raise AssertionError(f"账户余额错误，应为 {(expected_source, expected_target, expected_total)}，实际为 {actual}")
+
+            request(base, "/api/budgets", {"month": month, "category": "餐饮", "amount": 100})
+
+            def spending(expected: float, expected_budget_cents: int) -> None:
+                dashboard = request(base, f"/api/dashboard?month={month}")
+                summary = dashboard["summary"]
+                if summary["income"] != 0.0 or summary["expenses"] != expected:
+                    raise AssertionError(f"转账混入月度收支统计：{summary}")
+                budgets = request(base, f"/api/budget?month={month}")["budgets"]
+                budget = next(item for item in budgets if item["category"] == "餐饮")
+                if budget["spent_cents"] != expected_budget_cents:
+                    raise AssertionError(f"预算支出错误：{budget}")
+
+            # 主 CLI 记录 200 元转账后，两户合计仍为 1100 元，转账不算收入、支出或预算消费。
+            balances(80000, 30000, 110000)
+            spending(0.0, 0)
             visible_transfers = request(base, f"/api/transfers?month={month}")["transfers"]
             if not any(item["id"] == transfer_id and item["note"] == "CLI 初始转账" for item in visible_transfers):
                 raise AssertionError("网页未能查看 CLI 创建的转账")
@@ -172,12 +210,7 @@ def main() -> None:
             cli_transfers = cli("transfer", "list", "--month", month, *db_arg)
             if f"#{web_transfer_id}" not in cli_transfers or "网页创建转账" not in cli_transfers or "25.00" not in cli_transfers:
                 raise AssertionError(f"CLI 未能查看网页创建的转账：{cli_transfers}")
-            cli_accounts = cli("account", "list", *db_arg)
-            if (
-                f"#{source_id} 演示零钱｜余额 775.00 元" not in cli_accounts
-                or f"#{target_id} 演示银行卡｜余额 325.00 元" not in cli_accounts
-            ):
-                raise AssertionError(f"CLI 未能读取网页创建转账后的账户余额：{cli_accounts}")
+            balances(77500, 32500, 110000)
 
             if (
                 "function accountUrl(id) { return '/transfers?account_id=' + encodeURIComponent(id); }" not in script
@@ -192,32 +225,19 @@ def main() -> None:
                 if not any(item["id"] == transfer_id for item in account_transfers):
                     raise AssertionError(f"账户 {account_id} 的转账筛选未显示相关转账")
 
-            def balances(expected_source: int, expected_target: int, expected_total: int) -> None:
-                accounts = request(base, "/api/accounts")["accounts"]
-                by_id = {item["id"]: item["current_balance_cents"] for item in accounts}
-                actual = (by_id[source_id], by_id[target_id], sum(by_id.values()))
-                if actual != (expected_source, expected_target, expected_total):
-                    raise AssertionError(f"账户余额错误，应为 {(expected_source, expected_target, expected_total)}，实际为 {actual}")
-
-            balances(77500, 32500, 110000)
-            request(base, "/api/budgets", {"month": month, "category": "餐饮", "amount": 100})
-
-            def spending(expected: float, expected_budget_cents: int) -> None:
-                dashboard = request(base, f"/api/dashboard?month={month}")
-                summary = dashboard["summary"]
-                if summary["income"] != 0.0 or summary["expenses"] != expected:
-                    raise AssertionError(f"转账混入月度收支统计：{summary}")
-                budgets = request(base, f"/api/budget?month={month}")["budgets"]
-                budget = next(item for item in budgets if item["category"] == "餐饮")
-                if budget["spent_cents"] != expected_budget_cents:
-                    raise AssertionError(f"预算支出错误：{budget}")
-
+            # 网页新建并删除转账后，余额恢复为 CLI 记录转账时的状态。
+            request(base, f"/api/transfers/{web_transfer_id}", method="DELETE")
+            remaining = request(base, f"/api/transfers?month={month}")["transfers"]
+            if [item["id"] for item in remaining] != [transfer_id]:
+                raise AssertionError(f"网页删除新建转账后，转账列表错误：{remaining}")
+            balances(80000, 30000, 110000)
             spending(0.0, 0)
+
             request(base, "/api/transactions", {
                 "date": transfer_date, "description": "银行卡消费", "amount": "-50.00",
                 "category": "餐饮", "account_id": target_id,
             })
-            balances(77500, 27500, 105000)
+            balances(80000, 25000, 105000)
             spending(50.0, 5000)
 
             updated = request(base, f"/api/transfers/{transfer_id}", {
@@ -226,13 +246,13 @@ def main() -> None:
             }, method="POST")["transfer"]
             if updated["note"] != "网页修改转账":
                 raise AssertionError(f"网页未能修改转账：{updated}")
-            balances(72500, 32500, 105000)
+            balances(75000, 30000, 105000)
             spending(50.0, 5000)
 
             request(base, f"/api/transfers/{transfer_id}", method="DELETE")
             if request(base, f"/api/transfers?month={month}")["transfers"]:
                 raise AssertionError("网页删除转账后，转账记录仍可见")
-            balances(97500, 7500, 105000)
+            balances(100000, 5000, 105000)
             spending(50.0, 5000)
             if "CLI 初始转账" not in listing:
                 raise AssertionError("CLI 转账验证意外丢失")
