@@ -1,5 +1,6 @@
 """真实命令行与网页入口的固定账单冒烟流程。"""
 
+import calendar
 import csv
 import json
 import os
@@ -12,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -90,6 +91,68 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.assertNotIn("月底月租", paused)
         self.assertIn("预计 2,800.00 元", self.cli("overview", "--month", "2027-02"))
 
+    def test_cli_subscription_and_yearly_bill_lifecycle(self):
+        self.cli(
+            "bill", "add", "--name", "音乐订阅", "--amount", "12.99",
+            "--cadence", "monthly", "--next-due", "2027-05-01",
+        )
+        self.cli(
+            "bill", "add", "--name", "年度保险", "--amount", "2400",
+            "--cadence", "yearly", "--next-due", "2027-05-30",
+        )
+        self.cli("bill", "edit", "1", "--name", "音乐订阅已调整", "--amount", "15.90", "--next-due", "2027-05-03")
+        self.cli(
+            "transaction", "add", "--date", "2027-05-03",
+            "--description", "音乐订阅扣款", "--amount", "-15.90",
+        )
+        self.cli("bill", "link", "1", "1")
+
+        may_schedule = self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30")
+        self.assertIn("2027-05-03｜音乐订阅已调整", may_schedule)
+        self.assertIn("已支付", may_schedule)
+        self.assertIn("2027-05-30｜年度保险", may_schedule)
+        self.cli(
+            "bill", "add", "--name", "窗口外账单", "--amount", "1",
+            "--cadence", "yearly", "--next-due", "2027-05-31",
+        )
+        self.assertNotIn("窗口外账单", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
+        self.cli("bill", "delete", "3")
+        summary = self.cli("overview", "--month", "2027-05")
+        self.assertIn("预计 2,400.00 元", summary)
+        self.assertIn("已支付真实交易 15.90 元", summary)
+        self.assertIn("2027-06-03", self.cli("bill", "list"))
+
+        self.cli(
+            "transaction", "add", "--date", "2027-05-30",
+            "--description", "年度保险扣款", "--amount", "-2400",
+        )
+        self.cli("bill", "link", "2", "2")
+        self.assertIn("2028-05-30", self.cli("bill", "list"))
+        self.cli("bill", "unlink", "2", "2")
+        self.assertIn("2027-05-30", self.cli("bill", "list"))
+
+        self.cli("bill", "unlink", "1", "1")
+        unlinked_schedule = self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30")
+        self.assertIn("2027-05-03｜音乐订阅已调整", unlinked_schedule)
+        self.assertIn("待支付", unlinked_schedule)
+        unlinked_summary = self.cli("overview", "--month", "2027-05")
+        self.assertIn("预计 2,415.90 元", unlinked_summary)
+        self.assertIn("已支付真实交易 0.00 元", unlinked_summary)
+
+        self.cli("bill", "pause", "1")
+        self.assertNotIn("音乐订阅已调整", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
+        self.cli("bill", "resume", "1")
+        self.assertIn("音乐订阅已调整", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
+        self.cli("bill", "pause", "2")
+        self.assertNotIn("年度保险", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
+        self.cli("bill", "resume", "2")
+        self.assertIn("年度保险", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
+
+        self.cli("bill", "delete", "2")
+        remaining = self.cli("bill", "list")
+        self.assertIn("音乐订阅已调整", remaining)
+        self.assertNotIn("年度保险", remaining)
+
     @staticmethod
     def _free_port():
         with socket.socket() as sock:
@@ -97,22 +160,26 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             return sock.getsockname()[1]
 
     def _start_web(self, port):
-        process = subprocess.Popen(
-            [sys.executable, "-m", "pocket_ledger", "serve", "--db", self.db, "--port", str(port)],
-            cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        log_path = self.root / f"web-{port}.log"
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "pocket_ledger", "serve", "--db", self.db, "--port", str(port)],
+                cwd=ROOT, env=self.env, stdout=log, stderr=subprocess.STDOUT,
+            )
         url = f"http://127.0.0.1:{port}/"
-        for _ in range(60):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
             if process.poll() is not None:
-                self.fail("网页进程提前退出")
+                self.fail(f"网页进程提前退出：{log_path.read_text(encoding='utf-8')}")
             try:
-                with urllib.request.urlopen(url, timeout=1) as response:
+                with urllib.request.urlopen(url, timeout=0.5) as response:
                     if response.status == 200:
                         return process, url
             except (urllib.error.URLError, TimeoutError):
                 time.sleep(0.1)
-        process.terminate()
-        self.fail("网页未能在时限内启动")
+        self._stop(process)
+        log = log_path.read_text(encoding="utf-8")
+        self.fail(f"网页未能在时限内启动：{log}")
 
     @staticmethod
     def _post(url, path, fields):
@@ -131,7 +198,14 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             process.wait(timeout=5)
 
     def test_main_web_dashboard_and_bill_management_survive_restart(self):
-        today = date.today().isoformat()
+        today_date = date.today()
+        today = today_date.isoformat()
+        summary_month = today[:7]
+        next_annual_due = date(
+            today_date.year + 1,
+            today_date.month,
+            min(today_date.day, calendar.monthrange(today_date.year + 1, today_date.month)[1]),
+        )
         port = self._free_port()
         process, url = self._start_web(port)
         try:
@@ -141,19 +215,95 @@ class RecurringBillsSmokeTest(unittest.TestCase):
                 "name": "网页月租", "amount": "1250.00", "cadence": "monthly",
                 "next_due": today, "source_transaction_id": "",
             })
-            with urllib.request.urlopen(url + "api/dashboard?month=" + today[:7], timeout=3) as response:
+            self._post(url, "/bills/create", {
+                "name": "网页订阅", "amount": "12.99", "cadence": "monthly",
+                "next_due": today, "source_transaction_id": "",
+            })
+            self._post(url, "/bills/create", {
+                "name": "网页年度保险", "amount": "2400.00", "cadence": "yearly",
+                "next_due": today, "source_transaction_id": "",
+            })
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
                 before = json.loads(response.read())
             self.assertEqual(before["summary"]["expenses"], 0)
-            self.assertEqual(before["recurring_bills"]["summary"]["projected_cents"], 125000)
+            self.assertEqual(before["recurring_bills"]["summary"]["projected_cents"], 366299)
             self.assertEqual(before["recurring_bills"]["summary"]["actual_cents"], 0)
+            self.assertEqual({item["name"] for item in before["recurring_bills"]["upcoming"]}, {
+                "网页月租", "网页订阅", "网页年度保险",
+            })
+
+            for name, days in (("网页窗口内账单", 29), ("网页窗口外账单", 30)):
+                self._post(url, "/bills/create", {
+                    "name": name, "amount": "1.00", "cadence": "yearly",
+                    "next_due": (today_date + timedelta(days=days)).isoformat(), "source_transaction_id": "",
+                })
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                window = json.loads(response.read())
+            window_names = {item["name"] for item in window["recurring_bills"]["upcoming"]}
+            self.assertIn("网页窗口内账单", window_names)
+            self.assertNotIn("网页窗口外账单", window_names)
+            self._post(url, "/bills/delete/4", {})
+            self._post(url, "/bills/delete/5", {})
+
+            self._post(url, "/bills/edit/2", {
+                "name": "网页订阅已调整", "amount": "15.99", "cadence": "monthly", "next_due": today,
+            })
+            page = self._post(url, "/bills/pause/2", {"paused": "1"})
+            self.assertIn("已暂停", page)
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                paused = json.loads(response.read())
+            self.assertNotIn("网页订阅已调整", {item["name"] for item in paused["recurring_bills"]["upcoming"]})
+            self._post(url, "/bills/pause/2", {"paused": "0"})
+
             self._post(url, "/bills/transaction", {"date": today, "description": "网页房租扣款", "amount": "1250.00"})
             page = self._post(url, "/bills/link/1", {"transaction_id": "1", "occurrence_date": today})
             self.assertIn("网页月租", page)
             self.assertIn("已支付", page)
-            with urllib.request.urlopen(url + "api/dashboard?month=" + today[:7], timeout=3) as response:
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
                 dashboard = json.loads(response.read())
             self.assertEqual(dashboard["summary"]["expenses"], 1250)
             self.assertEqual(dashboard["recurring_bills"]["summary"]["actual_cents"], 125000)
+            self.assertEqual(dashboard["recurring_bills"]["summary"]["projected_cents"], 241599)
+            self.assertEqual({item["name"] for item in dashboard["recurring_bills"]["upcoming"]}, {
+                "网页月租", "网页订阅已调整", "网页年度保险",
+            })
+
+            page = self._post(url, "/bills/unlink/1", {"occurrence_date": today})
+            self.assertIn("关联已解除", page)
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                unlinked = json.loads(response.read())
+            self.assertEqual(unlinked["recurring_bills"]["summary"]["actual_cents"], 0)
+            self.assertEqual(unlinked["recurring_bills"]["summary"]["projected_cents"], 366599)
+            self._post(url, "/bills/link/1", {"transaction_id": "1", "occurrence_date": today})
+
+            self._post(url, "/bills/transaction", {
+                "date": today, "description": "网页年度保险扣款", "amount": "2400.00",
+            })
+            page = self._post(url, "/bills/link/3", {"transaction_id": "2", "occurrence_date": today})
+            self.assertIn("已支付", page)
+            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+                page = response.read().decode()
+            self.assertIn(next_annual_due.isoformat(), page)
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                annual_paid = json.loads(response.read())
+            self.assertEqual(annual_paid["recurring_bills"]["summary"]["projected_cents"], 1599)
+            self.assertEqual(annual_paid["recurring_bills"]["summary"]["actual_cents"], 365000)
+
+            page = self._post(url, "/bills/unlink/3", {"occurrence_date": today})
+            self.assertIn("关联已解除", page)
+            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+                page = response.read().decode()
+            self.assertIn(today, page)
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                annual_unlinked = json.loads(response.read())
+            self.assertEqual(annual_unlinked["recurring_bills"]["summary"]["projected_cents"], 241599)
+            self.assertEqual(annual_unlinked["recurring_bills"]["summary"]["actual_cents"], 125000)
+            self._post(url, "/bills/link/3", {"transaction_id": "2", "occurrence_date": today})
+
+            self._post(url, "/bills/delete/2", {})
+            with urllib.request.urlopen(url + "bills", timeout=3) as response:
+                page = response.read().decode()
+            self.assertNotIn("网页订阅已调整", page)
         finally:
             self._stop(process)
 
@@ -165,6 +315,15 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             self.assertIn("网页月租", page)
             self.assertIn("已支付", page)
             self.assertIn("网页房租扣款", page)
+            self.assertIn("网页年度保险", page)
+            with urllib.request.urlopen(url + "api/dashboard?month=" + summary_month, timeout=3) as response:
+                restarted = json.loads(response.read())
+            self.assertEqual(restarted["summary"]["expenses"], 3650)
+            self.assertEqual(restarted["recurring_bills"]["summary"]["projected_cents"], 0)
+            self.assertEqual(restarted["recurring_bills"]["summary"]["actual_cents"], 365000)
+            self.assertEqual({item["name"] for item in restarted["recurring_bills"]["upcoming"]}, {
+                "网页月租", "网页年度保险",
+            })
         finally:
             self._stop(process)
 

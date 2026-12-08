@@ -74,22 +74,28 @@ class LedgerWorkflowTest(unittest.TestCase):
         self.assertIn("日期", " ".join(report["errors"]))
         self.assertIn("金额", " ".join(report["errors"]))
 
-    def test_cli_demo_generates_sample_import_and_monthly_summary(self):
-        output = self.root / "demo"
+    def test_cli_import_generates_monthly_summary(self):
+        csv_path = self.write_csv(
+            "may.csv",
+            [
+                ["2026-05-01", "房租", "-2800.00", "住房"],
+                ["2026-05-02", "工资", "8000.00", "收入"],
+            ],
+        )
+        db_path = self.root / "ledger.sqlite3"
         env = os.environ.copy()
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         result = subprocess.run(
-            [sys.executable, "-m", "pocket_ledger", "demo", "--output", str(output)],
+            [sys.executable, "-m", "pocket_ledger", "import", str(csv_path), "--db", str(db_path)],
             check=False,
             capture_output=True,
             text=True,
             env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2026-", result.stdout)
-        generated = list(output.rglob("*.csv"))
-        self.assertTrue(generated, "demo should generate a sample bill CSV")
-        self.assertTrue(list(output.rglob("*.sqlite3")) or list(output.rglob("*.db")))
+        self.assertIn("已导入 2 笔交易", result.stdout)
+        may = Ledger(db_path).summary("2026-05")
+        self.assertEqual((may["income"], may["expenses"], may["net"]), (8000, 2800, 5200))
 
 
 if __name__ == "__main__":
