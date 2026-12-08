@@ -18,7 +18,7 @@ jobs:
           "$RUNNER_TEMP/pocket-ledger-venv/bin/python" -m pip install .
       - name: 编译检查
         run: python3 -m compileall -q pocket_ledger scripts
-      - name: 已安装 CLI 账户转账冒烟
+      - name: 已安装 CLI 账户转账演示
         run: |
           PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
             bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
@@ -28,5 +28,14 @@ jobs:
             "$RUNNER_TEMP/pocket-ledger-venv/bin/python" scripts/smoke_account_transfers.py
       - name: 本地 HTTP 退款流程冒烟
         run: python3 scripts/smoke_refunds.py
-      - name: 功能与固定账单冒烟
+      - name: 固定账单网页与命令行冒烟
+        run: |
+          POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_bills.py
+      - name: 账本功能与网页冒烟测试
         run: python3 -m unittest discover -s tests -v
+      - name: 已安装 CLI 中文帮助检查
+        run: |
+          POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+            python3 -m unittest discover -s tests -p 'test_smoke.py' \
+              -k test_cli_help_uses_simplified_chinese -v

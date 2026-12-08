@@ -39,7 +39,7 @@ pocket-ledger transfer --help
 
 创建账户时填写期初余额。期初余额表示开始记录该账户账目时已有的钱，只影响账户余额，不会被记为收入。账户余额根据期初余额、归属到账户的真实交易及账户转账计算；未指定账户的历史账目不会被擅自分配到账户，也仍可按原有方式查看。
 
-转账是把钱从自己的一个账户搬到另一个账户，不是收入或消费。转账单独展示，不计入月度收入、支出或分类预算；账户余额会同时按转出和转入更新。下面在一个新账本中创建两个原创演示账户，并转账 200 元：
+转账是把钱从自己的一个账户搬到另一个账户，不是收入或消费。转账单独展示，不计入月度收入、支出或分类预算；账户余额会同时按转出和转入更新。下面在一个新账本中创建两个示例账户，并转账 200 元：
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-account-demo-XXXXXX.sqlite3")"
@@ -75,13 +75,15 @@ pocket-ledger account list --db "$demo_db"
 
 修改后余额为 750 元和 300 元；删除后恢复为 1,000 元和 50 元，银行卡的 50 元消费仍保留在当月支出中。
 
-仓库提供可重复使用的账户与转账演示脚本。它会通过已安装的命令行入口创建演示账户、转账，并输出当前余额和转账记录。不带参数时会在临时目录创建新账本；指定数据库路径时，如果文件已存在，脚本会退出以保护已有数据：
+仓库提供可重复使用的账户与转账演示脚本。它会通过已安装的命令行入口创建演示账户、转账，并输出当前余额和转账记录：
 
 ```bash
 bash examples/account_transfer_demo.sh data/pocket-ledger-account-demo.sqlite3
 ```
 
-演示脚本创建“日常现金”（期初 1,000 元）和“银行卡”（期初 100 元），并记录 200 元转账。输出的账本路径可以交给网页读取，例如运行 `pocket-ledger serve --db data/pocket-ledger-account-demo.sqlite3`，再打开 <http://127.0.0.1:8000/transfers> 查看账户与转账。本地账本的其他功能检查见下方“检查与验收”。
+演示脚本创建“日常现金”（期初 1,000 元）和“银行卡”（期初 100 元），并记录 200 元转账。网页端可通过上一节的启动命令查看账户与转账；本地账本的其他功能检查见下方“检查与验收”。
+
+演示脚本会创建新账本。传入的数据库文件若已存在，脚本会退出并保留该文件；不传路径时会在临时目录新建账本。
 
 网页也可通过首页的“固定账单”创建、编辑和管理账单。预计付款和真实支出分别列出，账单不会自动付款，也不会把预计金额计入实际收入或消费。
 
@@ -138,6 +140,24 @@ pocket-ledger bill unlink 1 2 --db "$demo_db"
 
 首页和 `overview` 会分别显示预计账单金额与已关联交易的真实支出；预计金额不会计入真实收支。要删除账单可运行 `pocket-ledger bill delete 编号`。
 
+### 在网页中完成同一流程
+
+继续使用上面的 `$demo_db` 启动网页，打开首页的“固定账单”入口（`/bills`）。在账单列表中编辑“12月房租”，调整下次付款日并保存；也可以在“新增固定账单”表单手动创建会员订阅或保险。实际扣款后，在页面底部添加真实交易，再到对应账单旁选择该交易并关联。页面会显示“已支付”，首页月度概览只把真实交易计入实际支出。
+
+在当前终端启动网页并完成上述操作：
+
+```bash
+pocket-ledger serve --db "$demo_db"
+```
+
+按 `Ctrl+C` 停止服务后，在同一个终端检查 CLI 读取到的账单和付款状态；然后重新执行 `serve`，网页仍会显示保存后的数据：
+
+```bash
+pocket-ledger bill list --db "$demo_db"
+pocket-ledger upcoming --days 30 --from-date 2026-12-08 --db "$demo_db"
+pocket-ledger serve --db "$demo_db"
+```
+
 
 ## 导入 CSV
 
@@ -149,10 +169,46 @@ pocket-ledger bill unlink 1 2 --db "$demo_db"
 
 ## 检查与验收
 
-运行实际 HTTP 冒烟流程（启动应用、导入示例、关联和解除退款、核对统计、重启并验证保存状态）：
+在安装项目后的环境中运行账户与转账端到端冒烟流程。该流程使用临时 SQLite 账本，通过主 CLI 创建账户和转账，再启动真实网页检查账户与转账的创建、查看、修改、删除，核对余额、月度收支和分类预算，并验证历史账本迁移：
+
+```bash
+python3 scripts/smoke_account_transfers.py
+```
+
+独立运行账户与转账 CLI 演示时，脚本会在给定的新路径创建账本并显示账户余额和转账记录：
+
+```bash
+bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sqlite3"
+```
+
+也可通过 `pocket-ledger serve --db 路径` 在浏览器打开同一个演示账本，进入“账户与转账”页面继续查看和管理。
+
+运行固定账单的真实网页与命令行冒烟流程。流程使用临时账本，验证两种入口对同一份数据的读取、账单操作和服务重启后的数据保存：
+
+```bash
+python3 scripts/smoke_recurring_bills.py
+```
+
+运行本地 HTTP 冒烟流程，实际启动应用、导入示例、关联和解除退款、核对统计，并重启验证保存状态：
 
 ```bash
 python3 scripts/smoke_refunds.py
 ```
 
-页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。仓库 CI 会运行编译检查和退款关联冒烟流程。
+完整 CI 还会执行以下检查：
+
+```bash
+python3 -m compileall -q pocket_ledger scripts
+PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
+  bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+PATH="$RUNNER_TEMP/pocket-ledger-venv/bin:$PATH" \
+  "$RUNNER_TEMP/pocket-ledger-venv/bin/python" scripts/smoke_account_transfers.py
+python3 scripts/smoke_refunds.py
+POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_bills.py
+python3 -m unittest discover -s tests -p 'test_functional.py' -v
+POCKET_LEDGER_CLI="$RUNNER_TEMP/pocket-ledger-venv/bin/pocket-ledger" \
+  python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
+```
+
+其中 `RUNNER_TEMP` 由 GitHub Actions 提供；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。页面 HTML、检查用汇总及 CSV 导出保存在 `acceptance/`。

@@ -61,7 +61,7 @@ def _options(items, selected=None, *, include_blank=False):
         value = _value(item, "id", "transaction_id", default="")
         label = _value(item, "description", "name", "title", default=f"交易 {value}")
         date = _value(item, "date", "transaction_date", default="")
-        amount = _value(item, "amount_cents", "amount", default=0)
+        amount = abs(int(_value(item, "amount_cents", "amount", default=0)))
         label = f"{date} · {label} · {_money(amount)}"
         choice = " selected" if str(value) == str(selected) else ""
         bits.append(f'<option value="{_esc(value)}"{choice}>{_esc(label)}</option>')
@@ -110,6 +110,12 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
          if str(_value(tx, "id", "transaction_id", default="")) == str(source_transaction_id)),
         None,
     )
+    if source_transaction is None and source_transaction_id is not None:
+        source_transaction = ledger.get_transaction(source_transaction_id)
+        if source_transaction and int(_value(source_transaction, "amount_cents", "amount", default=0)) < 0:
+            expense_transactions.insert(0, source_transaction)
+        else:
+            source_transaction = None
     actual_rows = []
     for payment in _value(summary, "actual", default=[]) or []:
         bill_id = _value(payment, "bill_id", default="")

@@ -389,6 +389,11 @@ class Ledger:
                 "transaction_description": row["transaction_description"],
                 "transaction_amount_cents": row["transaction_amount_cents"],
             })
+        paid_occurrences = {(row["bill_id"], row["occurrence_date"]) for row in paid}
+        result = [
+            item for item in result
+            if item["status"] != "pending" or (item["bill_id"], item["due_date"]) not in paid_occurrences
+        ]
         return sorted(result, key=lambda item: (item["due_date"], item["bill_id"]))
 
     def upcoming(self, days: int = 30, start_date: str | date | None = None) -> list[dict]:
