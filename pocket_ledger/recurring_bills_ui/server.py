@@ -68,7 +68,7 @@ def _options(items, selected=None, *, include_blank=False):
     return "".join(bits)
 
 
-def _source_options(items):
+def _source_options(items, selected=None):
     bits = ['<option value="">不指定</option>']
     for item in items:
         value = _value(item, "id", "transaction_id", default="")
@@ -76,8 +76,9 @@ def _source_options(items):
         date = _value(item, "date", "transaction_date", default="")
         cents = abs(int(_value(item, "amount_cents", "amount", default=0)))
         label = f"{date} · {name} · {_money(cents)}"
+        choice = " selected" if str(value) == str(selected) else ""
         bits.append(
-            f'<option value="{_esc(value)}" data-name="{_esc(name)}" data-cents="{cents}">'
+            f'<option value="{_esc(value)}" data-name="{_esc(name)}" data-cents="{cents}"{choice}>'
             f"{_esc(label)}</option>"
         )
     return "".join(bits)
@@ -90,7 +91,7 @@ def _cadence_options(selected=None):
     )
 
 
-def _render(ledger, notice="", base_path=""):
+def _render(ledger, notice="", base_path="", source_transaction_id=None):
     today = dt.date.today()
     summary = ledger.monthly_summary(today.year, today.month)
     upcoming = ledger.upcoming(days=30)
@@ -100,6 +101,15 @@ def _render(ledger, notice="", base_path=""):
     expected = _value(summary, "projected_cents", "expected_cents", "pending_cents", default=0)
     actual = _value(summary, "actual_cents", "paid_cents", default=0)
     total = _value(summary, "total_cents", default=None)
+    expense_transactions = [
+        tx for tx in transactions
+        if int(_value(tx, "amount_cents", "amount", default=0)) < 0
+    ]
+    source_transaction = next(
+        (tx for tx in expense_transactions
+         if str(_value(tx, "id", "transaction_id", default="")) == str(source_transaction_id)),
+        None,
+    )
     actual_rows = []
     for payment in _value(summary, "actual", default=[]) or []:
         bill_id = _value(payment, "bill_id", default="")
@@ -139,9 +149,9 @@ def _render(ledger, notice="", base_path=""):
             action = (
                 f'<form class="inline" method="post" action="{base_path}/link/{_esc(bill_id)}">'
                 f'<input type="hidden" name="occurrence_date" value="{_esc(due)}">'
-                f'<select name="transaction_id" required>{_options(transactions, include_blank=True)}</select>'
+                f'<select name="transaction_id" required>{_options(expense_transactions, include_blank=True)}</select>'
                 '<button>关联实际交易</button></form>'
-            ) if transactions else '<small>先在下方添加实际交易，再关联。</small>'
+            ) if expense_transactions else '<small>请先导入或添加一笔实际支出，再关联。</small>'
             status = '<span class="status pending">待支付</span>'
             linked = ""
         upcoming_rows.append(
@@ -194,6 +204,10 @@ def _render(ledger, notice="", base_path=""):
 
     total_line = f'<p class="total">本月固定支出合计：{_money(total)}</p>' if total is not None else ""
     notice_html = f'<div class="notice">{_esc(notice)}</div>' if notice else ""
+    source_name = _value(source_transaction, "description", "name", "title", default="")
+    source_amount = abs(int(_value(source_transaction, "amount_cents", "amount", default=0)))
+    create_name = f' value="{_esc(source_name)}"' if source_transaction else ""
+    create_amount = f' value="{source_amount / 100:.2f}"' if source_transaction else ""
     page = f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>固定账单 · 口袋账本</title>
@@ -207,9 +221,9 @@ def _render(ledger, notice="", base_path=""):
 <section><h2>本月已关联的实际扣款</h2><table><thead><tr><th>付款日</th><th>账单与交易</th><th>实际金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(actual_rows)}</tbody></table></section>
 <section><h2>固定账单管理</h2><table><thead><tr><th>账单与下次付款日</th><th>金额</th><th>状态</th><th>管理</th></tr></thead><tbody>{''.join(bill_rows)}</tbody></table></section>
 <section><h2>新增固定账单</h2><form method="post" action="{base_path}/create" class="create-grid">
-<label>账单名称<input id="create-name" name="name" placeholder="例如：每月房租" required></label><label>金额（元）<input id="create-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00" required></label>
+<label>账单名称<input id="create-name" name="name" placeholder="例如：每月房租"{create_name} required></label><label>金额（元）<input id="create-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00"{create_amount} required></label>
 <label>周期<select name="cadence">{_cadence_options('monthly')}</select></label><label>下次付款日<input name="next_due" type="date" value="{_default_due()}" required></label>
-<label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(transactions)}</select></label><button>创建固定账单</button></form><script>
+<label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(expense_transactions, source_transaction_id if source_transaction else None)}</select></label><button>创建固定账单</button></form><script>
 document.getElementById('source-transaction').addEventListener('change', function() {{
   const option = this.selectedOptions[0];
   if (!option || !option.value) return;
@@ -249,9 +263,15 @@ def make_handler(db_path=None, base_path=""):
             if parsed.path != (self.bill_path or "/"):
                 self.send_error(404)
                 return
-            notice = parse_qs(parsed.query).get("notice", [""])[0]
+            query = parse_qs(parsed.query)
+            notice = query.get("notice", [""])[0]
+            source_values = query.get("from_transaction", [""])
             try:
-                body = _render(self._ledger(), notice, self.bill_path).encode("utf-8")
+                source_transaction_id = int(source_values[0]) if source_values[0] else None
+            except ValueError:
+                source_transaction_id = None
+            try:
+                body = _render(self._ledger(), notice, self.bill_path, source_transaction_id).encode("utf-8")
             except Exception as exc:
                 body = ("<!doctype html><meta charset=utf-8><p>读取账本失败：" + _esc(exc) + "</p>").encode("utf-8")
                 self.send_response(500)

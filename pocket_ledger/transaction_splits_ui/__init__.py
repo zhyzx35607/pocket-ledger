@@ -83,8 +83,13 @@ def render_transaction_detail(transaction, splits):
     tx_date = transaction.get("date", "")
     source = transaction.get("source_name") or transaction.get("source") or "未记录"
     category = transaction.get("category", "未分类")
-    amount = abs(int(transaction.get("amount_cents", 0)))
+    raw_amount = int(transaction.get("signed_amount_cents", transaction.get("amount_cents", 0)))
+    amount = abs(int(transaction.get("amount_cents", raw_amount)))
     tx_id = int(transaction["id"])
+    bill_link = (
+        f'<p><a class="button secondary" href="/bills?from_transaction={tx_id}">从此交易创建固定账单</a></p>'
+        if raw_amount < 0 else ""
+    )
     rows = "".join(
         '<div class="split-row"><label>分类<input class="split-category" value="{}" required></label>'
         '<label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" value="{:.2f}" required></label>'
@@ -101,7 +106,7 @@ def render_transaction_detail(transaction, splits):
 :root{{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--red:#c45c4d}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}header{{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 900px)/2))}}header h1{{font-size:22px;margin:0}}header p{{margin:5px 0 0;color:#c5d6cc}}main{{max-width:900px;margin:28px auto;padding:0 22px 50px}}a{{color:var(--green);font-weight:600}}.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:20px;margin:16px 0}}.panel h2{{font-size:17px;margin:0 0 15px}}.details{{display:grid;grid-template-columns:130px 1fr;gap:9px;margin:0}}dt{{color:var(--muted)}}dd{{margin:0;font-weight:600}}.summary{{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted)}}.summary strong{{color:var(--ink);font-size:20px}}.split-row{{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}}label{{display:grid;gap:5px;color:var(--muted);font-size:13px}}input,button{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:white;color:var(--ink);min-width:0}}button{{background:var(--green);border-color:var(--green);color:white;cursor:pointer;font-weight:600}}button.secondary,.remove{{background:#fff;color:#47584d;border-color:var(--line)}}button.danger{{background:#fff;color:var(--red);border-color:#e7c4be}}.actions{{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:16px}}#message{{color:var(--green)}}#message.error{{color:var(--red)}}#remaining.negative{{color:var(--red)}}@media(max-width:680px){{main{{padding:0 14px 30px;margin-top:18px}}header{{padding:18px 16px}}.panel{{padding:16px}}.split-row{{grid-template-columns:1fr 1fr}}.details{{grid-template-columns:100px 1fr}}}}
 </style></head><body>
 <header><h1>交易拆分</h1><p>按实际购物内容分配分类，原始交易仍只计入月度总支出一次。</p></header>
-<main><p><a href="/">← 返回收支概览</a></p>
+<main><p><a href="/">← 返回收支概览</a></p>{bill_link}
 <section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>原始分类</dt><dd>{escape(str(category))}</dd><dt>原始金额</dt><dd id="original" data-cents="{amount}">¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
 <section class="panel"><h2>分类明细</h2><p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
 <form id="split-form"><div id="rows">{rows}</div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
