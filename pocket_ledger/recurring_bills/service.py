@@ -16,6 +16,7 @@ from pocket_ledger.store import Ledger as TransactionLedger
 
 
 CADENCES = {"weekly", "monthly", "yearly"}
+MONTH_END_RULE = "月度和年度账单保留原定日；目标月份没有该日期时，该期安排在当月最后一天，后续月份恢复原定日。"
 
 
 def _date(value: str | date) -> date:
@@ -42,6 +43,42 @@ def next_due_date(current: str | date, cadence: str, anchor_day: int | None = No
         return date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
     year = current.year + 1
     return date(year, current.month, min(anchor_day, calendar.monthrange(year, current.month)[1]))
+
+
+def _first_due_on_or_after(
+    due: date,
+    target: date,
+    cadence: str,
+    anchor_day: int,
+) -> date:
+    """直接定位目标日期后的首期，避免逐期遍历很久以前的日期。"""
+    if due >= target:
+        return due
+    if cadence == "weekly":
+        periods = (target - due).days
+        return due + timedelta(days=((periods + 6) // 7) * 7)
+    if cadence == "monthly":
+        due_month = due.year * 12 + due.month - 1
+        target_month = target.year * 12 + target.month - 1
+        offset = max(0, target_month - due_month)
+        year, month_index = divmod(due_month + offset, 12)
+        month = month_index + 1
+        candidate = date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
+        if candidate < target:
+            year, month_index = divmod(due_month + offset + 1, 12)
+            month = month_index + 1
+            candidate = date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
+        return candidate
+    offset = max(0, target.year - due.year)
+    candidate = date(
+        due.year + offset,
+        due.month,
+        min(anchor_day, calendar.monthrange(due.year + offset, due.month)[1]),
+    )
+    if candidate < target:
+        year = due.year + offset + 1
+        candidate = date(year, due.month, min(anchor_day, calendar.monthrange(year, due.month)[1]))
+    return candidate
 
 
 class Ledger:
@@ -109,6 +146,13 @@ class Ledger:
                 transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
                 occurrence_date TEXT NOT NULL,
                 linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(bill_id, occurrence_date)
+            );
+            CREATE TABLE IF NOT EXISTS bill_skips (
+                id INTEGER PRIMARY KEY,
+                bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+                occurrence_date TEXT NOT NULL,
+                skipped_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(bill_id, occurrence_date)
             );
             """
@@ -277,6 +321,79 @@ class Ledger:
             if not result.rowcount:
                 raise ValueError("找不到固定账单")
 
+    def skip_occurrence(
+        self,
+        bill_id: int,
+        occurrence_date: str | date | None = None,
+    ) -> dict:
+        """跳过当前一期，不创建真实交易，并推进到下个周期。"""
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            if bill is None:
+                raise ValueError("找不到固定账单")
+            if bill["paused"]:
+                raise ValueError("固定账单已停用，无法跳过")
+            due = _date(bill["next_due_date"])
+            occurrence = due if occurrence_date is None else _date(occurrence_date)
+            if occurrence != due:
+                raise ValueError(f"只能跳过下一期账单：{due.isoformat()}")
+            if db.execute(
+                "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经关联了实际交易")
+            if db.execute(
+                "SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经跳过，请先重开再关联交易")
+            db.execute(
+                "INSERT INTO bill_skips(bill_id, occurrence_date) VALUES (?, ?)",
+                (bill_id, occurrence.isoformat()),
+            )
+            following = next_due_date(occurrence, bill["cadence"], bill["anchor_day"])
+            db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (following.isoformat(), bill_id))
+            return {
+                "bill_id": bill_id,
+                "occurrence_date": occurrence.isoformat(),
+                "next_due_date": following.isoformat(),
+                "status": "skipped",
+            }
+
+    def reopen_skipped_occurrence(self, bill_id: int, occurrence_date: str | date) -> dict:
+        """重开最近跳过的一期，使其重新成为待处理账单。"""
+        occurrence = _date(occurrence_date)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            if bill is None:
+                raise ValueError("找不到固定账单")
+            skipped = db.execute(
+                "SELECT id FROM bill_skips WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone()
+            if skipped is None:
+                raise ValueError("找不到这期已跳过的账单")
+            later = db.execute(
+                "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? "
+                "UNION ALL SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
+                (bill_id, occurrence.isoformat(), bill_id, occurrence.isoformat()),
+            ).fetchone()
+            if later:
+                raise ValueError("已有后续账期完成处理，无法重开这期账单")
+            db.execute("DELETE FROM bill_skips WHERE id = ?", (skipped["id"],))
+            db.execute(
+                "UPDATE bills SET next_due_date = ? WHERE id = ?",
+                (occurrence.isoformat(), bill_id),
+            )
+            return {
+                "bill_id": bill_id,
+                "occurrence_date": occurrence.isoformat(),
+                "next_due_date": occurrence.isoformat(),
+                "status": "pending",
+            }
+
     def link_payment(
         self,
         bill_id: int,
@@ -303,6 +420,11 @@ class Ledger:
                 "SELECT 1 FROM bill_payments WHERE transaction_id = ?", (transaction_id,)
             ).fetchone():
                 raise ValueError("这笔真实交易已经关联到固定账单")
+            if db.execute(
+                "SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经跳过，请先重开再关联交易")
             db.execute(
                 "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
                 (bill_id, transaction_id, occurrence.isoformat()),
@@ -326,10 +448,18 @@ class Ledger:
         occurrence_date: str | date | None = None,
         amount_cents: int | None = None,
         transaction_date: str | date | None = None,
+        account_id: int | None = None,
+        category: str | None = None,
     ) -> dict:
         """确认下一期账单，原子创建真实交易并推进周期。"""
         if amount_cents is not None:
             self._valid_amount(amount_cents)
+        if account_id is not None and (
+            isinstance(account_id, bool) or not isinstance(account_id, int) or account_id <= 0
+        ):
+            raise ValueError("账户编号须为正整数")
+        if category is not None and not isinstance(category, str):
+            raise ValueError("交易分类须为文字")
         with self._connect() as db:
             # Serialize the existence check and insert so concurrent confirmations
             # cannot create two transactions for the same bill period.
@@ -348,14 +478,27 @@ class Ledger:
                 (bill_id, occurrence.isoformat()),
             ).fetchone():
                 raise ValueError("这期账单已经生成或关联了实际交易")
+            if db.execute(
+                "SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经跳过，请先重开再确认付款")
             transaction_day = _date(transaction_date) if transaction_date is not None else occurrence
             amount = int(bill["amount_cents"] if amount_cents is None else amount_cents)
             signed_amount = -amount if bill["kind"] == "expense" else amount
+            transaction_category = bill["category"] if category is None else category.strip()
+            if not transaction_category:
+                raise ValueError("交易分类不能为空")
+            if account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone():
+                raise ValueError(f"找不到账户：{account_id}")
             cursor = db.execute(
-                """INSERT INTO transactions(date, description, amount_cents, category, source_hash, kind)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (transaction_day.isoformat(), bill["name"], signed_amount, bill["category"],
-                 uuid.uuid4().hex, bill["kind"]),
+                """INSERT INTO transactions(date, description, amount_cents, category, source_hash,
+                                             account_id, kind)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (transaction_day.isoformat(), bill["name"], signed_amount, transaction_category,
+                 uuid.uuid4().hex, account_id, bill["kind"]),
             )
             transaction_id = cursor.lastrowid
             db.execute(
@@ -368,7 +511,8 @@ class Ledger:
                 """SELECT p.*, b.name AS bill_name, b.kind AS bill_kind,
                           t.date AS transaction_date, t.description AS transaction_description,
                           t.amount_cents AS transaction_amount_cents, t.category AS transaction_category,
-                          t.kind AS transaction_kind
+                          t.kind AS transaction_kind,
+                          t.account_id AS transaction_account_id
                    FROM bill_payments p JOIN bills b ON b.id = p.bill_id
                    JOIN transactions t ON t.id = p.transaction_id
                    WHERE p.transaction_id = ?""",
@@ -430,45 +574,81 @@ class Ledger:
         start_date: str | date | None = None,
         end_date: str | date | None = None,
     ) -> list[dict]:
-        """列出时间窗内未暂停的预计账单；已关联账单已推进到下一期。"""
+        """列出时间窗内的预计、逾期、跳过和已付款账期。"""
         start = _date(start_date or date.today())
         end = _date(end_date or (start + timedelta(days=29)))
         if end < start:
             raise ValueError("结束日期不能早于开始日期")
+        today = date.today()
         result: list[dict] = []
-        for bill in self.list_bills(include_paused=False):
-            due = _date(bill["next_due_date"])
-            while due < start:
-                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
-            while due <= end:
-                result.append({
-                    "bill_id": bill["id"],
-                    "name": bill["name"],
-                    "amount_cents": bill["amount_cents"],
-                    "kind": bill["kind"],
-                    "cadence": bill["cadence"],
-                    "due_date": due.isoformat(),
-                    "status": "pending",
-                })
-                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
-        # Keep paid dates visible in the same list when they fall in its date window.
+        bills = self.list_bills(include_paused=False)
         with self._connect() as db:
+            skipped_rows = db.execute(
+                """SELECT s.bill_id, s.occurrence_date, b.name, b.amount_cents,
+                          b.kind, b.cadence, b.category
+                   FROM bill_skips s JOIN bills b ON b.id = s.bill_id
+                   WHERE b.paused = 0 AND s.occurrence_date <= ?
+                   ORDER BY s.bill_id, s.occurrence_date""",
+                (end.isoformat(),),
+            ).fetchall()
             paid = db.execute(
                 """SELECT p.bill_id, p.occurrence_date, p.transaction_id, p.linked_at,
-                          b.name, b.amount_cents, b.kind, b.cadence,
+                          b.name, b.amount_cents, b.kind, b.cadence, b.category,
                           t.date AS transaction_date, t.description AS transaction_description,
-                          t.amount_cents AS transaction_amount_cents
+                          t.amount_cents AS transaction_amount_cents,
+                          t.category AS transaction_category, t.account_id AS transaction_account_id
                    FROM bill_payments p JOIN bills b ON b.id = p.bill_id
                    JOIN transactions t ON t.id = p.transaction_id
                    WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?""",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
+        skipped_dates = {(row["bill_id"], row["occurrence_date"]) for row in skipped_rows}
+        paid_dates = {(row["bill_id"], row["occurrence_date"]) for row in paid}
+        newest_skipped_before_start: dict[int, str] = {}
+        for row in skipped_rows:
+            due_text = row["occurrence_date"]
+            if due_text < start.isoformat():
+                newest_skipped_before_start[row["bill_id"]] = due_text
+
+        for bill in bills:
+            due = _date(bill["next_due_date"])
+            occurrence_key = (bill["id"], due.isoformat())
+            if due < today:
+                if occurrence_key not in skipped_dates and occurrence_key not in paid_dates:
+                    result.append({
+                        "bill_id": bill["id"],
+                        "name": bill["name"],
+                        "amount_cents": bill["amount_cents"],
+                        "kind": bill["kind"],
+                        "category": bill["category"],
+                        "cadence": bill["cadence"],
+                        "due_date": due.isoformat(),
+                        "status": "overdue",
+                    })
+                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
+            due = _first_due_on_or_after(due, max(start, today), bill["cadence"], bill["anchor_day"])
+            while due <= end:
+                occurrence_key = (bill["id"], due.isoformat())
+                if occurrence_key not in skipped_dates and occurrence_key not in paid_dates:
+                    result.append({
+                        "bill_id": bill["id"],
+                        "name": bill["name"],
+                        "amount_cents": bill["amount_cents"],
+                        "kind": bill["kind"],
+                        "category": bill["category"],
+                        "cadence": bill["cadence"],
+                        "due_date": due.isoformat(),
+                        "status": "pending",
+                    })
+                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
+        latest_skipped: dict[int, dict] = {}
         for row in paid:
             result.append({
                 "bill_id": row["bill_id"],
                 "name": row["name"],
                 "amount_cents": row["amount_cents"],
                 "kind": row["kind"],
+                "category": row["category"],
                 "cadence": row["cadence"],
                 "due_date": row["occurrence_date"],
                 "status": "paid",
@@ -476,12 +656,28 @@ class Ledger:
                 "transaction_date": row["transaction_date"],
                 "transaction_description": row["transaction_description"],
                 "transaction_amount_cents": row["transaction_amount_cents"],
+                "transaction_category": row["transaction_category"],
+                "transaction_account_id": row["transaction_account_id"],
             })
-        paid_occurrences = {(row["bill_id"], row["occurrence_date"]) for row in paid}
-        result = [
-            item for item in result
-            if item["status"] != "pending" or (item["bill_id"], item["due_date"]) not in paid_occurrences
-        ]
+        for row in skipped_rows:
+            date_text = row["occurrence_date"]
+            if date_text < start.isoformat():
+                if newest_skipped_before_start.get(row["bill_id"]) != date_text:
+                    continue
+                latest_skipped[row["bill_id"]] = dict(row)
+            else:
+                latest_skipped[(row["bill_id"], date_text)] = dict(row)
+        for row in latest_skipped.values():
+            result.append({
+                "bill_id": row["bill_id"],
+                "name": row["name"],
+                "amount_cents": row["amount_cents"],
+                "kind": row["kind"],
+                "category": row["category"],
+                "cadence": row["cadence"],
+                "due_date": row["occurrence_date"],
+                "status": "skipped",
+            })
         return sorted(result, key=lambda item: (item["due_date"], item["bill_id"]))
 
     def upcoming(self, days: int = 30, start_date: str | date | None = None) -> list[dict]:

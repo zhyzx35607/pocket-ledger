@@ -11,9 +11,9 @@
 - 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
 - 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
 - 按月为餐饮、交通等分类设置预算；首页显示已用金额、剩余额度和进度，接近或超过预算时突出提示，并可直接编辑或删除预算。
-- 创建周期支出和固定收入，支持每周、每月和每年周期；账单可编辑、暂停、恢复和删除，也可从已有交易复制信息。
-- 在月度概览和账单页面查看未来安排与预计收支；确认生成前可检查账期并调整当期金额。
-- 确认后按账单类型生成一笔真实交易并推进下次日期，同一账期不会重复生成；暂停的账单不会生成交易。网页和命令行共用本地账本数据。
+- 创建周期支出和固定收入，支持每周、每月和每年周期；账单可编辑、暂停、恢复和删除，也可从已有交易复制信息。月末遇到缺少原定日期的月份时，该期顺延到当月最后一天，之后恢复原定日。
+- 首页查看未来三十天的待付、逾期和已跳过账期及预计金额；预计账单不会提前写入真实收支。固定账单页面可查看未来账期并管理账单。
+- 可单次跳过账期并在后续重开。确认付款时可修改实际金额、交易日期、账户和分类，生成并关联真实交易；同一期不会重复记账。网页和命令行共用本地账本数据。
 
 ## 安装与运行
 
@@ -152,35 +152,42 @@ bash examples/account_transfer_demo.sh data/pocket-ledger-account-demo.sqlite3
 
 ## 周期账单与未来收支
 
-周期账单适合记录房租、订阅、保险等固定支出，也可安排工资等固定收入。命令行和网页使用同一份账本数据。以下示例用独立数据库创建月租和月薪，账单编号从 1 开始。
+周期账单适合记录房租、订阅、保险等固定支出，也可安排工资等固定收入。预计金额不会计入真实收支，只有确认付款后才会创建交易。命令行和网页使用同一份账本数据。以下示例用独立数据库创建月底月付、周付、年付和月薪账单，编号从 1 开始。
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本周期账单-XXXXXX.sqlite3")"
 pocket-ledger bill add --kind expense --name "每月房租" --amount 3800 \
-  --category 房租 --cadence monthly --next-due 2027-01-01 --db "$demo_db"
+  --category 房租 --cadence monthly --next-due 2027-01-31 --db "$demo_db"
 pocket-ledger bill add --kind income --name "每月工资" --amount 12000 \
   --category 工资 --cadence monthly --next-due 2027-01-05 --db "$demo_db"
+pocket-ledger bill add --kind expense --name "每周会员" --amount 35 \
+  --category 订阅 --cadence weekly --next-due 2027-01-04 --db "$demo_db"
+pocket-ledger bill add --kind expense --name "年度保险" --amount 1200 \
+  --category 保险 --cadence yearly --next-due 2027-01-15 --db "$demo_db"
 ```
 
-周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。账单金额填写正数，收入或支出的类型由 `--kind` 指定，省略时默认为 `expense`。每月按 31 日重复的安排在二月落到当月最后一天，之后仍按 31 日锚点计算。
+周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。账单金额填写正数，收入或支出的类型由 `--kind` 指定，省略时默认为 `expense`。月付或年付保留原定日；目标月份没有该日期时，该期安排在当月最后一天，后续账期恢复原定日。例如每月 31 日在二月安排为 28 日或闰年的 29 日，三月恢复为 31 日；每年 2 月 29 日在非闰年安排为 2 月 28 日。
 
-查看账单、未来三个月安排和指定月份概览。预计收入、预计支出与已生成的真实交易分别展示；尚未确认的预计金额不会计入实际收支。
+查看账单、未来三十天安排和指定月份概览。此示例从 2027 年 1 月 2 日起查看三十天，月租、四期会员费和年度保险的预计支出合计 5,140 元，月薪预计收入为 12,000 元。预计收入、预计支出与已生成的真实交易分别展示；尚未确认的预计金额不会计入实际收支。
 
 ```bash
 pocket-ledger bill list --db "$demo_db"
-pocket-ledger upcoming --days 90 --db "$demo_db"
+pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
 pocket-ledger overview --month 2027-01 --db "$demo_db"
 ```
 
-可以修改名称、类别、金额、周期和下一账期，也可以暂停账单。暂停后该账单不再出现在未来安排中，也不能生成交易；恢复后会继续按保存的周期安排。
+可以修改名称、分类、金额、周期和下一账期，也可以暂停账单。暂停后该账单不再出现在未来安排中，也不能生成交易；恢复后会继续按保存的周期安排。一次性不需付款时可跳过下一期，这不会创建真实交易；若之后需要付款，可按账期日期重开。
 
 ```bash
-pocket-ledger bill edit 1 --amount 3850 --next-due 2027-01-03 --db "$demo_db"
-pocket-ledger bill pause 1 --db "$demo_db"
-pocket-ledger bill resume 1 --db "$demo_db"
+pocket-ledger bill edit 1 --amount 3850 --db "$demo_db"
+pocket-ledger bill skip 3 --occurrence-date 2027-01-04 --db "$demo_db"
+pocket-ledger bill upcoming --db "$demo_db"
+pocket-ledger bill reopen 3 --occurrence-date 2027-01-04 --db "$demo_db"
+pocket-ledger bill pause 2 --db "$demo_db"
+pocket-ledger bill resume 2 --db "$demo_db"
 ```
 
-检查下一期并确认生成真实交易。`--date` 可省略，默认使用账单下次日期；`--amount` 可用于调整本期金额，账单后续周期仍按账单设置的金额计算。房租会生成负数支出，工资会生成正数收入，并自动关联账期。账单日期推进到下一周期后，同一期不能重复生成。若该期已经关联了手动录入的交易，生成命令会拒绝重复入账。
+查看待付和逾期账期，并确认生成真实交易。`--date` 可省略，默认使用账单下次日期；`--amount` 可用于调整本期金额，账单后续周期仍按账单设置的金额计算。房租会生成负数支出，工资会生成正数收入，并自动关联账期。账单日期推进到下一周期后，同一期不能重复生成。若该期已经关联了手动录入的交易，生成命令会拒绝重复入账。
 
 ```bash
 pocket-ledger bill generate 1 --date 2027-01-03 --amount 3850 --db "$demo_db"
@@ -188,10 +195,13 @@ pocket-ledger transaction list --db "$demo_db"
 pocket-ledger overview --month 2027-01 --db "$demo_db"
 ```
 
-在网页打开首页查看所选月份的预计收支和实际收支，再进入“固定账单”（`/bills`）管理安排。账单列表支持创建、编辑、暂停和恢复；查看未来账期后，可调整当期金额并确认生成。生成的交易会显示为已支付，并出现在首页真实收支和交易列表中。网页与 CLI 使用同一个 `$demo_db`，可用下面的命令核对网页操作写入的数据：
+启动网页后，首页会列出未来三十天的预计账单和逾期项；预计金额与真实收支分开展示。进入“固定账单”（`/bills`）可以新增、编辑、暂停或恢复账单，也可跳过单期并重开已跳过的账期。确认付款时，可调整实际金额和交易日期，并选择实际账户与分类。生成的交易会关联到对应账期，出现在首页真实收支及交易列表中；同一期只能关联一笔真实交易。网页与 CLI 使用同一个 `$demo_db`，可用下面的命令核对账单与付款记录：
 
 ```bash
 pocket-ledger serve --db "$demo_db"
+pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+pocket-ledger bill history --db "$demo_db"
 ```
 
 

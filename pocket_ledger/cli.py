@@ -91,6 +91,14 @@ def add_recurring_commands(commands):
         item = bill_actions.add_parser(action, help=help_text)
         item.add_argument("id", type=int)
         _db_option(item)
+    skip = bill_actions.add_parser("skip", help="跳过固定账单的一期，不生成真实交易")
+    skip.add_argument("id", type=int, help="账单编号")
+    skip.add_argument("--occurrence-date", help="账期日期；默认使用账单下次付款日")
+    _db_option(skip)
+    reopen = bill_actions.add_parser("reopen", help="重开已跳过的一期账单")
+    reopen.add_argument("id", type=int, help="账单编号")
+    reopen.add_argument("--occurrence-date", required=True, help="要重开的账期日期")
+    _db_option(reopen)
     for action, help_text in (("list", "查看固定账单"), ("history", "查看已关联的真实付款记录")):
         item = bill_actions.add_parser(action, help=help_text)
         _db_option(item)
@@ -321,6 +329,18 @@ def run_recurring_command(args, db_path: str | Path) -> int:
         elif args.bill_action in ("pause", "resume"):
             ledger.set_paused(args.id, args.bill_action == "pause")
             print(f"已{'暂停' if args.bill_action == 'pause' else '恢复'}固定账单 #{args.id}")
+        elif args.bill_action == "skip":
+            result = ledger.skip_occurrence(
+                args.id,
+                date.fromisoformat(args.occurrence_date) if args.occurrence_date else None,
+            )
+            print(
+                f"已跳过固定账单 #{args.id} 的 {result['occurrence_date']} 账期，"
+                f"下次账期为 {result['next_due_date']}；未生成真实交易"
+            )
+        elif args.bill_action == "reopen":
+            result = ledger.reopen_skipped_occurrence(args.id, date.fromisoformat(args.occurrence_date))
+            print(f"已重开固定账单 #{args.id} 的 {result['occurrence_date']} 账期，状态为待处理")
         elif args.bill_action == "delete":
             ledger.delete_bill(args.id)
             print(f"已删除固定账单 #{args.id}")
@@ -345,7 +365,12 @@ def run_recurring_command(args, db_path: str | Path) -> int:
     if args.command == "upcoming":
         start = date.fromisoformat(args.from_date) if args.from_date else None
         for item in ledger.upcoming(args.days, start):
-            state = "已支付" if item["status"] == "paid" else "待支付"
+            state = {
+                "paid": "已支付",
+                "skipped": "已跳过",
+                "overdue": "已逾期",
+                "pending": "待支付",
+            }[item["status"]]
             kind = "收入" if item.get("kind") == "income" else "支出"
             print(f"{item['due_date']}｜{item['name']}｜预计{kind} {_money(item['amount_cents'])}｜{state}")
         return 0
