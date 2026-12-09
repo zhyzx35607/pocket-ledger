@@ -242,6 +242,14 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             self._post(url, "/bills/transaction", {
                 "date": today, "description": "网页房租扣款", "amount": "1250.00",
             })
+            with urllib.request.urlopen(url + "transactions/1", timeout=15) as response:
+                detail = response.read().decode()
+            self.assertIn("/bills?from_transaction=1", detail)
+            with urllib.request.urlopen(url + "bills?from_transaction=1", timeout=15) as response:
+                prefilled = response.read().decode()
+            self.assertIn('value="网页房租扣款"', prefilled)
+            self.assertIn('value="1250.00"', prefilled)
+            self.assertRegex(prefilled, r'<option value="1"[^>]*selected')
             self._post(url, "/bills/create", {
                 "name": "网页月租", "amount": "1250.00", "cadence": "monthly",
                 "next_due": today, "source_transaction_id": "1",
