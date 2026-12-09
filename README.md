@@ -309,7 +309,7 @@ python3 -m unittest tests.test_budget_envelopes -v
 运行交易拆分真实入口冒烟流程，使用真实 CLI 和网页将一笔 120 元支出拆为 70、30、20 元，核对分类统计、原交易金额与账户余额，并验证重启读取及取消拆分：
 
 ```bash
-python3 scripts/smoke_split.py
+python3 scripts/smoke_transaction_splits.py
 ```
 
 运行主账本退款关联验收流程。它通过 README 中的启动方式运行真实应用，保存实际返回的页面，并调用服务接口导入原创示例账单、关联与解除退款；流程核对关联前后的一月、二月现金流和分类净支出，重启后确认关联仍保存，并导出 CSV。页面、汇总、验收记录和导出文件保存在 `artifacts/refunds/`：
@@ -332,7 +332,7 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
 python3 scripts/smoke_refund_ledger.py
-python3 scripts/smoke_split.py
+python3 scripts/smoke_transaction_splits.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
 python3 -m unittest discover -s tests -v

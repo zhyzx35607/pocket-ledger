@@ -279,7 +279,7 @@ function drawTransactions(items) {
     try {
       const data=await api(`/api/transactions/${id}`);
       const refund=data.refund_detail;
-      const refundNote=refund&&refund.linked_refunds.length?`<p>已关联 ${refund.linked_refunds.length} 笔退款，共 ${money(refund.linked_refund_cents/100)}。退款按拆分金额比例抵扣原消费月份分类支出，并在到账月份计入现金流一次；请勿再次拆分或重复计入退款。</p>`:'';
+      const refundNote=refund&&refund.linked_refunds.length?`<p>已关联 ${refund.linked_refunds.length} 笔退款，共 ${money(refund.linked_refund_cents/100)}。退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>`:'';
       const rows=data.splits.map(split=>`<li>${esc(split.category)}：${money(split.amount_cents/100)}${split.note?`（${esc(split.note)}）`:''}</li>`).join('');
       content.innerHTML=data.splits.length?`${refundNote}<ul>${rows}</ul><button class="small danger" data-cancel-splits="${id}">取消拆分</button>`:`<p>这笔支出尚未拆分。原始金额 ${money(Math.abs(data.transaction.signed_amount_cents)/100)} 仍只计入一次。</p>${refundNote}`;
       content.dataset.loaded='true';
@@ -893,9 +893,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                             if str(value).strip() not in (str(amount_cents), f"{amount_cents}.0"):
                                 raise ValueError("分金额须为整数")
                         rows.append({
-                            "category": str(item.get("category", "")).strip(),
+                            "category": str(item.get("category") or "").strip(),
                             "amount_cents": amount_cents,
-                            "note": str(item.get("note", "")).strip(),
+                            "note": str(item.get("note") or "").strip(),
                         })
                     transaction_id = int(split_match.group(1))
                     conn = self._split_connection()

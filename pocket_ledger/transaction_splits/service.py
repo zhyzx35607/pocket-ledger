@@ -69,9 +69,9 @@ def set_splits(conn, transaction_id: int, rows: Iterable[Mapping[str, object]]):
         raise ValueError("只有支出交易可以拆分")
     normalized = []
     for row in rows:
-        category = str(row.get("category", "")).strip()
+        category = str(row.get("category") or "").strip()
         amount_cents = _integer_cents(row.get("amount_cents", 0))
-        note = str(row.get("note", "")).strip()
+        note = str(row.get("note") or "").strip()
         if not category or amount_cents <= 0:
             raise ValueError("每项拆分都需要分类和正金额")
         normalized.append((category, amount_cents, note))
