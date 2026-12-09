@@ -1,8 +1,14 @@
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const accountFilter = params.get('account_id') || '';
+function localDate(value = new Date()) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 const month = $('month');
-month.value = new Date().toISOString().slice(0, 7);
+month.value = localDate().slice(0, 7);
 let accounts = [];
 let transfers = [];
 let editingId = null;
@@ -47,7 +53,7 @@ function startEdit(id) {
   $('saveTransfer').textContent='保存修改'; $('cancelEdit').hidden=false; form.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function resetForm() {
-  editingId=null; $('transferForm').reset(); $('transferForm').elements.date.value=new Date().toISOString().slice(0,10);
+  editingId=null; $('transferForm').reset(); $('transferForm').elements.date.value=localDate();
   $('saveTransfer').textContent='记录转账'; $('cancelEdit').hidden=true;
 }
 async function refresh() {
@@ -59,7 +65,7 @@ async function refresh() {
     accounts=accountData.accounts;transfers=transferData.transfers;renderAccounts();renderTransfers();
   }catch(error){say(error.message);}
 }
-$('transferForm').elements.date.value=new Date().toISOString().slice(0,10);
+$('transferForm').elements.date.value=localDate();
 if(accountFilter)$('clearFilter').textContent='清除账户筛选';
 $('accountForm').addEventListener('submit',async event=>{
   event.preventDefault();const form=new FormData(event.currentTarget);

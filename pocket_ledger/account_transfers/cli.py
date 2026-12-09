@@ -66,6 +66,9 @@ def add_account_transfer_commands(commands) -> None:
     show = transfer_actions.add_parser("list", help="查看转账记录")
     show.add_argument("--month", help="仅查看指定月份，格式 YYYY-MM")
     _add_db(show)
+    detail = transfer_actions.add_parser("show", help="查看一笔转账详情")
+    detail.add_argument("id", type=int, help="转账编号")
+    _add_db(detail)
     edit = transfer_actions.add_parser("edit", help="修改转账记录")
     edit.add_argument("id", type=int, help="转账编号")
     edit.add_argument("--from-account", type=int, help="新的转出账户编号")
@@ -114,6 +117,13 @@ def run_account_transfer_command(args, db_path: str | Path) -> int:
         for item in ledger.list_transfers(month=args.month):
             print(f"#{item['id']} {item['date']}｜{item['from_account_name']} → {item['to_account_name']}｜"
                   f"{_money(item['amount_cents'])}｜{item['note']}")
+    elif args.transfer_action == "show":
+        item = next((row for row in ledger.list_transfers() if row["id"] == args.id), None)
+        if item is None:
+            raise ValueError(f"找不到转账：{args.id}")
+        print(f"转账 #{item['id']}\n日期：{item['date']}\n转出账户：{item['from_account_name']}"
+              f"\n转入账户：{item['to_account_name']}\n金额：{_money(item['amount_cents'])}"
+              f"\n备注：{item['note'] or '（无）'}")
     elif args.transfer_action == "edit":
         changes = {
             key: value for key, value in {

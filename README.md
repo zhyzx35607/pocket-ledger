@@ -19,7 +19,9 @@
 ```bash
 git clone https://github.com/zhyzx35607/pocket-ledger.git
 cd pocket-ledger
-python3 -m pip install .
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+export PATH="${TMPDIR:-/tmp}/venv/bin:$PATH"
 pocket-ledger serve
 ```
 
@@ -43,20 +45,22 @@ pocket-ledger transfer --help
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-account-demo-XXXXXX.sqlite3")"
+demo_date="$(date +%F)"
+demo_month="$(date +%Y-%m)"
 pocket-ledger account add --name "日常现金" --opening-balance 1000 --db "$demo_db"
 pocket-ledger account add --name "银行卡" --opening-balance 100 --db "$demo_db"
 pocket-ledger transfer add --from-account 1 --to-account 2 --amount 200 \
-  --date 2026-12-08 --note "转入本月备用金" --db "$demo_db"
+  --date "$demo_date" --note "转入本月备用金" --db "$demo_db"
 pocket-ledger account list --db "$demo_db"
-pocket-ledger transfer list --month 2026-12 --db "$demo_db"
+pocket-ledger transfer list --month "$demo_month" --db "$demo_db"
 ```
 
-新账本中账户编号依次为 `1` 和 `2`。转账后“日常现金”为 800 元、“银行卡”为 300 元，总额仍为 1,100 元；启动网页并在首页选择 2026 年 12 月后，收入和支出统计都为零。账户和转账也可在网页使用：启动 `pocket-ledger serve --db "$demo_db"`，打开首页后选择“账户与转账”（页面地址为 `/transfers`），即可创建和查看账户、转账。转账可以修改、删除，详情可跳转到相关账户。
+新账本中账户编号依次为 `1` 和 `2`。转账后“日常现金”为 800 元、“银行卡”为 300 元，总额仍为 1,100 元；启动网页并选择 `$demo_month` 后，收入和支出统计都为零。账户和转账也可在网页使用：启动 `pocket-ledger serve --db "$demo_db"`，打开首页后选择“账户与转账”（页面地址为 `/transfers`），即可创建和查看账户、转账。转账可以修改、删除，详情可跳转到相关账户。
 
-账户可以作为真实交易的归属账户。例如银行卡发生 50 元消费后，银行卡余额为 250 元。通过 `transaction list` 可以在 CLI 查看这笔消费；网页首页的 2026 年 12 月收支概览中，支出增加 50 元：
+账户可以作为真实交易的归属账户。例如银行卡发生 50 元消费后，银行卡余额为 250 元。通过 `transaction list` 可以在命令行查看这笔消费；网页首页的 `$demo_month` 收支概览中，支出增加 50 元：
 
 ```bash
-pocket-ledger transaction add --date 2026-12-08 --description "午餐" \
+pocket-ledger transaction add --date "$demo_date" --description "午餐" \
   --amount -50 --category 餐饮 --account 2 --db "$demo_db"
 pocket-ledger account list --db "$demo_db"
 pocket-ledger transaction list --db "$demo_db"
@@ -83,7 +87,7 @@ pocket-ledger account list --db "$demo_db"
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000>，将月份选为 `2026-12`，确认转账没有增加收入或支出。首页的“账户余额”会显示 800 元和 300 元。在首页“记录一笔收支”表单中选择“支出”，填写 50 元和“餐饮”，账户选择“银行卡”，保存后银行卡余额应为 250 元，当月支出增加 50 元。点击“账户与转账”，把 200 元转账修改为 250 元，余额应为 750 元和 300 元；删除这笔转账后，余额应为 1,000 元和 50 元，而当月 50 元支出仍保留。转账列表中的两端账户名称都可以点击，查看与该账户相关的转账。
+打开 <http://127.0.0.1:8000>，将月份选为 `$demo_month`，确认转账没有增加收入或支出。首页的“账户余额”会显示 800 元和 300 元。在首页“记录一笔收支”表单中选择“支出”，填写 50 元和“餐饮”，账户选择“银行卡”，保存后银行卡余额应为 250 元，当月支出增加 50 元。点击“账户与转账”，把 200 元转账修改为 250 元，余额应为 750 元和 300 元；删除这笔转账后，余额应为 1,000 元和 50 元，而当月 50 元支出仍保留。转账列表中的两端账户名称都可以点击，查看与该账户相关的转账。
 
 仓库提供可重复使用的账户与转账演示脚本。它会通过已安装的命令行入口创建演示账户、转账，并输出当前余额和转账记录：
 
@@ -179,7 +183,7 @@ pocket-ledger serve --db "$demo_db"
 
 ## 检查与验收
 
-在安装项目后的环境中运行账户与转账端到端冒烟流程。该流程使用临时 SQLite 账本，通过主 CLI 创建账户和转账，再启动真实网页检查账户与转账的创建、查看、修改、删除，核对余额、月度收支和分类预算，并验证历史账本迁移：
+在安装项目后的环境中运行账户与转账端到端冒烟流程。该流程使用临时 SQLite 账本，通过安装后的主 CLI 创建账户和转账，再启动真实网页检查账户与转账的创建、查看、修改、删除，核对余额、月度收支和分类预算；还会用含有未归属历史账目、退款关联和分类拆分的旧数据库验证原记录仍可查看：
 
 ```bash
 python3 scripts/smoke_account_transfers.py

@@ -40,12 +40,19 @@ class Ledger(StoreLedger):
         return value
 
     @staticmethod
+    def _valid_id(value: Any, field: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"{field}须为正整数")
+        return value
+
+    @staticmethod
     def _normalized_date(value: str | date) -> str:
         if isinstance(value, (date, datetime)):
             value = value.isoformat()
         return _parse_date(value)
 
     def _account(self, db: sqlite3.Connection, account_id: int) -> dict[str, Any]:
+        account_id = self._valid_id(account_id, "账户编号")
         row = db.execute(
             """SELECT a.id, a.name, a.opening_balance_cents,
                       a.opening_balance_cents
@@ -115,6 +122,7 @@ class Ledger(StoreLedger):
             db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
 
     def _transfer(self, db: sqlite3.Connection, transfer_id: int) -> dict[str, Any]:
+        transfer_id = self._valid_id(transfer_id, "转账编号")
         row = db.execute(
             """SELECT x.id, x.from_account_id, f.name AS from_account_name,
                       x.to_account_id, t.name AS to_account_name,
@@ -162,6 +170,7 @@ class Ledger(StoreLedger):
             conditions.append("x.date LIKE ?")
             values.append(month + "-%")
         if account_id is not None:
+            account_id = self._valid_id(account_id, "账户编号")
             conditions.append("(x.from_account_id = ? OR x.to_account_id = ?)")
             values.extend((account_id, account_id))
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
