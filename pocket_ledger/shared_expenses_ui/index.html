@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f5ef">
+  <title>聚餐与旅行结算 · 口袋账本</title>
+  <link rel="stylesheet" href="/shared-expenses/assets/style.css">
+  <script src="/shared-expenses/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">口袋账本</a>
+    <nav aria-label="主导航"><a href="/">账本概览</a><a class="active" href="/shared-expenses">聚餐与旅行结算</a></nav>
+    <span class="local-tag">数据保存在本机</span>
+  </header>
+  <main>
+    <a class="back-link" href="/">← 返回个人账本</a>
+    <section class="intro">
+      <div><p class="eyebrow">多人活动 · 独立记录</p><h1>垫付记清楚，<br>转账一次算明白。</h1>
+        <p>创建聚餐或旅行活动，记录谁先付款和每个人的分摊金额。这里的数据独立保存，不会改动个人账本或分类统计。</p></div>
+      <div class="intro-note"><strong>金额按分计算</strong><span>等额分摊的余分会逐人分配，修改开销后会重新计算结算建议。</span></div>
+    </section>
+
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="panel create-panel">
+          <div class="panel-heading"><div><p class="eyebrow">新建活动</p><h2>开始一笔共同开销</h2></div></div>
+          <form id="activity-form" class="stack-form">
+            <label>活动名称<input name="name" maxlength="80" placeholder="例如：周末露营" required></label>
+            <label>成员姓名<input name="member_names" maxlength="300" placeholder="例如：小林、小周、小陈" required><small>用顿号、逗号或空格分隔，至少两位成员。</small></label>
+            <label>币种<select name="currency"><option value="CNY">人民币（CNY）</option><option value="USD">美元（USD）</option><option value="EUR">欧元（EUR）</option></select></label>
+            <button class="primary-button">创建活动</button>
+          </form>
+        </section>
+        <section class="panel activity-panel">
+          <div class="panel-heading"><div><p class="eyebrow">本机活动</p><h2>选择活动</h2></div><span class="count" id="activity-count">0</span></div>
+          <div id="activity-list" class="activity-list"><p class="empty">正在读取活动…</p></div>
+        </section>
+      </aside>
+
+      <div id="empty-state" class="panel empty-state"><span class="empty-icon" aria-hidden="true">↗</span><h2>先创建一次聚餐或旅行</h2><p>添加成员后，录入垫付款并选择等额或指定金额分摊。</p></div>
+
+      <div id="activity-content" class="activity-content" hidden>
+        <section class="panel activity-heading">
+          <div><p class="eyebrow">当前活动</p><h2 id="activity-name"></h2><p class="activity-meta" id="activity-meta"></p></div>
+          <div class="activity-total"><span>垫付总额</span><strong id="expense-total">¥0.00</strong></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading"><div><p class="eyebrow">活动成员</p><h2>谁参与了这次活动</h2></div></div>
+          <div id="members" class="member-list"></div>
+          <form id="member-form" class="inline-form"><label class="sr-only" for="member-name">添加成员姓名</label><input id="member-name" name="name" maxlength="60" placeholder="添加一位成员" required><button class="secondary-button">添加成员</button></form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading"><div><p class="eyebrow">垫付明细</p><h2 id="expense-form-title">记录一笔开销</h2></div></div>
+          <form id="expense-form" class="expense-form">
+            <label>开销内容<input name="title" maxlength="120" placeholder="例如：民宿、晚餐" required></label>
+            <label>垫付人<select name="payer_id" required></select></label>
+            <label><span id="expense-amount-label">垫付金额（CNY）</span><input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="168.50" required></label>
+            <label>分摊方式<select name="split_mode" id="split-mode"><option value="equal">参与成员等额分摊</option><option value="custom">指定每人金额</option></select></label>
+            <div class="split-options" id="split-options"></div>
+            <div class="form-actions"><button class="primary-button" id="save-expense">保存开销</button><button class="quiet-button" id="cancel-edit" type="button" hidden>取消编辑</button></div>
+          </form>
+          <div id="expense-list" class="expense-list"></div>
+        </section>
+
+        <section class="panel balances-panel">
+          <div class="panel-heading"><div><p class="eyebrow">结算概览</p><h2>每人付了多少、该承担多少</h2></div><span class="balance-check" id="balance-check"></span></div>
+          <div class="table-wrap"><table><thead><tr><th>成员</th><th>已付</th><th>应付</th><th>净额</th></tr></thead><tbody id="balance-rows"></tbody></table></div>
+        </section>
+
+        <section class="panel settlement-panel">
+          <div class="panel-heading"><div><p class="eyebrow">转账建议</p><h2>按清单转账即可结清</h2></div><button id="copy-share" class="secondary-button" type="button">复制结算文本</button></div>
+          <div id="transfer-list" class="transfer-list"></div>
+          <div id="settled-list" class="settled-list"></div>
+          <label class="share-label" for="share-text">可分享的结算文本</label><textarea id="share-text" rows="9" readonly></textarea>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

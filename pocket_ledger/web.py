@@ -26,12 +26,14 @@ from .refund_links import calculate_summary, link_refund, search_candidates, unl
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
 from .budget_envelopes import service as budget_service
 from .import_transactions import service as import_service
+from .shared_expenses.service import SharedExpenseStore
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
 _ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
 _SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
 _IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions_ui"
+_SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 
 
 def _account_id(value: object) -> int:
@@ -202,7 +204,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -365,6 +367,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
     ledger = Ledger(db_path)
     account_ledger = AccountLedger(db_path)
     recurring_ledger = RecurringLedger(db_path)
+    shared_expenses = SharedExpenseStore(db_path)
     BillsPageHandler = make_bill_handler(db_path, base_path="/bills")
 
     class Handler(BillsPageHandler):
@@ -443,6 +446,34 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/shared-expenses":
+                self._send_html((_SHARED_EXPENSES_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/shared-expenses/assets/"):
+                name = parsed.path.removeprefix("/shared-expenses/assets/")
+                resources = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_SHARED_EXPENSES_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/shared-expenses":
+                self._send_json({"activities": shared_expenses.list_activities()})
+                return
+            activity_match = re.fullmatch(r"/api/shared-expenses/([^/]+)", parsed.path)
+            if activity_match:
+                activity = shared_expenses.get_activity(unquote(activity_match.group(1)))
+                if activity is None:
+                    self._send_json({"error": "找不到这个活动"}, 404)
+                else:
+                    self._send_json({"activity": activity, "share_text": shared_expenses.share_text(str(activity["id"]))})
+                return
             if parsed.path == "/import-transactions":
                 self._send_html((_IMPORT_TRANSACTIONS_UI / "index.html").read_text(encoding="utf-8"))
                 return
@@ -749,6 +780,63 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if path.startswith("/api/shared-expenses"):
+                try:
+                    payload = self._read_json()
+                    if path == "/api/shared-expenses":
+                        member_names = payload.get("member_names")
+                        if not isinstance(member_names, list):
+                            raise ValueError("请填写活动成员")
+                        activity = shared_expenses.create_activity(
+                            payload.get("name"), member_names, payload.get("currency", "CNY")
+                        )
+                    elif member_match := re.fullmatch(r"/api/shared-expenses/([^/]+)/members", path):
+                        activity = shared_expenses.add_member(
+                            unquote(member_match.group(1)), payload.get("name")
+                        )
+                    elif expense_match := re.fullmatch(r"/api/shared-expenses/([^/]+)/expenses", path):
+                        activity_id = unquote(expense_match.group(1))
+                        expense_id = payload.get("expense_id")
+                        split_mode = payload.get("split_mode")
+                        if split_mode == "equal":
+                            participants = payload.get("participants")
+                            if not isinstance(participants, list):
+                                raise ValueError("请选择参与分摊的成员")
+                            shares = None
+                        elif split_mode == "custom":
+                            shares = payload.get("shares")
+                            if not isinstance(shares, dict):
+                                raise ValueError("请填写每位成员的分摊金额")
+                            participants = None
+                        else:
+                            raise ValueError("分摊方式无效")
+                        fields = (
+                            activity_id, payload.get("title"), payload.get("payer_id"),
+                            payload.get("amount_cents"), participants, shares,
+                        )
+                        if expense_id is None:
+                            activity = shared_expenses.add_expense(*fields)
+                        elif isinstance(expense_id, str) and expense_id:
+                            activity = shared_expenses.update_expense(
+                                activity_id, expense_id, *fields[1:]
+                            )
+                        else:
+                            raise ValueError("开销编号无效")
+                    elif settle_match := re.fullmatch(r"/api/shared-expenses/([^/]+)/transfers/([^/]+)/settle", path):
+                        activity = shared_expenses.mark_transfer_settled(
+                            unquote(settle_match.group(1)), unquote(settle_match.group(2))
+                        )
+                    else:
+                        self._send_json({"error": "未找到该接口"}, 404)
+                        return
+                    self._send_json({
+                        "activity": activity,
+                        "share_text": shared_expenses.share_text(str(activity["id"])),
+                    })
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    message = str(error) or "请求内容格式错误"
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             if path == "/api/import-transactions/preview":
                 try:
                     payload = self._read_json(max_bytes=56 * 1024 * 1024)
@@ -948,6 +1036,27 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
+            member_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/members/([^/]+)", parsed.path)
+            expense_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/expenses/([^/]+)", parsed.path)
+            if member_match or expense_match:
+                try:
+                    if member_match:
+                        activity = shared_expenses.remove_member(
+                            unquote(member_match.group(1)), unquote(member_match.group(2))
+                        )
+                    else:
+                        assert expense_match is not None
+                        activity = shared_expenses.delete_expense(
+                            unquote(expense_match.group(1)), unquote(expense_match.group(2))
+                        )
+                    self._send_json({
+                        "activity": activity,
+                        "share_text": shared_expenses.share_text(str(activity["id"])),
+                    })
+                except (KeyError, TypeError, ValueError) as error:
+                    message = str(error)
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             if parsed.path == "/api/budgets":
                 try:
                     query = parse_qs(parsed.query)

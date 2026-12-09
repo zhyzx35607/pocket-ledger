@@ -128,14 +128,17 @@ def main() -> None:
         app, base = start_app(db_path)
         try:
             # 页面、脚本和样式均通过真实服务提供。
+            home_page = get_text(base, "/")
             page = get_text(base, "/shared-expenses")
             javascript = get_text(base, "/shared-expenses/assets/app.js")
             stylesheet = get_text(base, "/shared-expenses/assets/style.css")
+            require('href="/shared-expenses"' in home_page and "聚餐旅行结算" in home_page,
+                    "主账本首页没有活动账单导航入口")
             require("聚餐与旅行结算" in page and 'id="share-text"' in page,
                     "活动页面或分享文本区域没有提供")
             require("current.share_text" in javascript and "share-text" in javascript,
                     "页面没有绑定服务生成的分享文本")
-            require(".activity-panel" in stylesheet, "活动页面样式资源没有提供")
+            require(".activity-list" in stylesheet, "活动页面样式资源没有提供")
 
             # 建立一笔个人账本哨兵交易及已有分类拆分，之后逐字比较快照。
             personal = send_json(base, "/api/transactions", {
@@ -144,7 +147,10 @@ def main() -> None:
             })["transaction"]
             transaction_id = int(personal["id"])
             send_json(base, f"/api/transactions/{transaction_id}/splits", {
-                "splits": [{"category": "午餐", "amount_cents": 1234, "note": "保持不变"}],
+                "splits": [
+                    {"category": "午餐", "amount_cents": 700, "note": "保持不变"},
+                    {"category": "饮料", "amount_cents": 534, "note": "保持不变"},
+                ],
             })
             before_ledger = ledger_snapshot(base, transaction_id)
 
