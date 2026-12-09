@@ -110,9 +110,11 @@ def search_candidates(
         candidate = dict(transaction)
         candidate["linked_refund_cents"] = linked_amount
         candidate["remaining_cents"] = remaining
+        candidate["available_remaining_cents"] = available_remaining
         candidate["can_link_refund"] = bool(
             refund
             and refund.get("kind") == "refund"
+            and int(refund["amount_cents"]) > 0
             and int(refund["amount_cents"]) <= available_remaining
         )
         candidates.append(candidate)

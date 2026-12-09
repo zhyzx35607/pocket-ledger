@@ -141,7 +141,11 @@
       row.append(node('td', '', transaction.date || ''));
 
       const title = node('td');
-      title.append(node('span', 'transaction-title', transaction.description || '未命名交易'));
+      const detailLink = node('a', 'transaction-title transaction-detail-link', transaction.description || '未命名交易');
+      const detailUrl = `/transactions/${encodeURIComponent(transaction.id)}${transaction.kind === 'refund' ? '?ledger=refund' : ''}`;
+      detailLink.href = detailUrl;
+      detailLink.setAttribute('aria-label', `查看“${transaction.description || '未命名交易'}”详情`);
+      title.append(detailLink);
       title.append(node('span', `kind-label ${transaction.kind || ''}`, kindName(transaction.kind)));
       row.append(title);
       row.append(node('td', '', transaction.category || '未分类'));
@@ -156,7 +160,9 @@
         if (expense) {
           const totalRefunded = totals.get(String(expense.id)) || 0;
           const actual = Math.max(0, cents(expense.amount_cents) - totalRefunded);
-          relation.append(node('span', 'relation-detail', `到账 ${transaction.date} · 原消费 ${expense.date} · ${expense.category || '未分类'}`));
+          const expenseLink = node('a', 'relation-detail expense-detail-link', `原支出 ${expense.date} · ${expense.category || '未分类'} · 查看详情 →`);
+          expenseLink.href = `/transactions/${encodeURIComponent(expense.id)}`;
+          relation.append(node('span', 'relation-detail', `退款到账 ${transaction.date}`), expenseLink);
           relation.append(node('strong', 'relation-detail', `原额 ${formatMoney(expense.amount_cents)} · 累计退款 ${formatMoney(totalRefunded)} · 实际支出 ${formatMoney(actual)}`));
           const change = node('button', 'link-button', '更换原支出');
           change.type = 'button';
@@ -239,11 +245,14 @@
       for (const candidate of candidates) {
         const id = String(candidate.id);
         const alreadyRefunded = cents(candidate.linked_refund_cents ?? candidate.refunded_cents ?? totals.get(id) ?? 0);
-        const remaining = candidate.remaining_cents == null ? cents(candidate.amount_cents) - alreadyRefunded : cents(candidate.remaining_cents);
+        const remainingCents = candidate.available_remaining_cents
+          ?? candidate.remaining_cents
+          ?? cents(candidate.amount_cents) - alreadyRefunded;
+        const remaining = cents(remainingCents);
         const row = node('div', 'candidate');
         const detail = node('div');
         detail.append(node('strong', '', `${candidate.date || ''} · ${candidate.description || '未命名支出'}`));
-        detail.append(node('p', '', `${candidate.category || '未分类'} · 原额 ${formatMoney(candidate.amount_cents)} · 已退 ${formatMoney(alreadyRefunded)} · 剩余 ${formatMoney(remaining)}`));
+        detail.append(node('p', '', `${candidate.category || '未分类'} · 原额 ${formatMoney(candidate.amount_cents)} · 累计退款 ${formatMoney(alreadyRefunded)} · 本笔可关联额度 ${formatMoney(remaining)}`));
         const choose = node('button', 'primary-button', '关联');
         choose.type = 'button';
         choose.disabled = candidate.can_link_refund == null

@@ -173,7 +173,14 @@ pocket-ledger serve --db "$demo_db"
 
 ## 导入 CSV
 
-启动应用后打开 <http://127.0.0.1:8000/refund-links>，在退款关联页导入 CSV；导入记录保存在主账本中。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。金额最多精确到分。示例账单位于 [`examples/refund_example.csv`](examples/refund_example.csv)，包含两笔普通收入、三笔支出和同一笔购物支出的两次部分退款。
+先用一个新建的演示账本启动网页，再打开退款关联页导入 CSV：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-refunds-XXXXXX.sqlite3")"
+pocket-ledger serve --db "$demo_db"
+```
+
+打开 <http://127.0.0.1:8000/refund-links>，选择并导入 [`examples/refund_example.csv`](examples/refund_example.csv)。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。金额最多精确到分。示例账单包含两笔普通收入、三笔支出，以及同一笔购物支出的两次部分退款，其中第二笔退款在次月到账。
 
 导入示例后，在 `/refund-links` 的交易列表中找到一月“咖啡机部分退款”，点击“搜索并关联原支出”，搜索并选择“咖啡机”；再把二月“咖啡机第二次退款”关联到同一笔支出。也可以从主账本交易明细打开退款详情进行关联；需要撤销时，在退款记录旁或退款详情中点击“解除关联”。原支出金额保持 1,200 元，累计退款为 500 元，实际支出为 700 元。关联前一月消费统计为 1,500 元；关联后是一月 1,000 元，其中“家电”净支出 700 元、“食品”300 元。二月的 300 元退款仍按到账日期计入二月现金流的退款流入，但消费统计留在一月原支出中，不会把退款再算作普通收入或扣减二月消费。
 
