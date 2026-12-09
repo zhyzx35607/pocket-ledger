@@ -22,6 +22,7 @@
   let transactions = [];
   let noticeTimer;
   let candidateTimer;
+  let candidateRequestId = 0;
   let selectedRefund;
   const byId = () => new Map(transactions.map((item) => [String(item.id), item]));
 
@@ -221,10 +222,13 @@
   }
 
   async function loadCandidates(query) {
+    const requestId = ++candidateRequestId;
+    const refundId = String(selectedRefund.id);
     const list = document.querySelector('#candidate-list');
     list.replaceChildren(node('p', 'dialog-message', '正在搜索支出记录…'));
     try {
-      const result = await api(`/api/candidates?refund_id=${encodeURIComponent(selectedRefund.id)}&q=${encodeURIComponent(query)}`);
+      const result = await api(`/api/candidates?refund_id=${encodeURIComponent(refundId)}&q=${encodeURIComponent(query)}`);
+      if (requestId !== candidateRequestId || String(selectedRefund?.id) !== refundId || !linkDialog.open) return;
       const candidates = Array.isArray(result) ? result : result.candidates || [];
       list.replaceChildren();
       if (!candidates.length) {
@@ -246,25 +250,31 @@
           ? remaining < cents(selectedRefund.amount_cents)
           : !candidate.can_link_refund;
         choose.title = choose.disabled ? '退款金额超过这笔支出的剩余金额' : '';
-        choose.addEventListener('click', () => linkRefund(candidate));
+        choose.addEventListener('click', () => linkRefund(candidate, choose));
         row.append(detail, choose);
         list.append(row);
       }
     } catch (error) {
+      if (requestId !== candidateRequestId || String(selectedRefund?.id) !== refundId || !linkDialog.open) return;
       list.replaceChildren(node('p', 'dialog-message', `搜索失败：${error.message}`));
     }
   }
 
-  async function linkRefund(expense) {
+  async function linkRefund(expense, button) {
+    const refund = selectedRefund;
+    button.disabled = true;
+    button.textContent = '正在关联…';
     try {
       await api('/api/refund-links', {
         method: 'POST',
-        body: JSON.stringify({ refund_id: selectedRefund.id, expense_id: expense.id }),
+        body: JSON.stringify({ refund_id: refund.id, expense_id: expense.id }),
       });
-      linkDialog.close();
+      if (String(selectedRefund?.id) === String(refund.id) && linkDialog.open) linkDialog.close();
       showNotice('已关联原支出，统计已更新。');
       await refresh();
     } catch (error) {
+      button.disabled = false;
+      button.textContent = '关联';
       showNotice(`关联失败：${error.message}`, true);
     }
   }

@@ -13,6 +13,12 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Iterator
 
+from pocket_ledger.refund_links import (
+    calculate_summary as calculate_refund_summary,
+    link_refund as calculate_refund_link,
+    search_candidates as search_refund_candidates,
+)
+
 
 CENT = Decimal("0.01")
 UNCATEGORIZED = "未分类"
@@ -23,7 +29,7 @@ AMOUNT_COLUMNS = ("金额", "金额(元)", "金额（元）", "交易金额", "a
 INCOME_COLUMNS = ("收入", "收入金额", "贷方发生额", "income")
 EXPENSE_COLUMNS = ("支出", "支出金额", "借方发生额", "expense")
 CATEGORY_COLUMNS = ("分类", "类别", "category")
-TYPE_COLUMNS = ("收支", "收/支", "类型", "交易类型", "type")
+TYPE_COLUMNS = ("收支", "收/支", "类型", "交易类型", "type", "kind")
 ID_COLUMNS = ("交易单号", "交易订单号", "交易流水号", "流水号", "transaction_id", "id")
 
 
@@ -134,6 +140,11 @@ class Ledger:
             db.execute("ALTER TABLE transactions ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
         if "account_id" not in columns:
             db.execute("ALTER TABLE transactions ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
+        if "kind" not in columns:
+            db.execute("ALTER TABLE transactions ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
+            db.execute(
+                "UPDATE transactions SET kind = CASE WHEN amount_cents > 0 THEN 'income' ELSE 'expense' END"
+            )
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS splits (
@@ -145,6 +156,11 @@ class Ledger:
                 position INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS splits_transaction_id_idx ON splits(transaction_id);
+            CREATE TABLE IF NOT EXISTS refund_links (
+                refund_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+                expense_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS refund_links_expense_id_idx ON refund_links(expense_id);
             """
         )
 
@@ -168,6 +184,61 @@ class Ledger:
             if rule["keyword"].casefold() in folded:
                 return rule["category"]
         return None
+
+    @staticmethod
+    def _refund_state(db: sqlite3.Connection) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+        """读取纯退款计算所需的正金额交易和持久化关联。"""
+        transactions = [
+            {
+                "id": row["id"],
+                "date": row["date"],
+                "description": row["description"],
+                "category": row["category"],
+                "kind": row["kind"],
+                "amount_cents": abs(row["amount_cents"]),
+            }
+            for row in db.execute(
+                "SELECT id, date, description, category, kind, amount_cents FROM transactions"
+            )
+        ]
+        links = [
+            {"refund_id": row["refund_id"], "expense_id": row["expense_id"]}
+            for row in db.execute("SELECT refund_id, expense_id FROM refund_links")
+        ]
+        return transactions, links
+
+    @staticmethod
+    def _transaction_dict(row: sqlite3.Row, linked_expense_id: int | None = None) -> dict[str, object]:
+        amount_cents = int(row["amount_cents"])
+        return {
+            "id": row["id"],
+            "date": row["date"],
+            "description": row["description"],
+            "amount": _money(amount_cents),
+            "amount_cents": amount_cents,
+            "category": row["category"],
+            "kind": row["kind"],
+            "account_id": row["account_id"],
+            "account_name": row["account_name"],
+            "linked_expense_id": linked_expense_id,
+        }
+
+    @staticmethod
+    def _id(value: int | str) -> int:
+        if isinstance(value, bool):
+            raise ValueError("交易编号无效")
+        if isinstance(value, int):
+            transaction_id = value
+        elif isinstance(value, str):
+            text = value.strip()
+            if not text.isascii() or not text.isdigit():
+                raise ValueError("交易编号无效")
+            transaction_id = int(text)
+        else:
+            raise ValueError("交易编号无效")
+        if transaction_id <= 0:
+            raise ValueError("交易编号无效")
+        return transaction_id
 
     def import_csv(self, path: str | Path) -> dict[str, object]:
         """导入 CSV，逐行报告格式问题，并按账单内容去重。"""
@@ -214,8 +285,15 @@ class Ledger:
                             transaction_type = (row.get(type_col) or "").strip().casefold() if type_col else ""
                             if transaction_type in ("支出", "消费", "expense", "out"):
                                 amount_cents = -abs(amount_cents)
+                                kind = "expense"
                             elif transaction_type in ("收入", "入账", "income", "in"):
                                 amount_cents = abs(amount_cents)
+                                kind = "income"
+                            elif transaction_type in ("退款", "退货退款", "refund", "return"):
+                                amount_cents = abs(amount_cents)
+                                kind = "refund"
+                            else:
+                                kind = "income" if amount_cents > 0 else "expense"
                             category = (row.get(category_col) or "").strip() if category_col else ""
                             category = self._rule_category(description, db) or category or UNCATEGORIZED
                         except ValueError as exc:
@@ -223,10 +301,12 @@ class Ledger:
                             continue
                         external_id = (row.get(id_col) or "").strip() if id_col else ""
                         fingerprint = f"id\x1f{external_id}" if external_id else "\x1f".join((transaction_date, description.casefold(), str(amount_cents)))
+                        if not external_id and kind == "refund":
+                            fingerprint += "\x1frefund"
                         source_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
                         cursor = db.execute(
-                            "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name) VALUES (?, ?, ?, ?, ?, ?)",
-                            (transaction_date, description, amount_cents, category, source_hash, source.name),
+                            "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (transaction_date, description, amount_cents, category, source_hash, source.name, kind),
                         )
                         key = "imported" if cursor.rowcount else "duplicates"
                         report[key] = int(report[key]) + 1
@@ -241,8 +321,9 @@ class Ledger:
         amount_cents: int,
         category: str = UNCATEGORIZED,
         account_id: int | None = None,
+        kind: str | None = None,
     ) -> dict[str, object]:
-        """记录一笔真实收支；默认保留为未归属账目。"""
+        """记录一笔真实收支；金额继续用符号区分支出和流入，退款金额为正数。"""
         if isinstance(tx_date, (date, datetime)):
             tx_date = tx_date.isoformat()
         transaction_date = _parse_date(tx_date)
@@ -253,14 +334,29 @@ class Ledger:
             raise ValueError("交易分类不能为空")
         if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
             raise ValueError("交易金额须以整数分表示")
+        if kind is None:
+            kind = "income" if amount_cents > 0 else "expense"
+        else:
+            aliases = {
+                "收入": "income", "入账": "income", "income": "income", "in": "income",
+                "支出": "expense", "消费": "expense", "expense": "expense", "out": "expense",
+                "退款": "refund", "退货退款": "refund", "refund": "refund", "return": "refund",
+            }
+            kind = aliases.get(kind.strip().casefold())
+            if kind is None:
+                raise ValueError("交易类型须为 income、expense 或 refund")
+            if kind == "expense":
+                amount_cents = -abs(amount_cents)
+            else:
+                amount_cents = abs(amount_cents)
         if account_id is not None and (isinstance(account_id, bool) or not isinstance(account_id, int)):
             raise ValueError("账户编号须为整数")
         with self._connection() as db:
             if account_id is not None and not db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
                 raise ValueError(f"找不到账户：{account_id}")
             cursor = db.execute(
-                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id) VALUES (?, ?, ?, ?, ?, ?)",
-                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id),
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id, kind),
             )
             return {
                 "id": cursor.lastrowid,
@@ -270,6 +366,7 @@ class Ledger:
                 "amount": _money(amount_cents),
                 "category": category,
                 "account_id": account_id,
+                "kind": kind,
             }
 
     def transactions(
@@ -297,16 +394,96 @@ class Ledger:
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._connection() as db:
             rows = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.account_id, a.name AS account_name "
-                "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, t.account_id, "
+                "a.name AS account_name, r.expense_id AS linked_expense_id "
+                "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
+                "LEFT JOIN refund_links r ON r.refund_id = t.id"
                 + where
                 + " ORDER BY t.date DESC, t.id DESC",
                 values,
             )
+            return [self._transaction_dict(row, row["linked_expense_id"]) for row in rows]
+
+    def refund_links(self) -> list[dict[str, int]]:
+        """列出持久化的退款与原支出关联。"""
+        with self._connection() as db:
             return [
-                {"id": row["id"], "date": row["date"], "description": row["description"], "amount": _money(row["amount_cents"]), "amount_cents": row["amount_cents"], "category": row["category"], "account_id": row["account_id"], "account_name": row["account_name"]}
-                for row in rows
+                {"refund_id": row["refund_id"], "expense_id": row["expense_id"]}
+                for row in db.execute("SELECT refund_id, expense_id FROM refund_links ORDER BY refund_id")
             ]
+
+    def link_refund(self, refund_id: int | str, expense_id: int | str) -> dict[str, int]:
+        """关联退款和原支出，并确保累计退款不超过支出金额。"""
+        refund_id, expense_id = self._id(refund_id), self._id(expense_id)
+        with self._connection() as db:
+            # Serialize the balance check and write so concurrent partial refunds cannot
+            # both consume the same remaining amount.
+            db.execute("BEGIN IMMEDIATE")
+            transactions, links = self._refund_state(db)
+            calculate_refund_link(transactions, links, str(refund_id), str(expense_id))
+            db.execute(
+                "INSERT INTO refund_links(refund_id, expense_id) VALUES (?, ?) "
+                "ON CONFLICT(refund_id) DO UPDATE SET expense_id = excluded.expense_id",
+                (refund_id, expense_id),
+            )
+        return {"refund_id": refund_id, "expense_id": expense_id}
+
+    def unlink_refund(self, refund_id: int | str) -> bool:
+        """解除一笔退款的关联，返回是否删除了原有关联。"""
+        refund_id = self._id(refund_id)
+        with self._connection() as db:
+            cursor = db.execute("DELETE FROM refund_links WHERE refund_id = ?", (refund_id,))
+            return bool(cursor.rowcount)
+
+    def refund_candidates(self, refund_id: int | str, query: str = "") -> list[dict[str, object]]:
+        """搜索可关联的支出，并给出已退金额和剩余金额。"""
+        refund_id = self._id(refund_id)
+        with self._connection() as db:
+            transactions, links = self._refund_state(db)
+            candidates = search_refund_candidates(transactions, links, str(refund_id), query)
+        return [
+            {
+                **candidate,
+                "amount": _money(int(candidate["amount_cents"])),
+                "amount_cents": int(candidate["amount_cents"]),
+            }
+            for candidate in candidates
+        ]
+
+    def refund_detail(self, transaction_id: int | str) -> dict[str, object]:
+        """读取交易及其关联退款，返回原支出、累计退款和净支出。"""
+        transaction_id = self._id(transaction_id)
+        with self._connection() as db:
+            transaction_rows = db.execute(
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, "
+                "t.account_id, a.name AS account_name, r.expense_id AS linked_expense_id "
+                "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
+                "LEFT JOIN refund_links r ON r.refund_id = t.id"
+            ).fetchall()
+            records = {row["id"]: self._transaction_dict(row, row["linked_expense_id"]) for row in transaction_rows}
+            transaction = records.get(transaction_id)
+            if transaction is None:
+                raise ValueError(f"找不到交易：{transaction_id}")
+            if transaction["kind"] == "refund":
+                expense_id = transaction["linked_expense_id"]
+            elif transaction["kind"] == "expense":
+                expense_id = transaction_id
+            else:
+                expense_id = None
+            linked_expense = records.get(expense_id) if expense_id is not None else None
+            linked_refunds = [
+                item for item in records.values()
+                if item["kind"] == "refund" and item["linked_expense_id"] == expense_id
+            ] if expense_id is not None else []
+            refunded_cents = sum(int(item["amount_cents"]) for item in linked_refunds)
+            original_cents = abs(int(linked_expense["amount_cents"])) if linked_expense else 0
+        return {
+            "transaction": transaction,
+            "linked_expense": linked_expense,
+            "linked_refunds": linked_refunds,
+            "linked_refund_cents": refunded_cents,
+            "remaining_net_expense_cents": max(0, original_cents - refunded_cents),
+        }
 
     def set_category(self, transaction_id: int, category: str) -> None:
         category = category.strip()
@@ -320,44 +497,62 @@ class Ledger:
     def summary(self, month: str) -> dict[str, object]:
         month = _month(month)
         with self._connection() as db:
-            rows = db.execute(
-                "SELECT id, category, amount_cents FROM transactions WHERE date LIKE ?",
-                (month + "-%",),
-            ).fetchall()
+            transactions, links = self._refund_state(db)
             split_rows = db.execute(
                 """SELECT s.transaction_id, s.category, s.amount_cents
                    FROM splits s JOIN transactions t ON t.id = s.transaction_id
-                   WHERE t.date LIKE ? AND t.amount_cents < 0
+                   WHERE t.kind = 'expense'
                    ORDER BY s.position, s.id""",
-                (month + "-%",),
             ).fetchall()
-        income_cents = sum(row["amount_cents"] for row in rows if row["amount_cents"] > 0)
-        expense_cents = -sum(row["amount_cents"] for row in rows if row["amount_cents"] < 0)
-        categories: dict[str, list[int]] = {}
-        splits_by_transaction: dict[int, list[sqlite3.Row]] = {}
-        for split in split_rows:
-            splits_by_transaction.setdefault(split["transaction_id"], []).append(split)
-        for row in rows:
-            if row["amount_cents"] >= 0:
-                pair = categories.setdefault(row["category"], [0, 0])
-                pair[0] += row["amount_cents"]
-            else:
-                splits = splits_by_transaction.get(row["id"])
-                if splits:
-                    for split in splits:
-                        pair = categories.setdefault(split["category"], [0, 0])
-                        pair[1] += split["amount_cents"]
-                else:
-                    pair = categories.setdefault(row["category"], [0, 0])
-                    pair[1] += -row["amount_cents"]
+            split_data = [dict(row) for row in split_rows]
+            month_transactions = [item for item in transactions if str(item["date"])[:7] == month]
+            ordinary_income_by_category: dict[str, int] = {}
+            for item in month_transactions:
+                if item["kind"] == "income":
+                    category = str(item.get("category") or UNCATEGORIZED)
+                    ordinary_income_by_category[category] = (
+                        ordinary_income_by_category.get(category, 0) + int(item["amount_cents"])
+                    )
+            refund_summary = calculate_refund_summary(transactions, links, month, split_data)
+        cashflow = refund_summary["cashflow"]
+        consumption = refund_summary["consumption"]
+        category_data: dict[str, dict[str, int]] = {
+            category: {
+                "income_cents": income_cents,
+                "gross_expense_cents": 0,
+                "refund_cents": 0,
+                "net_expense_cents": 0,
+            }
+            for category, income_cents in ordinary_income_by_category.items()
+        }
+        for item in refund_summary["categories"]:
+            category = str(item["category"])
+            category_data[category] = {
+                "income_cents": category_data.get(category, {}).get("income_cents", 0),
+                "gross_expense_cents": int(item["gross_expense_cents"]),
+                "refund_cents": int(item["refund_cents"]),
+                "net_expense_cents": int(item["net_expense_cents"]),
+            }
+        income_cents = int(cashflow["income_cents"])
+        expense_cents = int(cashflow["expense_cents"])
+        refund_cents = int(cashflow["refund_cents"])
         return {
             "month": month,
             "income": _money(income_cents),
             "expenses": _money(expense_cents),
-            "net": _money(income_cents - expense_cents),
+            "refunds": _money(refund_cents),
+            "net": _money(int(cashflow["net_cents"])),
+            "cashflow": refund_summary["cashflow"],
+            "consumption": refund_summary["consumption"],
             "categories": [
-                {"category": category, "income": _money(amounts[0]), "expenses": _money(amounts[1])}
-                for category, amounts in sorted(categories.items())
+                {
+                    "category": category,
+                    "income": _money(values["income_cents"]),
+                    "expenses": _money(values["gross_expense_cents"]),
+                    "refund_cents": values["refund_cents"],
+                    "net_expense_cents": values["net_expense_cents"],
+                }
+                for category, values in sorted(category_data.items())
             ],
         }
 
