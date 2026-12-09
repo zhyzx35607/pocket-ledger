@@ -21,12 +21,14 @@ from .recurring_bills import Ledger as RecurringLedger
 from .recurring_bills_ui.server import make_handler as make_bill_handler
 from .transaction_splits import service as split_service
 from .transaction_splits_ui import render_transaction_detail
+from .spending_calendar import export_month_csv, month_data, transactions_for_date
 from .refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
 _ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
+_SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
 
 
 def _account_id(value: object) -> int:
@@ -197,7 +199,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -343,6 +345,71 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/spending-calendar":
+                self._send_html((_SPENDING_CALENDAR_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/spending-calendar/assets/"):
+                name = parsed.path.removeprefix("/spending-calendar/assets/")
+                resources = {"calendar.js": "text/javascript; charset=utf-8", "calendar.css": "text/css; charset=utf-8"}
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_SPENDING_CALENDAR_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/spending-calendar":
+                try:
+                    query = parse_qs(parsed.query)
+                    month = _month(query.get("month", [None])[0])
+                    data = month_data(ledger, month)
+                    self._send_json(data)
+                except (TypeError, ValueError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            calendar_day_match = re.fullmatch(r"/api/spending-calendar/(\d{4}-\d{2}-\d{2})/transactions", parsed.path)
+            if calendar_day_match:
+                try:
+                    transaction_date = calendar_day_match.group(1)
+                    data = month_data(ledger, transaction_date[:7])
+                    day = next(item for item in data["days"] if item["date"] == transaction_date)
+                    transactions = transactions_for_date(ledger, transaction_date)
+                    for item in transactions:
+                        if item["kind"] == "expense":
+                            detail = ledger.refund_detail(item["id"])
+                            item["refund_cents"] = detail["linked_refund_cents"]
+                            item["net_expense_cents"] = detail["remaining_net_expense_cents"]
+                    self._send_json({
+                        "date": transaction_date,
+                        "expense_cents": day["expense_cents"],
+                        "income_cents": day["income_cents"],
+                        "refund_received_cents": day["refund_received_cents"],
+                        "transaction_count": day["transaction_count"],
+                        "transactions": transactions,
+                    })
+                except (TypeError, ValueError, StopIteration) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            if parsed.path == "/spending-calendar.csv":
+                try:
+                    query = parse_qs(parsed.query)
+                    month = _month(query.get("month", [None])[0])
+                    body = export_month_csv(ledger, month).encode("utf-8")
+                except (TypeError, ValueError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="spending-calendar-{month}.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parsed.path == "/transfers":
                 self._send_html((_ACCOUNT_TRANSFER_UI / "index.html").read_text(encoding="utf-8"))
                 return
