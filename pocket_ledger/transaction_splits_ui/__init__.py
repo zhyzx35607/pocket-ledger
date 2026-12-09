@@ -78,7 +78,7 @@ def _page(title, body):
 
 
 def render_transaction_detail(transaction, splits, refund_detail=None):
-    """渲染现有账本中的一笔交易及可编辑拆分明细。"""
+    """渲染现有账本中的交易详情；仅支出提供可编辑拆分。"""
     merchant = transaction.get("description") or transaction.get("merchant") or "未命名交易"
     tx_date = transaction.get("date", "")
     source = transaction.get("source_name") or transaction.get("source") or "未记录"
@@ -86,12 +86,34 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
     raw_amount = int(transaction.get("signed_amount_cents", transaction.get("amount_cents", 0)))
     amount = abs(int(transaction.get("amount_cents", raw_amount)))
     tx_id = int(transaction["id"])
+    if raw_amount >= 0:
+        detail = (refund_detail or {}).get("transaction", {})
+        kind = detail.get("kind", "income")
+        kind_label = {"income": "收入", "refund": "退款"}.get(kind, "交易")
+        linked_expense = (refund_detail or {}).get("linked_expense")
+        if kind == "refund" and linked_expense:
+            relationship = (
+                '<p>关联原支出：<a href="/transactions/{}">{} · {} · ¥{:.2f}</a></p>'
+            ).format(
+                int(linked_expense["id"]), escape(str(linked_expense["date"])),
+                escape(str(linked_expense["description"])),
+                abs(int(linked_expense["amount_cents"])) / 100,
+            )
+        elif kind == "refund":
+            relationship = "<p>尚未关联原支出。</p>"
+        else:
+            relationship = ""
+        return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{kind_label}详情 · 口袋账本</title>
+<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}}}</style></head>
+<body><main><p><a href="/spending-calendar">← 返回收支日历</a> · <a href="/">返回账本</a></p>
+<section><h1>{kind_label}详情</h1><dl><dt>摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>分类</dt><dd>{escape(str(category))}</dd><dt>金额</dt><dd>¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
+{f'<section><h2>退款关联</h2>{relationship}</section>' if kind == "refund" else ''}
+</main></body></html>'''
     bill_link = (
         f'<p><a class="button secondary" href="/bills?from_transaction={tx_id}">从此交易创建固定账单</a></p>'
         if raw_amount < 0 else ""
     )
-    if raw_amount >= 0:
-        raise ValueError("只有支出交易可以拆分")
     refund_detail = refund_detail or {}
     linked_refunds = refund_detail.get("linked_refunds", [])
     refund_notice = ""

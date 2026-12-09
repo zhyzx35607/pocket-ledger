@@ -501,11 +501,14 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                             detail = ledger.refund_detail(item["id"])
                             item["refund_cents"] = detail["linked_refund_cents"]
                             item["net_expense_cents"] = detail["remaining_net_expense_cents"]
+                    gross_expense_cents = int(day.get("gross_expense_cents", day["expense_cents"] + day["refund_cents"]))
                     self._send_json({
                         "date": transaction_date,
                         "expense_cents": day["expense_cents"],
+                        "gross_expense_cents": gross_expense_cents,
                         "income_cents": day["income_cents"],
                         "refund_received_cents": day["refund_received_cents"],
+                        "net_cents": int(day.get("net_cents", day["income_cents"] + day["refund_received_cents"] - gross_expense_cents)),
                         "transaction_count": day["transaction_count"],
                         "transactions": transactions,
                     })

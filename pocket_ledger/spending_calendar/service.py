@@ -79,13 +79,16 @@ def month_data(ledger: Ledger, month: str) -> dict[str, Any]:
 
         gross_expense_cents = int(consumption["gross_expense_cents"])
         refund_cents = int(consumption["refund_cents"])
+        income_cents = sum(int(item["amount_cents"]) for item in raw_day if item["kind"] == "income")
+        refund_received_cents = sum(int(item["amount_cents"]) for item in raw_day if item["kind"] == "refund")
         days.append({
             "date": when,
             "gross_expense_cents": gross_expense_cents,
             "refund_cents": refund_cents,
             "expense_cents": gross_expense_cents - refund_cents,
-            "income_cents": sum(int(item["amount_cents"]) for item in raw_day if item["kind"] == "income"),
-            "refund_received_cents": sum(int(item["amount_cents"]) for item in raw_day if item["kind"] == "refund"),
+            "income_cents": income_cents,
+            "refund_received_cents": refund_received_cents,
+            "net_cents": income_cents + refund_received_cents - gross_expense_cents,
             "transaction_count": len(raw_day),
         })
 
@@ -99,7 +102,9 @@ def transactions_for_date(ledger: Ledger, transaction_date: str) -> list[dict[st
 
 
 def _money(cents: int) -> str:
-    return f"{cents // 100}.{cents % 100:02d}"
+    sign = "-" if cents < 0 else ""
+    whole, fraction = divmod(abs(cents), 100)
+    return f"{sign}{whole}.{fraction:02d}"
 
 
 def export_month_csv(ledger: Ledger, month: str) -> str:
@@ -107,7 +112,7 @@ def export_month_csv(ledger: Ledger, month: str) -> str:
     data = month_data(ledger, month)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["日期", "总支出", "已关联退款", "实际消费", "收入", "到账退款", "交易笔数"])
+    writer.writerow(["日期", "总支出", "已关联退款", "实际消费", "收入", "到账退款", "净额", "交易笔数"])
     for item in data["days"]:
         writer.writerow([
             item["date"],
@@ -116,6 +121,7 @@ def export_month_csv(ledger: Ledger, month: str) -> str:
             _money(item["expense_cents"]),
             _money(item["income_cents"]),
             _money(item["refund_received_cents"]),
+            _money(item["net_cents"]),
             item["transaction_count"],
         ])
     return "\ufeff" + output.getvalue()

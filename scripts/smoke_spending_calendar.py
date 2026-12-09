@@ -114,15 +114,16 @@ def _assert_csv_month(base: str, month: str, expected: dict[str, dict[str, int]]
     year, number = (int(part) for part in month.split("-"))
     if len(rows) != calendar.monthrange(year, number)[1]:
         raise AssertionError(f"{month} CSV 未包含全月日期：{len(rows)} 行")
-    required = {"日期", "总支出", "已关联退款", "实际消费", "收入", "到账退款", "交易笔数"}
+    required = {"日期", "总支出", "已关联退款", "实际消费", "收入", "到账退款", "净额", "交易笔数"}
     if not rows or not required.issubset(rows[0]):
         raise AssertionError(f"CSV 表头不完整：{rows[0] if rows else '空文件'}")
     if "text/csv" not in headers.get("Content-Type", ""):
         raise AssertionError(f"CSV 下载响应类型错误：{headers.get('Content-Type')}")
 
     def cents(value: str) -> int:
-        whole, fraction = value.split(".")
-        return int(whole) * 100 + int(fraction)
+        sign = -1 if value.startswith("-") else 1
+        whole, fraction = value.lstrip("+-").split(".")
+        return sign * (int(whole) * 100 + int(fraction))
 
     by_date = {row["日期"]: row for row in rows}
     for when, values in expected.items():
@@ -134,7 +135,7 @@ def _assert_csv_month(base: str, month: str, expected: dict[str, dict[str, int]]
     empty = next((row for row in rows if int(row["交易笔数"]) == 0), None)
     if empty is None:
         raise AssertionError(f"{month} 缺少无交易日期样例")
-    if any(cents(empty[column]) != 0 for column in ("总支出", "已关联退款", "实际消费", "收入", "到账退款")):
+    if any(cents(empty[column]) != 0 for column in ("总支出", "已关联退款", "实际消费", "收入", "到账退款", "净额")):
         raise AssertionError(f"无交易日期未导出零值：{empty}")
 
     totals = {
@@ -143,6 +144,7 @@ def _assert_csv_month(base: str, month: str, expected: dict[str, dict[str, int]]
         "实际消费": sum(cents(row["实际消费"]) for row in rows),
         "收入": sum(cents(row["收入"]) for row in rows),
         "到账退款": sum(cents(row["到账退款"]) for row in rows),
+        "净额": sum(cents(row["净额"]) for row in rows),
         "交易笔数": sum(int(row["交易笔数"]) for row in rows),
     }
     return totals
@@ -156,23 +158,24 @@ def main() -> None:
     source_day = previous.replace(day=min(5, calendar.monthrange(previous.year, previous.month)[1]))
     refund_day = today.replace(day=1)
     expected_source = {
-        source_day.isoformat(): {"总支出": 10000, "已关联退款": 2000, "实际消费": 8000, "收入": 0, "到账退款": 0, "交易笔数": 1},
+        source_day.isoformat(): {"总支出": 10000, "已关联退款": 2000, "实际消费": 8000, "收入": 0, "到账退款": 0, "净额": -10000, "交易笔数": 1},
         source_day.replace(day=min(12, calendar.monthrange(previous.year, previous.month)[1])).isoformat(): {
-            "总支出": 0, "已关联退款": 0, "实际消费": 0, "收入": 200000, "到账退款": 0, "交易笔数": 1,
+            "总支出": 0, "已关联退款": 0, "实际消费": 0, "收入": 200000, "到账退款": 0, "净额": 200000, "交易笔数": 1,
         },
     }
     expected_current = {
-        today.isoformat(): {"总支出": 6000, "已关联退款": 0, "实际消费": 6000, "收入": 1200, "到账退款": 0, "交易笔数": 2},
-        refund_day.isoformat(): {"总支出": 0, "已关联退款": 0, "实际消费": 0, "收入": 0, "到账退款": 2000, "交易笔数": 1},
+        today.isoformat(): {"总支出": 6000, "已关联退款": 0, "实际消费": 6000, "收入": 1200, "到账退款": 0, "净额": -4800, "交易笔数": 2},
+        refund_day.isoformat(): {"总支出": 0, "已关联退款": 0, "实际消费": 0, "收入": 0, "到账退款": 2000, "净额": 2000, "交易笔数": 1},
     }
     if today.day == 1:
         expected_current[today.isoformat()]
         expected_current[today.isoformat()]["到账退款"] = 2000
+        expected_current[today.isoformat()]["净额"] = -2800
         expected_current[today.isoformat()]["交易笔数"] = 3
         expected_current.pop(refund_day.isoformat())
 
     server: subprocess.Popen | None = None
-    with tempfile.TemporaryDirectory(prefix="pocket-ledger-calendar-") as directory:
+    with tempfile.TemporaryDirectory(prefix=".pocket-ledger-calendar-", dir=ROOT) as directory:
         work = Path(directory)
         db_path = work / "ledger.sqlite3"
         sample = work / "跨月样例.csv"
@@ -222,8 +225,13 @@ def main() -> None:
                     raise AssertionError("月历没有保留无交易的空日期")
             source_row = previous_days[source_day.isoformat()]
             if (source_row["gross_expense_cents"], source_row["refund_cents"],
-                    source_row["expense_cents"], source_row["transaction_count"]) != (10000, 2000, 8000, 1):
+                    source_row["expense_cents"], source_row["net_cents"], source_row["transaction_count"]) != (10000, 2000, 8000, -10000, 1):
                 raise AssertionError(f"跨月原支出汇总错误：{source_row}")
+
+            for row in previous_data["days"] + current_data["days"]:
+                expected_net = row["income_cents"] + row["refund_received_cents"] - row["gross_expense_cents"]
+                if row["net_cents"] != expected_net:
+                    raise AssertionError(f"{row['date']} 日净额应为 {expected_net}，实际为 {row['net_cents']}")
 
             today_row = current_days[today.isoformat()]
             today_detail = _json(base, f"/api/spending-calendar/{today.isoformat()}/transactions")
@@ -232,21 +240,26 @@ def main() -> None:
                 raise AssertionError("拆分行被重复计入当天交易笔数")
             if {item["description"] for item in detail_items} != {"今日拆分消费", "今日收入"} | ({"购物部分退款"} if refund_day == today else set()):
                 raise AssertionError(f"当天交易明细不匹配：{detail_items}")
+            if today_row["net_cents"] != 1200 + expected_current[today.isoformat()]["到账退款"] - 6000:
+                raise AssertionError(f"同日收入、支出和到账退款净额错误：{today_row}")
             for item in detail_items:
                 detail_page, _ = _request(base, f"/transactions/{item['id']}")
                 if item["description"] not in detail_page.decode("utf-8"):
                     raise AssertionError(f"原交易详情页未打开交易 {item['id']}")
+            refund_detail_page, _ = _request(base, f"/transactions/{refund_id}")
+            if "购物部分退款" not in refund_detail_page.decode("utf-8"):
+                raise AssertionError(f"日历退款交易未打开原交易详情页 {refund_id}")
 
             previous_totals = _assert_csv_month(base, previous_month, expected_source)
             current_totals = _assert_csv_month(base, current_month, expected_current)
             if previous_totals != {
                 "总支出": 10000, "已关联退款": 2000, "实际消费": 8000,
-                "收入": 200000, "到账退款": 0, "交易笔数": 2,
+                "收入": 200000, "到账退款": 0, "净额": 190000, "交易笔数": 2,
             }:
                 raise AssertionError(f"上月 CSV 月合计错误：{previous_totals}")
             if current_totals != {
                 "总支出": 6000, "已关联退款": 0, "实际消费": 6000,
-                "收入": 1200, "到账退款": 2000, "交易笔数": 3,
+                "收入": 1200, "到账退款": 2000, "净额": -2800, "交易笔数": 3,
             }:
                 raise AssertionError(f"本月 CSV 月合计错误：{current_totals}")
             print(f"月历冒烟通过：{previous_month}、{current_month}，已核对拆分、跨月退款、固定账单排除、原交易详情与逐日 CSV。")

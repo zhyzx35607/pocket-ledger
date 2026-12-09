@@ -27,22 +27,24 @@
           <button class="arrow" id="nextMonth" type="button" aria-label="下个月">›</button>
           <button class="today-button" id="thisMonth" type="button">本月</button>
         </div>
-        <div class="legend" aria-label="支出颜色说明"><span><i class="dot low"></i>较少</span><span><i class="dot high"></i>较多</span></div>
+        <div class="legend" aria-label="支出颜色说明"><span><i class="dot low"></i>支出较少</span><span><i class="dot high"></i>支出较多</span></div>
       </div>
       <div class="totals" aria-live="polite">
         <div><span>本月收入</span><strong class="income" id="monthIncome">¥0.00</strong></div>
         <div><span>本月支出</span><strong class="expense" id="monthExpenses">¥0.00</strong></div>
+        <div><span>到账退款</span><strong class="income" id="monthRefunds">¥0.00</strong></div>
+        <div><span>本月净额</span><strong id="monthNet">¥0.00</strong></div>
         <div><span>交易笔数</span><strong id="monthCount">0 笔</strong></div>
       </div>
       <div class="calendar-grid weekdays" aria-hidden="true"><span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span><span>周日</span></div>
-      <div class="calendar-grid days" id="calendar" aria-label="按日查看收支"></div>
+      <div class="calendar-grid days" id="calendar" aria-label="按日查看收入、支出和净额"></div>
       <p class="status" id="status" role="status" aria-live="polite"></p>
     </section>
     <section class="detail-panel" id="detailPanel" aria-labelledby="detailTitle">
       <div class="detail-heading"><div><p class="eyebrow">原始交易明细</p><h2 id="detailTitle">选择一个日期</h2></div><p class="detail-total" id="daySummary"></p></div>
       <div class="transactions" id="transactions"><p class="empty">点击月历中的日期查看当天账目。</p></div>
     </section>
-    <footer><a href="/">返回收支概览</a><span>月度汇总沿用首页口径；每日支出按关联退款抵扣后显示实际消费。</span></footer>
+    <footer><a href="/">返回收支概览</a><span>净额按当天收入与到账退款减去当天支出计算；交易详情中的退款关联不改变收款日期。</span></footer>
   </main>
 </body>
 </html>
