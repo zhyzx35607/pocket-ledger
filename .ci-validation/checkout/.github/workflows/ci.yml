@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装账本 CLI
+        run: |
+          python3 -m venv "${TMPDIR:-/tmp}/venv"
+          "${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+      - name: 编译检查
+        run: python3 -m compileall -q pocket_ledger scripts
+      - name: 已安装 CLI 账户转账演示
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+            bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+      - name: 已安装 CLI 与网页账户转账端到端冒烟
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
+      - name: 本地 HTTP 退款流程冒烟
+        run: python3 scripts/smoke_refunds.py
+      - name: 主账本退款关联端到端冒烟
+        run: python3 scripts/smoke_refund_ledger.py
+      - name: 固定账单网页与命令行冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_bills.py
+      - name: 账本功能与网页冒烟测试
+        run: python3 -m unittest discover -s tests -v
+      - name: 已安装 CLI 中文帮助检查
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 -m unittest discover -s tests -p 'test_smoke.py' \
+              -k test_cli_help_uses_simplified_chinese -v
