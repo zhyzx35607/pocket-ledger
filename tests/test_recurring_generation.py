@@ -1,5 +1,7 @@
 """固定账单确认生成真实交易的命令行冒烟测试。"""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -30,18 +32,36 @@ class RecurringGenerationSmokeTest(unittest.TestCase):
 
     def cli(self, *args, check=True):
         env = self.env.copy()
-        cwd = ROOT
         if env.get("POCKET_LEDGER_CLI"):
             env.pop("PYTHONPATH", None)
-            cwd = self.root
-        return subprocess.run(
-            cli_command(*args, "--db", self.db),
-            cwd=cwd,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=check,
+            return subprocess.run(
+                cli_command(*args, "--db", self.db),
+                cwd=self.root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=check,
+            )
+
+        # Keep the full argparse/command path, but avoid starting a Python
+        # interpreter for every operation in this CLI smoke test.
+        from pocket_ledger.__main__ import main
+
+        command = cli_command(*args, "--db", self.db)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                returncode = main([*args, "--db", self.db])
+        except SystemExit as error:
+            returncode = error.code if isinstance(error.code, int) else 1
+        result = subprocess.CompletedProcess(
+            command, returncode, stdout.getvalue(), stderr.getvalue()
         )
+        if check and returncode:
+            raise subprocess.CalledProcessError(
+                returncode, command, output=result.stdout, stderr=result.stderr
+            )
+        return result
 
     def test_preview_adjust_generate_once_and_pause(self):
         self.cli(
