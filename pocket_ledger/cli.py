@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from pocket_ledger.account_transfers import Ledger as AccountLedger
+from pocket_ledger.budget_envelopes.service import monthly_progress
 from pocket_ledger.recurring_bills import Ledger
 
 _CADENCE_LABEL = {"weekly": "每周", "monthly": "每月", "yearly": "每年"}
@@ -84,6 +85,49 @@ def add_recurring_commands(commands):
     overview = commands.add_parser("overview", help="查看月度固定支出概览")
     overview.add_argument("--month", help="月份 YYYY-MM，默认当前月")
     _db_option(overview)
+
+
+def add_budget_commands(commands):
+    """向统一 CLI 注册分类月预算管理和进度查询。"""
+    budget = commands.add_parser("budget", help="查看分类月预算进度")
+    budget.add_argument("action", nargs="?", choices=("set",), help="set 新增或修改分类月预算")
+    budget.add_argument("--month", help="月份 YYYY-MM，默认当前月")
+    budget.add_argument("--category", help="预算分类；配合 set 使用")
+    budget.add_argument("--amount", type=_cents, help="月预算金额；配合 set 使用")
+    _db_option(budget)
+
+
+def run_budget_command(args, db_path: str | Path) -> int:
+    """读取账本中的真实交易并显示指定月份预算使用情况。"""
+    month = args.month or date.today().strftime("%Y-%m")
+    if args.action == "set":
+        if not args.category or args.amount is None:
+            raise SystemExit("设置预算需要同时填写 --category 和 --amount")
+        from pocket_ledger.budget_envelopes.service import save_budget
+
+        item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
+        print(f"已保存 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
+        return 0
+
+    progress = monthly_progress(db_path, month)
+    print(f"{month} 分类预算进度：")
+    if not progress:
+        print("暂无分类预算")
+        return 0
+    for item in progress:
+        ratio = Decimal(str(item["progress"])) * 100
+        if ratio >= 100:
+            state = "已超预算" if ratio > 100 else "已用完"
+        elif ratio >= 80:
+            state = "接近预算"
+        else:
+            state = "进行中"
+        print(
+            f"{item['category']}｜预算 {_money(item['amount_cents'])}｜"
+            f"已用 {_money(item['spent_cents'])}｜剩余 {_money(item['remaining_cents'])}｜"
+            f"进度 {ratio:.1f}%｜{state}"
+        )
+    return 0
 
 
 def run_recurring_command(args, db_path: str | Path) -> int:

@@ -9,7 +9,12 @@ from pathlib import Path
 from pocket_ledger import database
 from pocket_ledger.account_transfers.cli import add_account_transfer_commands, run_account_transfer_command
 from pocket_ledger.argparse_zh import SimplifiedChineseArgumentParser
-from pocket_ledger.cli import add_recurring_commands, run_recurring_command
+from pocket_ledger.cli import (
+    add_budget_commands,
+    add_recurring_commands,
+    run_budget_command,
+    run_recurring_command,
+)
 from pocket_ledger.store import Ledger as StoreLedger
 from pocket_ledger.transaction_splits.cli import add_split_commands, run_split_command
 from pocket_ledger.web import serve
@@ -28,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     add_account_transfer_commands(commands)
     add_recurring_commands(commands)
+    add_budget_commands(commands)
     add_split_commands(commands, _add_db_argument)
 
     import_csv = commands.add_parser("import", help="导入 CSV 交易账单")
@@ -56,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if report["errors"] and not report["imported"] else 0
         if args.command in {"account", "accounts", "transfer", "transfers"}:
             return run_account_transfer_command(args, db_path)
+        if args.command == "budget":
+            return run_budget_command(args, db_path)
         if args.command in {"bill", "transaction", "tx", "upcoming", "overview"}:
             return run_recurring_command(args, db_path)
         return run_split_command(args, db_path)

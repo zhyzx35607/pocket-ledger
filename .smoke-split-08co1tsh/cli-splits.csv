@@ -1,0 +1,4 @@
+﻿transaction_id,date,merchant,source,category,amount,note
+1,2026-12-12,邻里优选超市,market-receipt.csv,食品,100.20,蔬菜水果与牛奶
+1,2026-12-12,邻里优选超市,market-receipt.csv,日用品,48.30,清洁用品
+1,2026-12-12,邻里优选超市,market-receipt.csv,个护用品,20.00,洗护用品

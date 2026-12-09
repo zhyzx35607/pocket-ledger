@@ -1,6 +1,6 @@
 # 口袋账本 Pocket Ledger
 
-口袋账本是一款本地优先的个人收支记录与分析工具。可管理现金和银行卡账户，记录账户转账与日常收支；也可以导入 CSV、关联退款、拆分交易分类、管理预算，并提前安排房租、订阅和保险等固定账单。账单只用于查看预计付款，不连接银行，也不会自动付款或生成真实交易。所有数据保存在本机 SQLite 数据库中。
+口袋账本是一款本地优先的个人收支记录与分析工具。可管理现金和银行卡账户，记录账户转账与日常收支；也可以导入 CSV、关联退款、拆分交易分类、按月设置分类预算，并提前安排房租、订阅和保险等固定账单。账单只用于查看预计付款，不连接银行，也不会自动付款或生成真实交易。所有数据保存在本机 SQLite 数据库中。
 
 ## 功能亮点
 
@@ -9,6 +9,7 @@
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
 - 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
 - 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
+- 按月为餐饮、交通等分类设置预算；首页显示已用金额、剩余额度和进度，接近或超过预算时突出提示，并可直接编辑或删除预算。
 - 从已有支出交易创建固定账单，也可手动创建；账单支持每周、每月和每年周期，以及编辑、暂停、恢复和删除。
 - 在首页查看未来三十天的预计付款和月度固定支出。预计金额与已关联的真实支出分别列出，不会自动写成真实消费。
 - 实际扣款后可关联账单与已有交易，也可解除关联；网页和命令行使用同一份本地账本数据。
@@ -37,6 +38,29 @@ pocket-ledger transfer --help
 ```
 
 帮助和界面文案使用简体中文。也可通过 `--db 路径` 指定账本文件，方便在命令行与网页间共用独立的演示数据。
+
+## 分类月预算
+
+在首页选择月份后，可在“预算进度”面板为餐饮、交通等分类设置当月预算。再次为相同分类输入金额即可修改，列表中的编辑和删除操作可调整或移除预算。每个自然月的设置分别保存；切换月份会显示该月的预算和实际分类支出。录入一笔支出后，已用金额、剩余额度和进度会随月度概览更新；达到预算的 80% 时会突出提醒，超出预算时会标红。支出拆分后按各分类的分摊金额计入。
+
+命令行可设置预算，并查看指定月份或当前月份的预算进度。下面在独立账本中为餐饮设置 300 元预算、记录一笔 68.50 元支出，再查看余额：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本预算-XXXXXX.sqlite3")"
+pocket-ledger budget set --month 2026-12 --category 餐饮 --amount 300 --db "$demo_db"
+pocket-ledger transaction add --date 2026-12-08 --description "午餐" \
+  --amount -68.50 --category 餐饮 --db "$demo_db"
+pocket-ledger budget --month 2026-12 --db "$demo_db"
+pocket-ledger serve --db "$demo_db"
+```
+
+打开 <http://127.0.0.1:8000> 并选择 2026 年 12 月，首页“预算进度”会显示命令行创建的餐饮预算：已用 68.50 元、剩余 231.50 元和进度。网页与 CLI 使用同一账本文件，无需重复创建；也可通过表单为其他分类新建预算，或编辑、确认删除已有预算。网页保持运行时，可在另一个终端查看：
+
+```bash
+pocket-ledger budget --month 2026-12 --db "$demo_db"
+```
+
+省略 `--month` 时查看当前月。切换到其他月份会读取该月单独保存的预算和交易；在命令行查看时使用相同的 `--db`，即可核对网页中显示的结果。
 
 ## 月历查看每日收支
 
@@ -271,10 +295,16 @@ python3 scripts/smoke_recurring_bills.py
 python3 scripts/smoke_refunds.py
 ```
 
+运行分类月预算网页与命令行冒烟测试，验证预算创建、修改和删除，共享账本交易计入、月份切换及进度展示：
+
+```bash
+python3 -m unittest tests.test_budget_envelopes -v
+```
+
 运行交易拆分真实入口冒烟流程，使用真实 CLI 和网页将一笔 120 元支出拆为 70、30、20 元，核对分类统计、原交易金额与账户余额，并验证重启读取及取消拆分：
 
 ```bash
-python3 scripts/smoke_transaction_splits.py
+python3 scripts/smoke_split.py
 ```
 
 运行主账本退款关联验收流程。它通过 README 中的启动方式运行真实应用，保存实际返回的页面，并调用服务接口导入原创示例账单、关联与解除退款；流程核对关联前后的一月、二月现金流和分类净支出，重启后确认关联仍保存，并导出 CSV。页面、汇总、验收记录和导出文件保存在 `artifacts/refunds/`：
@@ -295,7 +325,7 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
 python3 scripts/smoke_refund_ledger.py
-python3 scripts/smoke_transaction_splits.py
+python3 scripts/smoke_split.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
 python3 -m unittest discover -s tests -v
