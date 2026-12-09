@@ -1,6 +1,6 @@
 # 口袋账本 Pocket Ledger
 
-口袋账本是一款本地优先的个人收支记录与分析工具。可管理现金和银行卡账户，记录账户转账与日常收支；也可以导入 CSV、关联退款、拆分交易分类、按月设置分类预算，并提前安排房租、订阅和保险等固定账单。账单只用于查看预计付款，不连接银行，也不会自动付款或生成真实交易。所有数据保存在本机 SQLite 数据库中。
+口袋账本是一款本地优先的个人收支记录与分析工具。可管理现金和银行卡账户，记录账户转账与日常收支；也可以导入 CSV、关联退款、拆分交易分类、按月设置分类预算，并提前安排房租、订阅、保险和固定收入。首页与账单页面会展示未来预计收支，用户检查账期和金额并确认后才会生成真实交易。应用不连接银行或自动付款，所有数据保存在本机 SQLite 数据库中。
 
 ## 功能亮点
 
@@ -10,9 +10,9 @@
 - 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
 - 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
 - 按月为餐饮、交通等分类设置预算；首页显示已用金额、剩余额度和进度，接近或超过预算时突出提示，并可直接编辑或删除预算。
-- 从已有支出交易创建固定账单，也可手动创建；账单支持每周、每月和每年周期，以及编辑、暂停、恢复和删除。
-- 在首页查看未来三十天的预计付款和月度固定支出。预计金额与已关联的真实支出分别列出，不会自动写成真实消费。
-- 实际扣款后可关联账单与已有交易，也可解除关联；网页和命令行使用同一份本地账本数据。
+- 创建周期支出和固定收入，支持每周、每月和每年周期；账单可编辑、暂停、恢复和删除，也可从已有交易复制信息。
+- 在月度概览和账单页面查看未来安排与预计收支；确认生成前可检查账期并调整当期金额。
+- 确认后按账单类型生成一笔真实交易并推进下次日期，同一账期不会重复生成；暂停的账单不会生成交易。网页和命令行共用本地账本数据。
 
 ## 安装与运行
 
@@ -143,74 +143,47 @@ bash examples/account_transfer_demo.sh data/pocket-ledger-account-demo.sqlite3
 
 演示脚本会创建新账本。传入的数据库文件若已存在，脚本会退出并保留该文件；不传路径时会在临时目录新建账本。
 
-## 固定账单示例
+## 周期账单与未来收支
 
-下面用一个独立的临时账本演示房租、会员订阅和年度保险。命令行与网页会读取同一份数据库；网页可从首页进入“固定账单”页面管理账单。示例账本中的编号从 1 开始。
-
-### 从已有房租交易创建月度账单
-
-先记录已经发生的房租，再从这笔真实支出创建下月账单。支出金额填写负数；固定账单只保存未来付款安排，不会再生成一笔消费。
+周期账单适合记录房租、订阅、保险等固定支出，也可安排工资等固定收入。命令行和网页使用同一份账本数据。以下示例用独立数据库创建月租和月薪，账单编号从 1 开始。
 
 ```bash
-demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-账单-XXXXXX.sqlite3")"
-pocket-ledger transaction add --date 2026-12-01 \
-  --description "12月房租" --amount -3800 --category 房租 --db "$demo_db"
-pocket-ledger bill add --from-transaction 1 \
-  --cadence monthly --next-due 2027-01-01 --db "$demo_db"
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本周期账单-XXXXXX.sqlite3")"
+pocket-ledger bill add --kind expense --name "每月房租" --amount 3800 \
+  --category 房租 --cadence monthly --next-due 2027-01-01 --db "$demo_db"
+pocket-ledger bill add --kind income --name "每月工资" --amount 12000 \
+  --category 工资 --cadence monthly --next-due 2027-01-05 --db "$demo_db"
 ```
 
-### 手动添加会员订阅和年度保险
+周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。账单金额填写正数，收入或支出的类型由 `--kind` 指定，省略时默认为 `expense`。每月按 31 日重复的安排在二月落到当月最后一天，之后仍按 31 日锚点计算。
 
-没有对应历史交易时，可以直接创建固定账单。周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。如果每月按 31 日付款，二月会显示在当月最后一天，之后仍按 31 日锚点计算。
-
-```bash
-pocket-ledger bill add --name "云端音乐会员" --amount 12.99 \
-  --cadence monthly --next-due 2027-01-18 --db "$demo_db"
-pocket-ledger bill add --name "家庭年度保险" --amount 2680.00 \
-  --cadence yearly --next-due 2027-02-28 --db "$demo_db"
-```
-
-### 查看、修改和关联实际付款
-
-以下命令查看未来三十天的付款安排和 2027 年 1 月固定支出汇总，再把房租下次付款日改为 1 月 3 日。账单也可暂停、恢复或删除；暂停期间不会进入预计支出。
+查看账单、未来三个月安排和指定月份概览。预计收入、预计支出与已生成的真实交易分别展示；尚未确认的预计金额不会计入实际收支。
 
 ```bash
-pocket-ledger upcoming --days 30 --from-date 2026-12-08 --db "$demo_db"
-pocket-ledger overview --month 2027-01 --db "$demo_db"
 pocket-ledger bill list --db "$demo_db"
-pocket-ledger bill edit 1 --next-due 2027-01-03 --db "$demo_db"
+pocket-ledger upcoming --days 90 --db "$demo_db"
+pocket-ledger overview --month 2027-01 --db "$demo_db"
+```
+
+可以修改名称、类别、金额、周期和下一账期，也可以暂停账单。暂停后该账单不再出现在未来安排中，也不能生成交易；恢复后会继续按保存的周期安排。
+
+```bash
+pocket-ledger bill edit 1 --amount 3850 --next-due 2027-01-03 --db "$demo_db"
 pocket-ledger bill pause 1 --db "$demo_db"
 pocket-ledger bill resume 1 --db "$demo_db"
 ```
 
-实际扣款后，先把扣款记为真实交易，再关联到账单。下面的 `1`、`2` 分别是账单编号和交易编号；关联会标记账期已支付，不会创建或重复计算真实交易。可用 `bill history` 查看关联记录，或用 `bill unlink` 解除关联。
+检查下一期并确认生成真实交易。`--date` 可省略，默认使用账单下次日期；`--amount` 可用于调整本期金额，账单后续周期仍按账单设置的金额计算。房租会生成负数支出，工资会生成正数收入，并自动关联账期。账单日期推进到下一周期后，同一期不能重复生成。若该期已经关联了手动录入的交易，生成命令会拒绝重复入账。
 
 ```bash
-pocket-ledger transaction add --date 2027-01-03 \
-  --description "1月房租扣款" --amount -3800 --category 房租 --db "$demo_db"
-pocket-ledger bill link 1 2 --db "$demo_db"
-pocket-ledger bill history --db "$demo_db"
+pocket-ledger bill generate 1 --date 2027-01-03 --amount 3850 --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
 pocket-ledger overview --month 2027-01 --db "$demo_db"
-pocket-ledger bill unlink 1 2 --db "$demo_db"
 ```
 
-首页和 `overview` 会分别显示预计账单金额与已关联交易的真实支出；预计金额不会计入真实收支。要删除账单可运行 `pocket-ledger bill delete 编号`。
-
-### 在网页中完成同一流程
-
-继续使用上面的 `$demo_db` 启动网页，打开首页的“固定账单”入口（`/bills`）。在账单列表中编辑“12月房租”，调整下次付款日并保存；也可以在“新增固定账单”表单手动创建会员订阅或保险。实际扣款后，在页面底部添加真实交易，再到对应账单旁选择该交易并关联。页面会显示“已支付”，首页月度概览只把真实交易计入实际支出。
-
-在当前终端启动网页并完成上述操作：
+在网页打开首页查看所选月份的预计收支和实际收支，再进入“固定账单”（`/bills`）管理安排。账单列表支持创建、编辑、暂停和恢复；查看未来账期后，可调整当期金额并确认生成。生成的交易会显示为已支付，并出现在首页真实收支和交易列表中。网页与 CLI 使用同一个 `$demo_db`，可用下面的命令核对网页操作写入的数据：
 
 ```bash
-pocket-ledger serve --db "$demo_db"
-```
-
-按 `Ctrl+C` 停止服务后，在同一个终端检查 CLI 读取到的账单和付款状态；然后重新执行 `serve`，网页仍会显示保存后的数据：
-
-```bash
-pocket-ledger bill list --db "$demo_db"
-pocket-ledger upcoming --days 30 --from-date 2026-12-08 --db "$demo_db"
 pocket-ledger serve --db "$demo_db"
 ```
 
@@ -283,7 +256,7 @@ bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sq
 
 也可通过 `pocket-ledger serve --db 路径` 在浏览器打开同一个演示账本，进入“账户与转账”页面继续查看和管理。
 
-运行固定账单的真实网页与命令行冒烟流程。流程使用临时账本，验证两种入口对同一份数据的读取、账单操作和服务重启后的数据保存：
+运行固定账单的真实命令行冒烟流程。流程使用临时账本，创建支出和收入账单，核对未来安排与月度预计金额，调整一期金额后确认生成真实交易，并验证同一期拒绝重复生成、暂停后不可生成：
 
 ```bash
 python3 scripts/smoke_recurring_bills.py

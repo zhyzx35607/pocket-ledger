@@ -75,10 +75,13 @@ def _source_options(items, selected=None):
         name = _value(item, "description", "name", "title", default=f"交易 {value}")
         date = _value(item, "date", "transaction_date", default="")
         cents = abs(int(_value(item, "amount_cents", "amount", default=0)))
+        kind = _value(item, "kind", default="income" if int(_value(item, "amount_cents", "amount", default=0)) > 0 else "expense")
+        category = _value(item, "category", default="")
         label = f"{date} · {name} · {_money(cents)}"
         choice = " selected" if str(value) == str(selected) else ""
         bits.append(
-            f'<option value="{_esc(value)}" data-name="{_esc(name)}" data-cents="{cents}"{choice}>'
+            f'<option value="{_esc(value)}" data-name="{_esc(name)}" data-cents="{cents}" '
+            f'data-kind="{_esc(kind)}" data-category="{_esc(category)}"{choice}>'
             f"{_esc(label)}</option>"
         )
     return "".join(bits)
@@ -91,31 +94,38 @@ def _cadence_options(selected=None):
     )
 
 
+def _kind_options(selected=None):
+    return "".join(
+        f'<option value="{code}"{" selected" if code == selected else ""}>{label}</option>'
+        for code, label in (("expense", "支出"), ("income", "收入"))
+    )
+
+
 def _render(ledger, notice="", base_path="", source_transaction_id=None):
     today = dt.date.today()
     summary = ledger.monthly_summary(today.year, today.month)
-    upcoming = ledger.upcoming(days=30)
+    upcoming = ledger.upcoming(days=183)
     bills = ledger.list_bills()
     transactions = ledger.list_transactions()
 
     expected = _value(summary, "projected_cents", "expected_cents", "pending_cents", default=0)
-    actual = _value(summary, "actual_cents", "paid_cents", default=0)
+    expected_income = _value(summary, "projected_income_cents", default=0)
+    expected_net = _value(summary, "projected_net_cents", default=expected_income - expected)
+    actual = _value(summary, "actual_expense_cents", default=0)
+    actual_income = _value(summary, "actual_income_cents", default=0)
     total = _value(summary, "total_cents", default=None)
-    expense_transactions = [
-        tx for tx in transactions
-        if int(_value(tx, "amount_cents", "amount", default=0)) < 0
-    ]
+    source_transactions = [tx for tx in transactions if int(_value(tx, "amount_cents", "amount", default=0)) != 0]
     source_transaction = next(
-        (tx for tx in expense_transactions
+        (tx for tx in source_transactions
          if str(_value(tx, "id", "transaction_id", default="")) == str(source_transaction_id)),
         None,
     )
     if source_transaction is None and source_transaction_id is not None:
         source_transaction = ledger.get_transaction(source_transaction_id)
-        if source_transaction and int(_value(source_transaction, "amount_cents", "amount", default=0)) < 0:
-            expense_transactions.insert(0, source_transaction)
-        else:
+        if not source_transaction or int(_value(source_transaction, "amount_cents", "amount", default=0)) == 0:
             source_transaction = None
+        elif all(str(_value(tx, "id", "transaction_id", default="")) != str(source_transaction_id) for tx in source_transactions):
+            source_transactions.insert(0, source_transaction)
     actual_rows = []
     for payment in _value(summary, "actual", default=[]) or []:
         bill_id = _value(payment, "bill_id", default="")
@@ -136,13 +146,17 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
         actual_rows.append('<tr><td colspan="5" class="empty">本月还没有关联实际扣款。</td></tr>')
 
     upcoming_rows = []
+    bills_by_id = {str(_value(bill, "id", "bill_id", default="")): bill for bill in bills}
     for item in upcoming:
         bill_id = _value(item, "bill_id", "id", default="")
         due = _value(item, "due_date", "date", "next_due", default="")
         name = _value(item, "bill_name", "name", default="固定账单")
         cents = _value(item, "amount_cents", "amount", default=0)
+        kind = _value(item, "kind", default="expense")
         transaction_id = _value(item, "transaction_id", "linked_transaction_id", default="")
         paid = str(_value(item, "status", default="")) == "paid" or bool(_value(item, "paid", "is_paid", default=bool(transaction_id)))
+        bill = bills_by_id.get(str(bill_id), {})
+        is_next_due = str(_value(bill, "next_due_date", "next_due", default="")) == str(due)
         if paid:
             action = (
                 f'<form class="inline" method="post" action="{base_path}/unlink/{_esc(bill_id)}">'
@@ -153,26 +167,29 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
             linked = f'<small>交易 #{_esc(transaction_id)} {_esc(_value(item, "transaction_description", default=""))}</small>' if transaction_id else ""
         else:
             action = (
-                f'<form class="inline" method="post" action="{base_path}/link/{_esc(bill_id)}">'
+                f'<form class="inline generate-form" method="post" action="{base_path}/generate/{_esc(bill_id)}">'
                 f'<input type="hidden" name="occurrence_date" value="{_esc(due)}">'
-                f'<select name="transaction_id" required>{_options(expense_transactions, include_blank=True)}</select>'
-                '<button>关联实际交易</button></form>'
-            ) if expense_transactions else '<small>请先导入或添加一笔实际支出，再关联。</small>'
+                f'<label>生成金额<input name="amount" type="number" min="0.01" step="0.01" value="{int(cents) / 100:.2f}" required></label>'
+                f'<label>交易日期<input name="transaction_date" type="date" value="{_esc(due)}" required></label>'
+                '<button>确认生成交易</button></form>'
+            ) if is_next_due else '<small>请先确认该账单的上一期。</small>'
             status = '<span class="status pending">待支付</span>'
             linked = ""
         upcoming_rows.append(
             "<tr>"
-            f"<td>{_esc(due)}</td><td>{_esc(name)}{('<br>' + linked) if linked else ''}</td>"
-            f"<td class=money>{_money(cents)}</td><td>{status}</td><td>{action}</td></tr>"
+            f"<td>{_esc(due)}</td><td>{_esc(name)} <small>{'预计收入' if kind == 'income' else '预计支出'}</small>{('<br>' + linked) if linked else ''}</td>"
+            f"<td class=money>{'+' if kind == 'income' else '−'}{_money(cents)}</td><td>{status}</td><td>{action}</td></tr>"
         )
     if not upcoming_rows:
-        upcoming_rows.append('<tr><td colspan="5" class="empty">未来三十天没有待付固定账单。</td></tr>')
+        upcoming_rows.append('<tr><td colspan="5" class="empty">未来六个月没有固定账单安排。</td></tr>')
 
     bill_rows = []
     for bill in bills:
         bill_id = _value(bill, "id", "bill_id", default="")
         name = _value(bill, "name", "bill_name", default="")
         cents = _value(bill, "amount_cents", "amount", default=0)
+        kind = _value(bill, "kind", default="expense")
+        category = _value(bill, "category", default="固定支出" if kind == "expense" else "固定收入")
         cadence = _value(bill, "cadence", "frequency", default="")
         due = _value(bill, "next_due_date", "next_due", "due_date", default="")
         paused = bool(_value(bill, "paused", "is_paused", default=False))
@@ -186,6 +203,8 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
             f"<td>{'<span class=muted>已暂停</span>' if paused else '正常'}</td>"
             f'<td><details><summary>编辑</summary><form method="post" action="{base_path}/edit/{_esc(bill_id)}" class="edit-form">'
             f'<label>名称<input name="name" value="{_esc(name)}" required></label>'
+            f'<label>收支<select name="kind">{_kind_options(str(kind))}</select></label>'
+            f'<label>分类<input name="category" value="{_esc(category)}" required></label>'
             f'<label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="{int(cents) / 100:.2f}" required></label>'
             f'<label>周期<select name="cadence">{_cadence_options(str(cadence))}</select></label>'
             f'<label>下次付款日<input name="next_due" type="date" value="{_esc(due)}" required></label>'
@@ -220,25 +239,36 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None):
 <style>
 :root{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#192a3a;background:#f4f6f8}}body{{margin:0}}header{{background:#163b55;color:white;padding:1.5rem max(calc((100% - 1040px)/2),1.25rem)}}header h1{{margin:0 0 .25rem;font-size:1.6rem}}header p{{margin:0;color:#d5e5ee}}main{{max-width:1040px;margin:1.5rem auto;padding:0 1rem 3rem}}section,.metric{{background:#fff;border:1px solid #e1e7eb;border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}}h2{{font-size:1.18rem;margin:.1rem 0 1rem}}.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem}}.metric{{margin:0}}.metric span{{display:block;color:#526574;font-size:.9rem}}.metric strong{{font-size:1.5rem}}.money{{white-space:nowrap;font-variant-numeric:tabular-nums}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.7rem .5rem;text-align:left;border-bottom:1px solid #edf0f2;vertical-align:top}}th{{font-size:.87rem;color:#526574}}small,.muted{{color:#657684}}.empty{{text-align:center;color:#657684;padding:1.4rem}}.status{{font-size:.84rem;font-weight:650;border-radius:20px;padding:.2rem .55rem;white-space:nowrap}}.paid{{color:#17633c;background:#e6f5ec}}.pending{{color:#865615;background:#fff2d8}}form{{margin:.35rem 0}}.inline{{display:flex;gap:.4rem;align-items:center;min-width:260px}}input,select,button{{font:inherit;border-radius:6px;border:1px solid #b8c5cd;padding:.48rem .6rem}}button{{background:#17638b;color:white;border-color:#17638b;cursor:pointer;white-space:nowrap}}button:hover{{filter:brightness(.94)}}button.secondary{{background:white;color:#22516b}}button.danger{{background:white;color:#a13232;border-color:#d9aaaa}}.create-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem}}label{{display:flex;flex-direction:column;gap:.25rem;font-size:.9rem;color:#405462}}.create-grid button{{align-self:end;height:42px}}details summary{{cursor:pointer;color:#17638b}}.edit-form{{display:grid;gap:.5rem;margin:.75rem 0}}.edit-form button{{justify-self:start}}.notice{{padding:.75rem 1rem;margin:1rem 0;background:#e9f4fa;border-left:4px solid #2182ad;border-radius:4px}}.total{{font-weight:650}}@media(max-width:720px){{table,tbody,tr,td{{display:block}}thead{{display:none}}tr{{border-bottom:1px solid #dfe5e9;padding:.4rem 0}}td{{border:0;padding:.3rem}}td:nth-child(1)::before{{content:"日期/名称：";font-weight:600}}}}
 </style></head><body>
-<header><h1>固定账单</h1><p>提前看清房租、订阅等预计支出；只有关联实际交易后才计入真实收支。</p></header>
+<header><h1>固定账单</h1><p>查看周期收入与支出安排，确认后生成实际交易。</p></header>
 <main>{notice_html}
-<div class="metrics"><div class="metric"><span>{today.year}年{today.month}月预计待付</span><strong>{_money(expected)}</strong></div><div class="metric"><span>{today.year}年{today.month}月已关联实际支出</span><strong>{_money(actual)}</strong></div></div>{total_line}
-<section><h2>未来三十天</h2><table><thead><tr><th>付款日</th><th>账单</th><th>预计金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(upcoming_rows)}</tbody></table></section>
-<section><h2>本月已关联的实际扣款</h2><table><thead><tr><th>付款日</th><th>账单与交易</th><th>实际金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(actual_rows)}</tbody></table></section>
+<div class="metrics"><div class="metric"><span>{today.year}年{today.month}月预计支出</span><strong>{_money(expected)}</strong></div><div class="metric"><span>{today.year}年{today.month}月预计收入</span><strong>{_money(expected_income)}</strong></div><div class="metric"><span>{today.year}年{today.month}月预计净收支</span><strong>{_money(expected_net)}</strong></div><div class="metric"><span>{today.year}年{today.month}月已入账支出 / 收入</span><strong>{_money(actual)} / {_money(actual_income)}</strong></div></div>{total_line}
+<section><h2>未来六个月</h2><table><thead><tr><th>账期</th><th>账单</th><th>预计金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(upcoming_rows)}</tbody></table></section>
+<section><h2>本月已生成或关联的实际交易</h2><table><thead><tr><th>交易日</th><th>账单与交易</th><th>实际金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(actual_rows)}</tbody></table></section>
 <section><h2>固定账单管理</h2><table><thead><tr><th>账单与下次付款日</th><th>金额</th><th>状态</th><th>管理</th></tr></thead><tbody>{''.join(bill_rows)}</tbody></table></section>
 <section><h2>新增固定账单</h2><form method="post" action="{base_path}/create" class="create-grid">
-<label>账单名称<input id="create-name" name="name" placeholder="例如：每月房租"{create_name} required></label><label>金额（元）<input id="create-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00"{create_amount} required></label>
+<label>账单名称<input id="create-name" name="name" placeholder="例如：每月房租"{create_name} required></label><label>收支<select id="create-kind" name="kind">{_kind_options('expense')}</select></label><label>分类<input id="create-category" name="category" value="固定支出" required></label><label>金额（元）<input id="create-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00"{create_amount} required></label>
 <label>周期<select name="cadence">{_cadence_options('monthly')}</select></label><label>下次付款日<input name="next_due" type="date" value="{_default_due()}" required></label>
-<label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(expense_transactions, source_transaction_id if source_transaction else None)}</select></label><button>创建固定账单</button></form><script>
+<label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(source_transactions, source_transaction_id if source_transaction else None)}</select></label><button>创建固定账单</button></form><script>
 document.getElementById('source-transaction').addEventListener('change', function() {{
   const option = this.selectedOptions[0];
   if (!option || !option.value) return;
   document.querySelector('#create-name').value = option.dataset.name || '';
   document.querySelector('#create-amount').value = (Number(option.dataset.cents || 0) / 100).toFixed(2);
+  document.querySelector('#create-kind').value = option.dataset.kind || 'expense';
+  document.querySelector('#create-category').value = option.dataset.category || (option.dataset.kind === 'income' ? '固定收入' : '固定支出');
+}});
+document.getElementById('create-kind').addEventListener('change', function() {{
+  const category = document.getElementById('create-category');
+  if (category.value === '固定支出' || category.value === '固定收入') category.value = this.value === 'income' ? '固定收入' : '固定支出';
 }});
 </script></section>
-<section><h2>添加实际交易</h2><p><small>录入实际扣款后，在对应账单旁选择并关联。预计账单不会自动变成消费。</small></p><form method="post" action="{base_path}/transaction" class="create-grid">
-<label>交易说明<input name="description" placeholder="例如：十二月房租" required></label><label>支出金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00" required></label><label>交易日期<input name="date" type="date" value="{today.isoformat()}" required></label><button>添加实际交易</button></form>
+<section><h2>添加实际交易</h2><form method="post" action="{base_path}/transaction" class="create-grid">
+<label>交易说明<input name="description" placeholder="例如：十二月房租" required></label><label>收支<select id="transaction-kind" name="kind">{_kind_options('expense')}</select></label><label>分类<input id="transaction-category" name="category" value="固定支出" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00" required></label><label>交易日期<input name="date" type="date" value="{today.isoformat()}" required></label><button>添加实际交易</button></form><script>
+document.getElementById('transaction-kind').addEventListener('change', function() {{
+  const category = document.getElementById('transaction-category');
+  if (category.value === '固定支出' || category.value === '固定收入') category.value = this.value === 'income' ? '固定收入' : '固定支出';
+}});
+</script>
 <table><thead><tr><th>日期</th><th>交易说明</th><th>金额</th><th>编号</th></tr></thead><tbody>{''.join(tx_rows)}</tbody></table></section>
 <footer><small>本地数据保存在账本数据库中；此页面仅管理固定账单和你录入的实际交易。</small></footer></main></body></html>'''
     return page
@@ -308,17 +338,31 @@ def make_handler(db_path=None, base_path=""):
                         name=fields["name"].strip(), amount_cents=_cents(fields["amount"]),
                         cadence=fields["cadence"], next_due=fields["next_due"],
                         source_transaction_id=int(source) if source else None,
+                        kind=fields.get("kind", "expense"), category=fields.get("category") or None,
                     )
                     message = "固定账单已创建"
                 elif path == "/transaction":
                     add = getattr(ledger, "add_transaction", None) or getattr(ledger, "create_transaction", None)
                     if add is None:
                         raise RuntimeError("账本暂不支持录入交易")
-                    add(tx_date=fields["date"], description=fields["description"].strip(), amount_cents=-_cents(fields["amount"]))
+                    amount = _cents(fields["amount"])
+                    kind = fields.get("kind", "expense")
+                    if kind not in {"expense", "income"}:
+                        raise ValueError("收支类型不正确")
+                    signed_amount = amount if kind == "income" else -amount
+                    add(
+                        tx_date=fields["date"], description=fields["description"].strip(),
+                        amount_cents=signed_amount,
+                        category=fields.get("category") or ("固定收入" if kind == "income" else "固定支出"),
+                    )
                     message = "实际交易已添加"
                 elif path.startswith("/edit/"):
                     bill_id = int(path.split("/")[-1])
-                    ledger.edit_bill(bill_id, name=fields["name"].strip(), amount_cents=_cents(fields["amount"]), cadence=fields["cadence"], next_due=fields["next_due"])
+                    ledger.edit_bill(
+                        bill_id, name=fields["name"].strip(), amount_cents=_cents(fields["amount"]),
+                        cadence=fields["cadence"], next_due=fields["next_due"],
+                        kind=fields.get("kind") or None, category=fields.get("category") or None,
+                    )
                     message = "固定账单已更新"
                 elif path.startswith("/pause/"):
                     ledger.set_paused(int(path.split("/")[-1]), fields.get("paused") == "1")
@@ -326,6 +370,13 @@ def make_handler(db_path=None, base_path=""):
                 elif path.startswith("/delete/"):
                     ledger.delete_bill(int(path.split("/")[-1]))
                     message = "固定账单已删除"
+                elif path.startswith("/generate/"):
+                    ledger.generate_payment(
+                        int(path.split("/")[-1]), fields["occurrence_date"],
+                        amount_cents=_cents(fields["amount"]),
+                        transaction_date=fields["transaction_date"],
+                    )
+                    message = "实际交易已生成"
                 elif path.startswith("/link/"):
                     ledger.link_payment(int(path.split("/")[-1]), int(fields["transaction_id"]), fields.get("occurrence_date") or None)
                     message = "实际交易已关联"

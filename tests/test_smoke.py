@@ -137,7 +137,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.assertNotIn("窗口外账单", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
         self.cli("bill", "delete", "3")
         summary = self.cli("overview", "--month", "2027-05")
-        self.assertIn("预计 2,400.00 元", summary)
+        self.assertIn("预计支出 2,400.00 元", summary)
         self.assertIn("已支付真实交易 15.90 元", summary)
         self.assertIn("2027-06-03", self.cli("bill", "list"))
 

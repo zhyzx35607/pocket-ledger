@@ -94,6 +94,8 @@ class Ledger:
                 id INTEGER PRIMARY KEY,
                 name TEXT NOT NULL,
                 amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+                kind TEXT NOT NULL DEFAULT 'expense' CHECK(kind IN ('expense', 'income')),
+                category TEXT NOT NULL DEFAULT '固定支出',
                 cadence TEXT NOT NULL CHECK(cadence IN ('weekly', 'monthly', 'yearly')),
                 next_due_date TEXT NOT NULL,
                 anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
@@ -111,6 +113,13 @@ class Ledger:
             );
             """
         )
+        # Existing ledgers keep their bills and gain the recurring transaction
+        # attributes with the same defaults used before income schedules existed.
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(bills)")}
+        if "kind" not in columns:
+            db.execute("ALTER TABLE bills ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
+        if "category" not in columns:
+            db.execute("ALTER TABLE bills ADD COLUMN category TEXT NOT NULL DEFAULT '固定支出'")
 
     @staticmethod
     def _dict(row: sqlite3.Row | None) -> dict | None:
@@ -144,8 +153,10 @@ class Ledger:
             raise ValueError("交易分类不能为空")
         with self._connect() as db:
             cursor = db.execute(
-                "INSERT INTO transactions(date, description, amount_cents, category, source_hash) VALUES (?, ?, ?, ?, ?)",
-                (tx_date, description, amount_cents, category, uuid.uuid4().hex),
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (tx_date, description, amount_cents, category, uuid.uuid4().hex,
+                 "income" if amount_cents > 0 else "expense"),
             )
             return self._dict(db.execute("SELECT * FROM transactions WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -165,6 +176,8 @@ class Ledger:
         cadence: str,
         next_due: str | date,
         source_transaction_id: int | None = None,
+        kind: str = "expense",
+        category: str | None = None,
     ) -> dict:
         name = name.strip()
         due = _date(next_due)
@@ -172,6 +185,11 @@ class Ledger:
             raise ValueError("账单名称不能为空")
         self._valid_amount(amount_cents)
         self._valid_cadence(cadence)
+        if kind not in {"expense", "income"}:
+            raise ValueError("收支类型须为 expense 或 income")
+        category = (category or ("固定支出" if kind == "expense" else "固定收入")).strip()
+        if not category:
+            raise ValueError("账单分类不能为空")
         with self._connect() as db:
             if source_transaction_id is not None:
                 if isinstance(source_transaction_id, bool) or not isinstance(source_transaction_id, int):
@@ -181,12 +199,13 @@ class Ledger:
                 ).fetchone()
                 if source is None:
                     raise ValueError("找不到来源交易")
-                if source["amount_cents"] >= 0:
-                    raise ValueError("固定账单只能从支出交易创建")
+                if source["amount_cents"] == 0 or (source["amount_cents"] < 0) != (kind == "expense"):
+                    raise ValueError("来源交易的收支类型与固定账单不一致")
             cursor = db.execute(
-                """INSERT INTO bills(name, amount_cents, cadence, next_due_date, anchor_day, source_transaction_id)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (name, amount_cents, cadence, due.isoformat(), due.day, source_transaction_id),
+                """INSERT INTO bills(name, amount_cents, kind, category, cadence, next_due_date, anchor_day,
+                                      source_transaction_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, amount_cents, kind, category, cadence, due.isoformat(), due.day, source_transaction_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -210,28 +229,40 @@ class Ledger:
         amount_cents: int | None = None,
         cadence: str | None = None,
         next_due: str | date | None = None,
+        kind: str | None = None,
+        category: str | None = None,
     ) -> dict:
-        bill = self.get_bill(bill_id)
-        if bill is None:
-            raise ValueError("找不到固定账单")
-        new_name = bill["name"] if name is None else name.strip()
-        new_amount = bill["amount_cents"] if amount_cents is None else amount_cents
-        new_cadence = bill["cadence"] if cadence is None else cadence
-        due = _date(bill["next_due_date"] if next_due is None else next_due)
-        if not new_name:
-            raise ValueError("账单名称不能为空")
-        self._valid_amount(new_amount)
-        self._valid_cadence(new_cadence)
-        anchor_day = bill["anchor_day"]
-        if next_due is not None:
-            month_end = calendar.monthrange(due.year, due.month)[1]
-            anchor_day = anchor_day if due.day == month_end and due.day < anchor_day else due.day
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            if bill is None:
+                raise ValueError("找不到固定账单")
+            new_name = bill["name"] if name is None else name.strip()
+            new_amount = bill["amount_cents"] if amount_cents is None else amount_cents
+            new_cadence = bill["cadence"] if cadence is None else cadence
+            new_kind = bill["kind"] if kind is None else kind
+            new_category = bill["category"] if category is None else category.strip()
+            if category is None and new_kind != bill["kind"] and bill["category"] in {"固定支出", "固定收入"}:
+                new_category = "固定支出" if new_kind == "expense" else "固定收入"
+            due = _date(bill["next_due_date"] if next_due is None else next_due)
+            if not new_name:
+                raise ValueError("账单名称不能为空")
+            self._valid_amount(new_amount)
+            self._valid_cadence(new_cadence)
+            if new_kind not in {"expense", "income"}:
+                raise ValueError("收支类型须为 expense 或 income")
+            if not new_category:
+                raise ValueError("账单分类不能为空")
+            anchor_day = bill["anchor_day"]
+            if next_due is not None:
+                month_end = calendar.monthrange(due.year, due.month)[1]
+                anchor_day = anchor_day if due.day == month_end and due.day < anchor_day else due.day
             db.execute(
-                "UPDATE bills SET name = ?, amount_cents = ?, cadence = ?, next_due_date = ?, anchor_day = ? WHERE id = ?",
-                (new_name, new_amount, new_cadence, due.isoformat(), anchor_day, bill_id),
+                "UPDATE bills SET name = ?, amount_cents = ?, kind = ?, category = ?, cadence = ?, "
+                "next_due_date = ?, anchor_day = ? WHERE id = ?",
+                (new_name, new_amount, new_kind, new_category, new_cadence, due.isoformat(), anchor_day, bill_id),
             )
-        return self.get_bill(bill_id)
+            return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone())
 
     def set_paused(self, bill_id: int, paused: bool = True) -> dict:
         with self._connect() as db:
@@ -260,8 +291,8 @@ class Ledger:
                 raise ValueError("找不到固定账单")
             if tx is None:
                 raise ValueError("找不到真实交易")
-            if tx["amount_cents"] >= 0:
-                raise ValueError("只能将支出交易关联为固定账单的实际付款")
+            if tx["kind"] != bill["kind"]:
+                raise ValueError("真实交易的收支类型与固定账单不一致")
             occurrence = _date(occurrence_date) if occurrence_date is not None else _date(bill["next_due_date"])
             if db.execute(
                 "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
@@ -288,6 +319,61 @@ class Ledger:
                 (bill_id, transaction_id),
             ).fetchone()
             return dict(row)
+
+    def generate_payment(
+        self,
+        bill_id: int,
+        occurrence_date: str | date | None = None,
+        amount_cents: int | None = None,
+        transaction_date: str | date | None = None,
+    ) -> dict:
+        """确认下一期账单，原子创建真实交易并推进周期。"""
+        if amount_cents is not None:
+            self._valid_amount(amount_cents)
+        with self._connect() as db:
+            # Serialize the existence check and insert so concurrent confirmations
+            # cannot create two transactions for the same bill period.
+            db.execute("BEGIN IMMEDIATE")
+            bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+            if bill is None:
+                raise ValueError("找不到固定账单")
+            if bill["paused"]:
+                raise ValueError("固定账单已暂停，无法生成交易")
+            due = _date(bill["next_due_date"])
+            occurrence = due if occurrence_date is None else _date(occurrence_date)
+            if occurrence != due:
+                raise ValueError(f"只能生成下一期账单：{due.isoformat()}")
+            if db.execute(
+                "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
+                (bill_id, occurrence.isoformat()),
+            ).fetchone():
+                raise ValueError("这期账单已经生成或关联了实际交易")
+            transaction_day = _date(transaction_date) if transaction_date is not None else occurrence
+            amount = int(bill["amount_cents"] if amount_cents is None else amount_cents)
+            signed_amount = -amount if bill["kind"] == "expense" else amount
+            cursor = db.execute(
+                """INSERT INTO transactions(date, description, amount_cents, category, source_hash, kind)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (transaction_day.isoformat(), bill["name"], signed_amount, bill["category"],
+                 uuid.uuid4().hex, bill["kind"]),
+            )
+            transaction_id = cursor.lastrowid
+            db.execute(
+                "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
+                (bill_id, transaction_id, occurrence.isoformat()),
+            )
+            following = next_due_date(occurrence, bill["cadence"], bill["anchor_day"])
+            db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (following.isoformat(), bill_id))
+            return dict(db.execute(
+                """SELECT p.*, b.name AS bill_name, b.kind AS bill_kind,
+                          t.date AS transaction_date, t.description AS transaction_description,
+                          t.amount_cents AS transaction_amount_cents, t.category AS transaction_category,
+                          t.kind AS transaction_kind
+                   FROM bill_payments p JOIN bills b ON b.id = p.bill_id
+                   JOIN transactions t ON t.id = p.transaction_id
+                   WHERE p.transaction_id = ?""",
+                (transaction_id,),
+            ).fetchone())
 
     def unlink_payment(
         self,
@@ -359,6 +445,7 @@ class Ledger:
                     "bill_id": bill["id"],
                     "name": bill["name"],
                     "amount_cents": bill["amount_cents"],
+                    "kind": bill["kind"],
                     "cadence": bill["cadence"],
                     "due_date": due.isoformat(),
                     "status": "pending",
@@ -368,7 +455,7 @@ class Ledger:
         with self._connect() as db:
             paid = db.execute(
                 """SELECT p.bill_id, p.occurrence_date, p.transaction_id, p.linked_at,
-                          b.name, b.amount_cents, b.cadence,
+                          b.name, b.amount_cents, b.kind, b.cadence,
                           t.date AS transaction_date, t.description AS transaction_description,
                           t.amount_cents AS transaction_amount_cents
                    FROM bill_payments p JOIN bills b ON b.id = p.bill_id
@@ -381,6 +468,7 @@ class Ledger:
                 "bill_id": row["bill_id"],
                 "name": row["name"],
                 "amount_cents": row["amount_cents"],
+                "kind": row["kind"],
                 "cadence": row["cadence"],
                 "due_date": row["occurrence_date"],
                 "status": "paid",
@@ -412,17 +500,33 @@ class Ledger:
         with self._connect() as db:
             payments = db.execute(
                 """SELECT p.*, b.name AS bill_name, t.date AS transaction_date,
-                          t.description AS transaction_description, t.amount_cents AS transaction_amount_cents
+                          t.kind AS transaction_kind, t.description AS transaction_description,
+                          t.amount_cents AS transaction_amount_cents
                    FROM bill_payments p JOIN bills b ON b.id = p.bill_id
                    JOIN transactions t ON t.id = p.transaction_id
                    WHERE substr(t.date, 1, 7) = ? ORDER BY t.date, p.id""",
                 (f"{year:04d}-{month:02d}",),
             ).fetchall()
         actual = [dict(row) for row in payments]
+        projected_expense = sum(item["amount_cents"] for item in projected if item["kind"] == "expense")
+        projected_income = sum(item["amount_cents"] for item in projected if item["kind"] == "income")
+        actual_expense = sum(
+            abs(item["transaction_amount_cents"])
+            for item in actual if item["transaction_kind"] == "expense"
+        )
+        actual_income = sum(
+            abs(item["transaction_amount_cents"])
+            for item in actual if item["transaction_kind"] == "income"
+        )
         return {
             "month": f"{year:04d}-{month:02d}",
-            "projected_cents": sum(item["amount_cents"] for item in projected),
+            "projected_cents": projected_expense,
+            "projected_expense_cents": projected_expense,
+            "projected_income_cents": projected_income,
+            "projected_net_cents": projected_income - projected_expense,
             "actual_cents": sum(abs(item["transaction_amount_cents"]) for item in actual),
+            "actual_expense_cents": actual_expense,
+            "actual_income_cents": actual_income,
             "projected": projected,
             "actual": actual,
         }
