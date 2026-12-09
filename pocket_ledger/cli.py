@@ -30,6 +30,28 @@ def _db_option(parser):
     parser.add_argument("--db", type=Path, help="账本 SQLite 文件；默认使用口袋账本数据库")
 
 
+def add_import_command(commands, db_option):
+    """注册带预览和字段映射的 CSV 交易导入命令。"""
+    command = commands.add_parser("import", help="预览并导入银行或支付平台 CSV 交易")
+    command.add_argument("path", type=Path, nargs="?", help="CSV 文件路径（只读，不会修改原文件）")
+    command.add_argument("--undo", metavar="批次编号", help="撤销指定 CSV 导入批次")
+    db_option(command)
+    command.add_argument("--map-date", help="日期列名；默认按常见表头自动识别")
+    command.add_argument("--map-amount", help="金额列名；默认按常见表头自动识别")
+    command.add_argument("--map-description", help="商户或摘要列名；默认按常见表头自动识别")
+    command.add_argument("--map-category", help="分类列名；默认按常见表头自动识别")
+    command.add_argument("--mapping", help="使用已保存的映射名称")
+    command.add_argument("--save-mapping", metavar="名称", help="导入确认后保存本次字段映射")
+    command.add_argument(
+        "--amount-direction", choices=("signed", "expense_positive"),
+        help="金额方向：signed 保留正负号；expense_positive 将正数支出转为负数",
+    )
+    command.add_argument("--encoding", help="指定 CSV 编码；默认自动识别 UTF-8、UTF-16 或 GB18030")
+    command.add_argument("--yes", action="store_true", help="确认导入；脚本或管道运行时必须指定")
+    command.add_argument("--preview-only", action="store_true", help="仅显示预览，不写入账本")
+    command.add_argument("--failed-rows", type=Path, help="将失败行及错误说明写入指定 CSV 文件")
+
+
 def add_recurring_commands(commands):
     """向现有口袋账本 CLI 注册真实交易与固定账单命令。"""
     transaction = commands.add_parser("transaction", aliases=["tx"], help="管理真实交易")
@@ -104,6 +126,102 @@ def add_budget_commands(commands):
     budget.add_argument("--category", help="预算分类；配合 set 使用")
     budget.add_argument("--amount", type=_cents, help="月预算金额；配合 set 使用")
     _db_option(budget)
+
+
+def run_import_command(args, db_path: str | Path) -> int:
+    """显示字段映射与逐行预览，确认后将有效记录写入交易表。"""
+    from pocket_ledger.import_transactions.service import (
+        auto_mapping,
+        commit_import,
+        failed_rows_csv,
+        list_mappings,
+        preview_import,
+        read_csv,
+        save_mapping,
+        undo_import,
+    )
+
+    if args.undo:
+        result = undo_import(db_path, args.undo)
+        print(f"已撤销导入批次 {result['batch_id']}，删除 {result['removed']} 笔交易")
+        return 0
+    if args.path is None:
+        raise ValueError("请提供 CSV 文件路径，或使用 --undo 批次编号撤销导入")
+
+    parsed = read_csv(args.path, args.encoding)
+    mapping = auto_mapping(parsed["headers"])
+    amount_direction = args.amount_direction or "signed"
+    if args.mapping:
+        saved = next((item for item in list_mappings(db_path) if item["name"] == args.mapping), None)
+        if saved is None:
+            raise ValueError(f"找不到已保存的字段映射：{args.mapping}")
+        mapping.update(saved["mapping"])
+        if args.amount_direction is None:
+            amount_direction = saved["amount_direction"]
+    for field, value in (
+        ("date", args.map_date),
+        ("amount", args.map_amount),
+        ("description", args.map_description),
+        ("category", args.map_category),
+    ):
+        if value is not None:
+            mapping[field] = value
+
+    preview = preview_import(
+        db_path, parsed["headers"], parsed["rows"], mapping, amount_direction,
+    )
+    preview.update(encoding=parsed["encoding"], source_name=parsed["source_name"])
+    summary = preview["summary"]
+    print(f"CSV 编码：{preview['encoding']}；共 {summary['total']} 行")
+    print("字段映射：" + "｜".join(
+        f"{label}={preview['mapping'].get(field) or '未映射'}"
+        for field, label in (("date", "日期"), ("amount", "金额"),
+                             ("description", "商户/摘要"), ("category", "分类"))
+    ))
+    for row in preview["rows"][:10]:
+        line = row["line_number"]
+        if row.get("status") == "error":
+            print(f"第 {line} 行｜失败：{row['error']}")
+        else:
+            duplicate = "｜疑似重复" if row.get("status") == "duplicate" else ""
+            print(
+                f"第 {line} 行｜{row['date']}｜{row['description']}｜"
+                f"{_money(row['amount_cents'])}｜{row['category']}{duplicate}"
+            )
+    if len(preview["rows"]) > 10:
+        print(f"……其余 {len(preview['rows']) - 10} 行已省略")
+    print(
+        f"预览：可导入 {summary['ready']} 笔，疑似重复 {summary['duplicates']} 笔，"
+        f"失败 {summary['errors']} 行"
+    )
+
+    confirmed = args.yes
+    if not args.preview_only and not confirmed:
+        import sys
+
+        if sys.stdin.isatty():
+            confirmed = input("确认将有效记录写入账本？[y/N] ").strip().casefold() in ("y", "yes", "是")
+        else:
+            print("未写入账本。脚本运行时请添加 --yes 确认导入。")
+    if args.preview_only or not confirmed:
+        if args.failed_rows:
+            args.failed_rows.write_text(failed_rows_csv(preview), encoding="utf-8-sig")
+            print(f"失败行已保存：{args.failed_rows}")
+        return 0
+
+    if args.save_mapping:
+        save_mapping(db_path, args.save_mapping, preview["mapping"], amount_direction)
+        print(f"已保存字段映射：{args.save_mapping}")
+    report = commit_import(db_path, preview, parsed["source_name"])
+    print(f"导入完成：新增 {report['imported']} 笔，跳过重复记录 {report['duplicates']} 笔")
+    if report.get("batch_id"):
+        print(f"撤销批次编号：{report['batch_id']}（可用 `pocket-ledger import --undo {report['batch_id']}` 撤销）")
+    for error in report["errors"]:
+        print(f"导入失败：{error}")
+    if args.failed_rows:
+        args.failed_rows.write_text(failed_rows_csv(preview), encoding="utf-8-sig")
+        print(f"失败行已保存：{args.failed_rows}")
+    return 1 if report["errors"] and not report["imported"] else 0
 
 
 def run_budget_command(args, db_path: str | Path) -> int:

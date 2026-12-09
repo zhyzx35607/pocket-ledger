@@ -4,6 +4,7 @@
 
 ## 功能亮点
 
+- 通过 CSV 导入向导批量导入银行或支付平台账单；预览字段映射、金额方向、重复行和分类后写入交易，并可撤销整批导入。
 - 导入收入、支出和退款 CSV；在交易详情关联退款，并按月份查看现金流与分类消费。
 - 在月历中按天查看实际支出、收入和交易笔数；按月切换、点击日期核对原始交易，并下载逐日汇总 CSV。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
@@ -188,7 +189,32 @@ pocket-ledger serve --db "$demo_db"
 ```
 
 
-## 导入 CSV
+## 银行或支付平台 CSV 导入
+
+从首页的“导入银行账单”入口或直接打开 `/import-transactions`。选择银行或支付平台导出的 CSV 后，向导会识别常见编码（包括 UTF-8、UTF-16 和 GB18030），并尝试根据表头自动匹配字段。原始 CSV 只会被读取，不会被改写。
+
+导入前逐项检查并确认日期、金额和商户或摘要字段；分类字段可选，没有分类时会显示为“未分类”，已有关键词分类规则也会在预览中体现。选择金额方向：银行文件以负数表示支出时保留正负；若文件以正数表示支出，则选择“支出为正”以转换方向。逐行预览会显示日期、金额、商户、最终分类、账本中或文件内的重复记录，以及无法导入的行。确认后只写入有效且非重复的交易，失败行可下载为 CSV；保存常用映射后，下次导入相同格式的文件即可复用。
+
+必需字段是日期、金额、商户或摘要；分类列可选。日期应能解析为日期，金额支持小数和常见千位分隔符，精确到分；文件必须是带表头的 CSV。可先用命令行导入仓库样例，确认导入数量和生成的批次号：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本导入-XXXXXX.sqlite3")"
+pocket-ledger import examples/import_transactions.csv \
+  --map-date 账单日期 --map-amount 收支数额 \
+  --map-description 收款方或商户 --map-category 自定义分类 \
+  --failed-rows "${TMPDIR:-/tmp}/口袋账本导入失败行.csv" --yes --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+```
+
+样例会导入 4 笔有效交易，并将日期无效的示例行写入失败行 CSV；`transaction list` 可核对写入的日期、商户、金额和分类。`--yes` 用于确认命令行写入，`--failed-rows` 指定失败行导出路径。启动网页后打开 <http://127.0.0.1:8000/import-transactions>，也可以使用同一个 `$demo_db` 完成上传和字段映射。导入结果会显示新增数、重复数、失败数和批次号；首页月度概览、交易列表与分类统计会立即反映导入数据。选择 2026 年 12 月后，首页应显示收入 8,600 元、支出 162.90 元，分类支出分别为餐饮 28.50 元、交通 6 元和购物 128.40 元。若导入了错误批次，可使用输出的批次号撤销整批新增记录；已经存在并被跳过的重复记录不会被删除：
+
+```bash
+pocket-ledger import --undo "批次号" --db "$demo_db"
+```
+
+也可以在网页导入完成页点击“撤销本次导入”。请先确认该批次号对应的导入记录；批次撤销会从账本删除该批次新增的交易，并同步更新相关月度和分类统计。
+
+## 退款 CSV 导入与关联
 
 先用一个新建的演示账本启动网页，再打开退款关联页导入 CSV：
 
@@ -268,6 +294,12 @@ python3 scripts/smoke_recurring_bills.py
 python3 scripts/smoke_refunds.py
 ```
 
+运行银行 CSV 导入向导端到端冒烟流程。它使用 `examples/import_transactions.csv` 和临时账本，检查网页上传、字段映射与预览、导入后的月度及分类统计、重复提示和批次撤销；原始样例文件不会被修改：
+
+```bash
+python3 scripts/smoke_import_transactions.py
+```
+
 运行分类月预算网页与命令行冒烟测试，验证预算创建、修改和删除，共享账本交易计入、月份切换及进度展示：
 
 ```bash
@@ -292,6 +324,8 @@ python3 scripts/smoke_refund_ledger.py
 python3 -m venv "${TMPDIR:-/tmp}/venv"
 "${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
 python3 -m compileall -q pocket_ledger scripts
+"${TMPDIR:-/tmp}/venv/bin/python" -c 'from pathlib import Path; import pocket_ledger.import_transactions_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+python3 scripts/smoke_import_transactions.py
 PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sqlite3"
 PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \

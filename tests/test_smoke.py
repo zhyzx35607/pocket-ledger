@@ -76,12 +76,12 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             writer = csv.writer(stream)
             writer.writerow(["日期", "摘要", "金额", "分类"])
             writer.writerow(["2026-12-01", "十二月房租", "-2800", "住房"])
-        self.cli("import", str(source))
+        self.cli("import", str(source), "--yes")
         added = self.cli("bill", "add", "--from-transaction", "1", "--cadence", "monthly", "--next-due", "2027-01-15")
         self.assertIn("十二月房租", added)
         before = self.cli("overview", "--month", "2027-01")
-        self.assertIn("预计 2,800.00 元", before)
-        self.assertIn("已支付真实交易 0.00 元", before)
+        self.assertIn("预计支出 2,800.00 元", before)
+        self.assertIn("已关联实际收支 0.00 元", before)
 
         self.cli("bill", "edit", "1", "--next-due", "2027-01-20")
         self.cli("transaction", "add", "--date", "2027-01-20", "--description", "房租实际扣款", "--amount", "-2800")
@@ -90,25 +90,25 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.assertIn("2027-01-20", paid)
         self.assertIn("已支付", paid)
         paid_summary = self.cli("overview", "--month", "2027-01")
-        self.assertIn("已支付真实交易 2,800.00 元", paid_summary)
+        self.assertIn("已关联实际收支 2,800.00 元", paid_summary)
         self.assertIn("2027-02-20", self.cli("bill", "list"))
         self.assertIn("已支付", self.cli("bill", "history"))
 
         self.cli("bill", "unlink", "1", "2")
         self.assertIn("待支付", self.cli("upcoming", "--from-date", "2027-01-01", "--days", "31"))
-        self.assertIn("已支付真实交易 0.00 元", self.cli("overview", "--month", "2027-01"))
+        self.assertIn("已关联实际收支 0.00 元", self.cli("overview", "--month", "2027-01"))
         self.cli("bill", "link", "1", "2")
 
         # January 31 clamps to February's final day and retains the day-31 anchor.
         self.cli("bill", "add", "--name", "月底月租", "--amount", "900", "--cadence", "monthly", "--next-due", "2027-01-31")
         february = self.cli("upcoming", "--from-date", "2027-02-01", "--days", "28")
         self.assertIn("2027-02-28", february)
-        self.assertIn("预计 3,700.00 元", self.cli("overview", "--month", "2027-02"))
+        self.assertIn("预计支出 3,700.00 元", self.cli("overview", "--month", "2027-02"))
         self.assertIn("2028-02-29", self.cli("upcoming", "--from-date", "2028-02-01", "--days", "29"))
         self.cli("bill", "pause", "2")
         paused = self.cli("upcoming", "--from-date", "2027-02-01", "--days", "28")
         self.assertNotIn("月底月租", paused)
-        self.assertIn("预计 2,800.00 元", self.cli("overview", "--month", "2027-02"))
+        self.assertIn("预计支出 2,800.00 元", self.cli("overview", "--month", "2027-02"))
 
     def test_cli_subscription_and_yearly_bill_lifecycle(self):
         self.cli(
@@ -138,7 +138,7 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.cli("bill", "delete", "3")
         summary = self.cli("overview", "--month", "2027-05")
         self.assertIn("预计支出 2,400.00 元", summary)
-        self.assertIn("已支付真实交易 15.90 元", summary)
+        self.assertIn("已关联实际收支 15.90 元", summary)
         self.assertIn("2027-06-03", self.cli("bill", "list"))
 
         self.cli(
@@ -155,8 +155,8 @@ class RecurringBillsSmokeTest(unittest.TestCase):
         self.assertIn("2027-05-03｜音乐订阅已调整", unlinked_schedule)
         self.assertIn("待支付", unlinked_schedule)
         unlinked_summary = self.cli("overview", "--month", "2027-05")
-        self.assertIn("预计 2,415.90 元", unlinked_summary)
-        self.assertIn("已支付真实交易 0.00 元", unlinked_summary)
+        self.assertIn("预计支出 2,415.90 元", unlinked_summary)
+        self.assertIn("已关联实际收支 0.00 元", unlinked_summary)
 
         self.cli("bill", "pause", "1")
         self.assertNotIn("音乐订阅已调整", self.cli("upcoming", "--from-date", "2027-05-01", "--days", "30"))
@@ -385,8 +385,8 @@ class RecurringBillsSmokeTest(unittest.TestCase):
             self.assertIn("真实交易 #1", self.cli("bill", "history"))
             self.assertIn("网页年度保险扣款", self.cli("transaction", "list"))
             cli_summary = self.cli("overview", "--month", summary_month)
-            self.assertIn("预计 0.00 元", cli_summary)
-            self.assertIn("已支付真实交易 3,650.00 元", cli_summary)
+            self.assertIn("预计支出 0.00 元", cli_summary)
+            self.assertIn("已关联实际收支 3,650.00 元", cli_summary)
         finally:
             self._stop(process)
 

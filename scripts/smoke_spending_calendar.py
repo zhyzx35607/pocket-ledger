@@ -177,7 +177,7 @@ def main() -> None:
         db_path = work / "ledger.sqlite3"
         sample = work / "跨月样例.csv"
         _make_sample_csv(sample, source_day, refund_day, today)
-        _run_cli("import", str(sample), "--db", str(db_path))
+        _run_cli("import", str(sample), "--yes", "--db", str(db_path))
         ledger = Ledger(db_path)
         items = ledger.transactions()
         by_description = {str(item["description"]): item for item in items}

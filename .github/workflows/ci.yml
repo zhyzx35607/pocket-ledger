@@ -18,6 +18,12 @@ jobs:
           "${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
       - name: 编译检查
         run: python3 -m compileall -q pocket_ledger scripts
+      - name: 已安装网页导入资源检查
+        run: >-
+          "${TMPDIR:-/tmp}/venv/bin/python" -c
+          'from pathlib import Path; import pocket_ledger.import_transactions_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 银行 CSV 导入与网页预览端到端冒烟
+        run: python3 scripts/smoke_import_transactions.py
       - name: 已安装 CLI 账户转账演示
         run: |
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \

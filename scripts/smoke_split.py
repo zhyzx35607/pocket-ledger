@@ -113,7 +113,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix=".smoke-split-", dir=ROOT) as temp:
         temp_path = Path(temp)
         db_path = temp_path / "ledger.sqlite3"
-        cli("import", "examples/market-receipt.csv", "--db", str(db_path))
+        cli("import", "examples/market-receipt.csv", "--yes", "--db", str(db_path))
         for category, amount in (("食品", "120"), ("日用品", "50"), ("个护用品", "25")):
             cli("budget", "set", "--month", MONTH, "--category", category,
                 "--amount", amount, "--db", str(db_path))

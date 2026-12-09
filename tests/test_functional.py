@@ -87,14 +87,14 @@ class LedgerWorkflowTest(unittest.TestCase):
         env = os.environ.copy()
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         result = subprocess.run(
-            [sys.executable, "-m", "pocket_ledger", "import", str(csv_path), "--db", str(db_path)],
+            [sys.executable, "-m", "pocket_ledger", "import", str(csv_path), "--db", str(db_path), "--yes"],
             check=False,
             capture_output=True,
             text=True,
             env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("已导入 2 笔交易", result.stdout)
+        self.assertIn("新增 2 笔", result.stdout)
         may = Ledger(db_path).summary("2026-05")
         self.assertEqual((may["income"], may["expenses"], may["net"]), (8000, 2800, 5200))
 

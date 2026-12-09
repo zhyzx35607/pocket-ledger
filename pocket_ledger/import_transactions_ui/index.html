@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f1">
+  <title>导入银行账单 · 口袋账本</title>
+  <link rel="stylesheet" href="/import-static/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">口袋账本</a>
+    <nav><a href="/">账本概览</a><a class="active" href="/import-transactions">导入账单</a></nav>
+    <span class="local">数据保存在本机</span>
+  </header>
+  <main>
+    <a class="back-link" href="/">← 返回账本</a>
+    <section class="intro">
+      <div><p class="eyebrow">CSV 导入向导</p><h1>把历史账单<br>快速整理进账本。</h1>
+        <p>选择银行或支付平台导出的 CSV，确认字段和金额方向后先检查预览，再批量写入。文件只在本机读取，不会被修改。</p></div>
+      <div class="steps" aria-label="导入步骤"><span class="current">1 选择文件</span><i></i><span>2 核对字段</span><i></i><span>3 预览并导入</span></div>
+    </section>
+
+    <section class="panel upload-panel" aria-labelledby="upload-heading">
+      <div class="panel-heading"><div><p class="eyebrow">第一步</p><h2 id="upload-heading">选择 CSV 文件</h2></div><span class="hint">支持 UTF-8、GB18030、UTF-16 编码</span></div>
+      <label class="drop-zone" id="drop-zone" for="csv-file">
+        <span class="upload-icon" aria-hidden="true">↑</span>
+        <strong id="file-label">点击选择账单 CSV 文件</strong><span>也可以把文件拖到这里</span>
+        <input id="csv-file" type="file" accept=".csv,text/csv">
+      </label>
+      <div class="file-meta" id="file-meta" hidden></div>
+      <div class="mapping-toolbar" id="mapping-toolbar" hidden>
+        <label>编码<select id="encoding"><option value="auto">自动识别</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030（常见于银行导出）</option><option value="utf-16le">UTF-16</option></select></label>
+        <label>载入常用映射<select id="saved-mappings"><option value="">选择已保存映射</option></select></label>
+      </div>
+    </section>
+
+    <section class="panel mapping-panel" id="mapping-panel" hidden aria-labelledby="mapping-heading">
+      <div class="panel-heading"><div><p class="eyebrow">第二步</p><h2 id="mapping-heading">匹配账单字段</h2></div><span class="hint">系统已根据表头尝试匹配，可随时调整</span></div>
+      <div class="mapping-grid">
+        <label>日期 <b>*</b><select id="map-date" required></select></label>
+        <label>金额 <b>*</b><select id="map-amount" required></select></label>
+        <label>商户或说明 <b>*</b><select id="map-description" required></select></label>
+        <label>分类 <span class="optional">可选</span><select id="map-category"></select></label>
+        <label class="wide">金额正负方向<select id="amount-direction"><option value="signed">按正负号识别：负数为支出，正数为收入</option><option value="expense_positive">平台格式：正数为支出，负数按退款或收入处理</option></select></label>
+      </div>
+      <div class="save-mapping"><label class="check"><input id="save-mapping" type="checkbox"> 保存这组字段映射</label><input id="mapping-name" type="text" maxlength="60" placeholder="例如：招商银行信用卡" aria-label="映射名称" disabled></div>
+      <div class="action-row"><span class="hint">预览不会写入账本，也不会更改原始 CSV。</span><button id="preview-button" type="button">检查导入预览 →</button></div>
+    </section>
+
+    <section class="panel preview-panel" id="preview-panel" hidden aria-labelledby="preview-heading">
+      <div class="panel-heading"><div><p class="eyebrow">第三步</p><h2 id="preview-heading">导入预览</h2></div><button id="edit-button" class="quiet-button" type="button">返回调整字段</button></div>
+      <div class="summary-grid" id="preview-summary"></div>
+      <div class="duplicate-note" id="duplicate-note" hidden></div>
+      <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>分类预览</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
+      <div class="action-row preview-actions"><span class="hint" id="preview-note">请检查重复提示和分类后再导入。</span><button id="import-button" type="button">确认导入账本</button></div>
+    </section>
+
+    <section class="panel result-panel" id="result-panel" hidden aria-live="polite">
+      <p class="eyebrow">处理完成</p><h2 id="result-heading">账单已导入</h2><p id="result-copy"></p>
+      <div class="result-actions"><button id="undo-button" class="danger-button" type="button" hidden>撤销本次导入</button><a class="button-link" href="/">查看更新后的账本统计 →</a><button id="download-failures" class="quiet-button" type="button" hidden>下载失败行 CSV</button></div>
+      <p class="undo-message" id="undo-message" hidden></p>
+    </section>
+    <div id="message" role="status" aria-live="polite" hidden></div>
+  </main>
+  <script src="/import-static/app.js" defer></script>
+</body>
+</html>

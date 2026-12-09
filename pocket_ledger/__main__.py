@@ -11,11 +11,12 @@ from pocket_ledger.account_transfers.cli import add_account_transfer_commands, r
 from pocket_ledger.argparse_zh import SimplifiedChineseArgumentParser
 from pocket_ledger.cli import (
     add_budget_commands,
+    add_import_command,
     add_recurring_commands,
     run_budget_command,
+    run_import_command,
     run_recurring_command,
 )
-from pocket_ledger.store import Ledger as StoreLedger
 from pocket_ledger.transaction_splits.cli import add_split_commands, run_split_command
 from pocket_ledger.web import serve
 
@@ -34,11 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     add_account_transfer_commands(commands)
     add_recurring_commands(commands)
     add_budget_commands(commands)
+    add_import_command(commands, _add_db_argument)
     add_split_commands(commands, _add_db_argument)
-
-    import_csv = commands.add_parser("import", help="导入 CSV 交易账单")
-    import_csv.add_argument("path", type=Path, help="CSV 文件路径")
-    _add_db_argument(import_csv)
 
     run_web = commands.add_parser("serve", help="启动账本网页")
     _add_db_argument(run_web)
@@ -55,11 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     db_path = _database_path(getattr(args, "db", None))
     try:
         if args.command == "import":
-            report = StoreLedger(db_path).import_csv(args.path)
-            print(f"已导入 {report['imported']} 笔交易，跳过重复记录 {report['duplicates']} 笔")
-            for error in report["errors"]:
-                print(f"导入提示：{error}", file=sys.stderr)
-            return 1 if report["errors"] and not report["imported"] else 0
+            return run_import_command(args, db_path)
         if args.command in {"account", "accounts", "transfer", "transfers"}:
             return run_account_transfer_command(args, db_path)
         if args.command == "budget":

@@ -25,11 +25,13 @@ from .spending_calendar import export_month_csv, month_data, transactions_for_da
 from .refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
 from .budget_envelopes import service as budget_service
+from .import_transactions import service as import_service
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
 _ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
 _SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
+_IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions_ui"
 
 
 def _account_id(value: object) -> int:
@@ -200,7 +202,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -387,17 +389,80 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             self.end_headers()
             self.wfile.write(body)
 
-        def _read_json(self) -> dict:
+        def _read_json(self, max_bytes: int = 65536) -> dict:
             length = int(self.headers.get("Content-Length", "0"))
-            if length > 65536:
+            if length > max_bytes:
                 raise ValueError("请求内容过大")
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
                 raise ValueError("请求内容格式错误")
             return payload
 
+        def _import_preview(self, payload: dict) -> dict:
+            csv_text = payload.get("csv_text")
+            if not isinstance(csv_text, str) or not csv_text:
+                raise ValueError("请先选择 CSV 文件")
+            if len(csv_text.encode("utf-8")) > 9 * 1024 * 1024:
+                raise ValueError("CSV 文件过大，请使用 9 MB 以内的文件")
+            mapping = payload.get("mapping")
+            if mapping is not None and not isinstance(mapping, dict):
+                raise ValueError("字段映射格式错误")
+            filename = str(payload.get("filename") or "上传账单.csv")
+            filename = re.split(r"[\\/]", filename)[-1].strip()[:255] or "上传账单.csv"
+            direction = str(payload.get("amount_direction") or "signed")
+            # 浏览器已按用户选择的编码解码文件；JSON 中的文本统一用 UTF-8 重建，
+            # 避免再次按 GB18030 等原始编码解码时破坏中文。
+            preview = import_service.preview_csv(
+                db_path,
+                csv_text.encode("utf-8"),
+                mapping=mapping,
+                amount_direction=direction,
+                encoding="utf-8",
+            )
+            preview["source_name"] = filename
+            preview["encoding"] = str(payload.get("encoding") or "utf-8")
+            return preview
+
+        def _import_failures_csv(self, preview: dict) -> str:
+            output = io.StringIO(newline="")
+            headers = list(preview.get("headers", []))
+            writer = csv.writer(output)
+            writer.writerow([*headers, "导入状态", "导入错误"])
+            for row in preview.get("rows", []):
+                status = row.get("status")
+                if status not in ("error", "duplicate"):
+                    continue
+                raw = row.get("raw") or {}
+                reason = row.get("error") or ("疑似重复，已跳过" if status == "duplicate" else "数据无效")
+                writer.writerow([
+                    *(raw.get(header, "") for header in headers),
+                    "重复，已跳过" if status == "duplicate" else "导入失败",
+                    reason,
+                ])
+            return output.getvalue()
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/import-transactions":
+                self._send_html((_IMPORT_TRANSACTIONS_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/import-static/"):
+                name = parsed.path.removeprefix("/import-static/")
+                if name not in {"app.js", "style.css"}:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_IMPORT_TRANSACTIONS_UI / name).read_bytes()
+                content_type = "text/javascript; charset=utf-8" if name.endswith(".js") else "text/css; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/import-transactions/meta":
+                self._send_json({"saved_mappings": import_service.list_mappings(db_path)})
+                return
             if parsed.path == "/spending-calendar":
                 self._send_html((_SPENDING_CALENDAR_UI / "index.html").read_text(encoding="utf-8"))
                 return
@@ -681,6 +746,53 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if path == "/api/import-transactions/preview":
+                try:
+                    payload = self._read_json(max_bytes=56 * 1024 * 1024)
+                    self._send_json(self._import_preview(payload))
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
+            if path == "/api/import-transactions/commit":
+                try:
+                    payload = self._read_json(max_bytes=56 * 1024 * 1024)
+                    preview = self._import_preview(payload)
+                    should_save = payload.get("save_mapping", False)
+                    if not isinstance(should_save, bool):
+                        raise ValueError("保存映射选项格式错误")
+                    saved_mapping = None
+                    if should_save:
+                        name = str(payload.get("mapping_name") or "").strip()
+                        if not name:
+                            raise ValueError("映射名称不能为空")
+                        saved_mapping = import_service.save_mapping(
+                            db_path, name, preview["mapping"], preview["amount_direction"]
+                        )
+                    result = import_service.commit_import(db_path, preview, preview["source_name"])
+                    result.update(
+                        failed=len(result["errors"]),
+                        failed_csv=self._import_failures_csv(preview),
+                        summary={
+                            "imported": result["imported"],
+                            "duplicates": result["duplicates"],
+                            "failed": len(result["errors"]),
+                        },
+                    )
+                    if saved_mapping is not None:
+                        result["saved_mapping"] = saved_mapping
+                    self._send_json(result)
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
+            if path == "/api/import-transactions/undo":
+                try:
+                    payload = self._read_json()
+                    result = import_service.undo_import(db_path, str(payload.get("batch_id") or ""))
+                    result["ok"] = True
+                    self._send_json(result)
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
             transfer_match = re.fullmatch(r"/api/transfers/(\d+)", path)
             if path in ("/api/accounts", "/api/transfers") or transfer_match:
                 try:
