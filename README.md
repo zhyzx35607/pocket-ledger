@@ -8,7 +8,7 @@
 - 在月历中按天查看实际支出、收入和交易笔数；按月切换、点击日期核对原始交易，并下载逐日汇总 CSV。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
 - 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
-- 查看交易详情，按分类拆分一笔交易，并为分类设置月度预算。
+- 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
 - 从已有支出交易创建固定账单，也可手动创建；账单支持每周、每月和每年周期，以及编辑、暂停、恢复和删除。
 - 在首页查看未来三十天的预计付款和月度固定支出。预计金额与已关联的真实支出分别列出，不会自动写成真实消费。
 - 实际扣款后可关联账单与已有交易，也可解除关联；网页和命令行使用同一份本地账本数据。
@@ -215,6 +215,34 @@ pocket-ledger serve --db "$demo_db"
 
 解除一月 200 元退款的关联后，一月累计退款抵扣变为 300 元、净消费恢复为 1,200 元；重新关联后恢复为 1,000 元。两个月的净现金流始终分别为 3,700 元和 3,800 元。
 
+## 把一笔超市消费拆到多个分类
+
+拆分只改变支出的分类归属，不会新增交易。下面在全新演示账本中记录一笔 120 元超市消费，再拆成食品 70 元、日用品 30 元和个护用品 20 元。交易金额始终是原始的 120 元，账户余额只减少一次；月度现金流也仍将它作为一笔 120 元支出。
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-splits-XXXXXX.sqlite3")"
+demo_date="$(date +%F)"
+demo_month="$(date +%Y-%m)"
+pocket-ledger account add --name "日常账户" --opening-balance 500 --db "$demo_db"
+pocket-ledger transaction add --date "$demo_date" --description "超市购物" \
+  --amount -120 --category "超市购物" --account 1 --db "$demo_db"
+pocket-ledger split-set 1 \
+  --item "食品=70:蔬菜、水果和牛奶" \
+  --item "日用品=30:清洁用品" \
+  --item "个护用品=20:洗护用品" --db "$demo_db"
+pocket-ledger splits 1 --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+pocket-ledger account list --db "$demo_db"
+```
+
+`splits` 显示三项合计 120 元；交易列表保留“超市购物”原交易的 120 元金额，账户余额为 380 元。金额之和必须等于原支出，支持填写分类、金额和说明。可在网页核对本月分类统计：
+
+```bash
+pocket-ledger serve --db "$demo_db"
+```
+
+打开 <http://127.0.0.1:8000>，分类支出应分别为食品 70 元、日用品 30 元、个护用品 20 元；本月支出仍为 120 元，账户余额仍为 380 元。进入交易详情可修改分摊行、查看尚未分配金额，也可取消拆分以恢复原分类。关联退款仍按原支出记录一次：退款在实际到账月份计入现金流；对消费分类的抵扣按各分摊金额比例分配，不会额外创建分摊退款或重复计入总额。
+
 ## 检查与验收
 
 在安装项目后的环境中运行账户与转账端到端冒烟流程。该流程使用临时 SQLite 账本，通过安装后的主 CLI 创建账户和转账，再启动真实网页检查账户与转账的创建、查看、修改、删除，核对余额、月度收支和分类预算；还会用含有未归属历史账目、退款关联和分类拆分的旧数据库验证原记录仍可查看：
@@ -243,6 +271,12 @@ python3 scripts/smoke_recurring_bills.py
 python3 scripts/smoke_refunds.py
 ```
 
+运行交易拆分真实入口冒烟流程，使用真实 CLI 和网页将一笔 120 元支出拆为 70、30、20 元，核对分类统计、原交易金额与账户余额，并验证重启读取及取消拆分：
+
+```bash
+python3 scripts/smoke_transaction_splits.py
+```
+
 运行主账本退款关联验收流程。它通过 README 中的启动方式运行真实应用，保存实际返回的页面，并调用服务接口导入原创示例账单、关联与解除退款；流程核对关联前后的一月、二月现金流和分类净支出，重启后确认关联仍保存，并导出 CSV。页面、汇总、验收记录和导出文件保存在 `artifacts/refunds/`：
 
 ```bash
@@ -261,6 +295,7 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
 python3 scripts/smoke_refund_ledger.py
+python3 scripts/smoke_transaction_splits.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
 python3 -m unittest discover -s tests -v

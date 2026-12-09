@@ -27,6 +27,23 @@ def _money(cents: int) -> str:
     return f"¥{whole:,}.{remainder:02d}"
 
 
+def _linked_refund_note(conn, transaction_id: int) -> str | None:
+    """描述原支出已有的关联退款及当前统计口径。"""
+    rows = conn.execute(
+        "SELECT r.id, r.amount_cents FROM refund_links l "
+        "JOIN transactions r ON r.id=l.refund_id "
+        "WHERE l.expense_id=? AND r.kind='refund' ORDER BY r.date,r.id",
+        (transaction_id,),
+    ).fetchall()
+    if not rows:
+        return None
+    amount = sum(int(row["amount_cents"]) for row in rows)
+    return (
+        f"关联退款：{len(rows)} 笔，共 {_money(amount)}。"
+        "现金流仍按退款实际入账日统计；消费统计按原支出月份，退款按拆分金额比例归回分类且只计一次。"
+    )
+
+
 def _item(value: str) -> dict[str, object]:
     category, separator, detail = value.partition("=")
     if not separator or not category.strip():
@@ -75,12 +92,21 @@ def run_split_command(args, db_path: str | Path) -> int:
                     note = f"（{row['note']}）" if row["note"] else ""
                     print(f"{row['category']}  {_money(row['amount_cents'])}  {note}")
                 print(f"合计：{_money(sum(row['amount_cents'] for row in rows))}")
+            refund_note = _linked_refund_note(conn, args.transaction_id)
+            if refund_note:
+                print(refund_note)
         elif args.command == "split-set":
             service.set_splits(conn, args.transaction_id, [_item(item) for item in args.item])
             print(f"交易 {args.transaction_id} 的拆分已保存")
+            refund_note = _linked_refund_note(conn, args.transaction_id)
+            if refund_note:
+                print(refund_note)
         elif args.command == "split-undo":
             service.undo_splits(conn, args.transaction_id)
             print(f"交易 {args.transaction_id} 已撤销拆分，报表恢复为原始分类")
+            refund_note = _linked_refund_note(conn, args.transaction_id)
+            if refund_note:
+                print(refund_note)
         else:
             count = service.export_splits(conn, args.path, month=args.month)
             print(f"已导出 {count} 条拆分明细：{args.path}")

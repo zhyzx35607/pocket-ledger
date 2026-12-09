@@ -76,7 +76,32 @@ function drawCategories(items) {
   $('categories').innerHTML=items.filter(x=>x.expenses>0).sort((a,b)=>b.expenses-a.expenses).map(item=>`<div class="category-row"><span>${esc(item.category)}</span><div class="track"><div class="fill" style="width:${item.expenses/max*100}%"></div></div><b>${money(item.expenses)}</b></div>`).join('') || '<p class="empty">本月暂无支出</p>';
 }
 function drawTransactions(items) {
-  $('transactions').innerHTML=items.length?items.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${t.amount<0?'<a class="transaction-detail" href="/transactions/'+t.id+'">拆分</a>':''}</td></tr>`).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
+  $('transactions').innerHTML=items.length?items.map(t=>{
+    const splitControls=t.amount<0?`<a class="transaction-detail" href="/transactions/${t.id}">编辑拆分</a><button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
+    const detailRow=t.amount<0?`<tr id="split-detail-row-${t.id}" hidden><td colspan="6"><div id="split-detail-${t.id}"></div></td></tr>`:'';
+    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${splitControls}</td></tr>${detailRow}`;
+  }).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
+  document.querySelectorAll('[data-expand-splits]').forEach(button=>button.addEventListener('click',async()=>{
+    const id=button.dataset.expandSplits, row=$(`split-detail-row-${id}`), content=$(`split-detail-${id}`);
+    if(!row.hidden){row.hidden=true;button.setAttribute('aria-expanded','false');button.textContent='查看拆分';return;}
+    row.hidden=false;button.setAttribute('aria-expanded','true');button.textContent='收起明细';
+    if(content.dataset.loaded==='true')return;
+    content.textContent='正在读取拆分明细…';
+    try {
+      const data=await api(`/api/transactions/${id}`);
+      const refund=data.refund_detail;
+      const refundNote=refund&&refund.linked_refunds.length?`<p>已关联 ${refund.linked_refunds.length} 笔退款，共 ${money(refund.linked_refund_cents/100)}。退款按拆分金额比例抵扣原消费月份分类支出，并在到账月份计入现金流一次；请勿再次拆分或重复计入退款。</p>`:'';
+      const rows=data.splits.map(split=>`<li>${esc(split.category)}：${money(split.amount_cents/100)}${split.note?`（${esc(split.note)}）`:''}</li>`).join('');
+      content.innerHTML=data.splits.length?`${refundNote}<ul>${rows}</ul><button class="small danger" data-cancel-splits="${id}">取消拆分</button>`:`<p>这笔支出尚未拆分。原始金额 ${money(Math.abs(data.transaction.signed_amount_cents)/100)} 仍只计入一次。</p>${refundNote}`;
+      content.dataset.loaded='true';
+      const cancel=content.querySelector('[data-cancel-splits]');
+      if(cancel)cancel.addEventListener('click',async()=>{
+        if(!confirm('取消拆分并恢复原始分类统计？'))return;
+        try{await api(`/api/transactions/${id}/splits`,{method:'DELETE'});notice('拆分已取消');refresh();}
+        catch(error){notice(error.message);}
+      });
+    } catch(error) { content.textContent=error.message; }
+  }));
   document.querySelectorAll('[data-save]').forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.save, input=document.querySelector(`[data-category="${id}"]`);
     try { await api('/api/category',{method:'POST',body:JSON.stringify({id:Number(id),category:input.value})}); notice('分类已更新'); refresh(); } catch(error) { notice(error.message); }

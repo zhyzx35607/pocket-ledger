@@ -383,8 +383,15 @@ class Ledger:
             conditions.append("t.date LIKE ?")
             values.append(month + "-%")
         if category:
-            conditions.append("t.category = ?")
-            values.append(category)
+            # 分类筛选应与拆分后的分类汇总一致：有拆分的支出按拆分分类匹配，
+            # 其他交易仍按原始分类匹配。
+            conditions.append(
+                "((t.kind = 'expense' AND EXISTS "
+                "(SELECT 1 FROM splits s WHERE s.transaction_id=t.id AND s.category=?)) "
+                "OR (NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id) "
+                "AND t.category=?))"
+            )
+            values.extend((category, category))
         if search:
             conditions.append("t.description LIKE ?")
             values.append("%" + search + "%")

@@ -30,6 +30,8 @@ jobs:
         run: python3 scripts/smoke_refunds.py
       - name: 主账本退款关联端到端冒烟
         run: python3 scripts/smoke_refund_ledger.py
+      - name: 交易分类拆分端到端冒烟
+        run: python3 scripts/smoke_transaction_splits.py
       - name: 固定账单网页与命令行冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

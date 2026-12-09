@@ -77,7 +77,7 @@ def _page(title, body):
       </style></head><body>{}</body></html>""".format(title, body)
 
 
-def render_transaction_detail(transaction, splits):
+def render_transaction_detail(transaction, splits, refund_detail=None):
     """渲染现有账本中的一笔交易及可编辑拆分明细。"""
     merchant = transaction.get("description") or transaction.get("merchant") or "未命名交易"
     tx_date = transaction.get("date", "")
@@ -90,6 +90,18 @@ def render_transaction_detail(transaction, splits):
         f'<p><a class="button secondary" href="/bills?from_transaction={tx_id}">从此交易创建固定账单</a></p>'
         if raw_amount < 0 else ""
     )
+    if raw_amount >= 0:
+        raise ValueError("只有支出交易可以拆分")
+    refund_detail = refund_detail or {}
+    linked_refunds = refund_detail.get("linked_refunds", [])
+    refund_notice = ""
+    if linked_refunds:
+        refund_amount = int(refund_detail.get("linked_refund_cents", 0))
+        refund_notice = (
+            f'<p class="refund-notice">已关联 {len(linked_refunds)} 笔退款，共 '
+            f'¥{refund_amount / 100:.2f}。退款按拆分金额比例抵扣原消费月份的分类支出，'
+            '并仅在退款到账月份计入现金流一次；无需再次拆分或重复计入退款。</p>'
+        )
     rows = "".join(
         '<div class="split-row"><label>分类<input class="split-category" value="{}" required></label>'
         '<label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" value="{:.2f}" required></label>'
@@ -108,7 +120,7 @@ def render_transaction_detail(transaction, splits):
 <header><h1>交易拆分</h1><p>按实际购物内容分配分类，原始交易仍只计入月度总支出一次。</p></header>
 <main><p><a href="/">← 返回收支概览</a></p>{bill_link}
 <section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>原始分类</dt><dd>{escape(str(category))}</dd><dt>原始金额</dt><dd id="original" data-cents="{amount}">¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
-<section class="panel"><h2>分类明细</h2><p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
+<section class="panel"><h2>分类明细</h2>{refund_notice}<p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
 <form id="split-form"><div id="rows">{rows}</div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
 <script>
 const txId={tx_id}, original=Number(document.getElementById('original').dataset.cents), list=document.getElementById('rows');
