@@ -7,11 +7,12 @@ import re
 import sqlite3
 import csv
 import io
+from html import escape
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import database
 from .store import Ledger, parse_money
@@ -76,6 +77,103 @@ def _refund_links(conn: sqlite3.Connection) -> list[dict]:
     return [dict(row) for row in conn.execute(
         "SELECT refund_id, expense_id FROM refund_app_links"
     )]
+
+
+def _refund_detail_data(transaction_id: str, transactions: list[dict], links: list[dict]) -> dict:
+    """返回退款应用中的交易详情及其关联记录。"""
+    by_id = {str(item["id"]): item for item in transactions}
+    transaction = by_id.get(transaction_id)
+    if transaction is None:
+        raise ValueError(f"找不到交易：{transaction_id}")
+
+    linked_expense_id = next(
+        (str(link["expense_id"]) for link in links if str(link["refund_id"]) == transaction_id),
+        None,
+    )
+    linked_expense = by_id.get(linked_expense_id) if linked_expense_id is not None else None
+    linked_refunds = [
+        dict(by_id[str(link["refund_id"])])
+        for link in links
+        if str(link["expense_id"]) == transaction_id and str(link["refund_id"]) in by_id
+    ]
+    linked_refund_cents = sum(int(item["amount_cents"]) for item in linked_refunds)
+
+    detail = dict(transaction)
+    detail["linked_expense_id"] = linked_expense_id
+    if transaction["kind"] == "expense":
+        detail["linked_refunds"] = linked_refunds
+        detail["linked_refund_cents"] = linked_refund_cents
+        detail["net_expense_cents"] = max(0, int(transaction["amount_cents"]) - linked_refund_cents)
+    return {
+        "transaction": detail,
+        "linked_expense_id": linked_expense_id,
+        "linked_expense": dict(linked_expense) if linked_expense is not None else None,
+        "linked_refunds": linked_refunds,
+    }
+
+
+def _render_refund_transaction_detail(detail: dict) -> str:
+    """渲染退款交易关系和可用的解除关联操作。"""
+    transaction = detail["transaction"]
+    kind_labels = {"income": "收入", "expense": "支出", "refund": "退款"}
+    amount = int(transaction["amount_cents"])
+    fields = [
+        ("摘要", transaction["description"]),
+        ("日期", transaction["date"]),
+        ("类型", kind_labels.get(transaction["kind"], transaction["kind"])),
+        ("分类", transaction["category"]),
+        ("金额", f"¥{amount / 100:.2f}"),
+    ]
+    field_rows = "".join(
+        f"<dt>{escape(str(label))}</dt><dd>{escape(str(value))}</dd>"
+        for label, value in fields
+    )
+    linked_expense = detail["linked_expense"]
+    if transaction["kind"] == "refund":
+        if linked_expense is None:
+            relationship = "<p>尚未关联原支出。</p>"
+        else:
+            relationship = (
+                "<p>原支出：{} · {} · ¥{:.2f}</p>"
+                "<button type=\"button\" data-unlink-refund=\"{}\">解除关联</button>"
+            ).format(
+                escape(str(linked_expense["date"])),
+                escape(str(linked_expense["description"])),
+                int(linked_expense["amount_cents"]) / 100,
+                escape(str(transaction["id"]), quote=True),
+            )
+    elif transaction["kind"] == "expense":
+        refund_rows = "".join(
+            "<li>{} · {} · ¥{:.2f} "
+            "<button type=\"button\" data-unlink-refund=\"{}\">解除关联</button></li>".format(
+                escape(str(refund["date"])),
+                escape(str(refund["description"])),
+                int(refund["amount_cents"]) / 100,
+                escape(str(refund["id"]), quote=True),
+            )
+            for refund in detail["linked_refunds"]
+        )
+        if refund_rows:
+            relationship = (
+                "<p>原额 ¥{:.2f} · 累计退款 ¥{:.2f} · 实际支出 ¥{:.2f}</p>"
+                "<ul>{}</ul>"
+            ).format(
+                amount / 100,
+                int(transaction["linked_refund_cents"]) / 100,
+                int(transaction["net_expense_cents"]) / 100,
+                refund_rows,
+            )
+        else:
+            relationship = "<p>尚无关联退款。</p>"
+    else:
+        relationship = "<p>此交易没有退款关联。</p>"
+
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>交易详情 · 口袋账本</title>
+<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}button{{border:0;border-radius:7px;padding:8px 11px;background:#226c4b;color:#fff;cursor:pointer}}a{{color:#226c4b}}li{{margin:10px 0}}#message{{color:#c45c4d}}</style></head>
+<body><main><p><a href="/refund-links">← 返回退款关联</a></p><section><h1>交易详情</h1><dl>{field_rows}</dl></section>
+<section><h2>退款关联</h2>{relationship}<p id="message" role="status" aria-live="polite"></p></section></main>
+<script>document.querySelectorAll('[data-unlink-refund]').forEach(button=>button.addEventListener('click',async()=>{{const message=document.getElementById('message');try{{const response=await fetch('/api/refund-links?refund_id='+encodeURIComponent(button.dataset.unlinkRefund),{{method:'DELETE'}});const result=await response.json();if(!response.ok)throw new Error(result.error||'解除关联失败');location.reload();}}catch(error){{message.textContent=error.message;}}}}));</script></body></html>'''
 
 
 _PAGE = r'''<!doctype html>
@@ -337,27 +435,53 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            detail_match = re.fullmatch(r"/transactions/(\d+)", parsed.path)
-            api_match = re.fullmatch(r"/api/transactions/(\d+)", parsed.path)
+            detail_match = re.fullmatch(r"/transactions/([^/]+)", parsed.path)
+            api_match = re.fullmatch(r"/api/transactions/([^/]+)", parsed.path)
             if detail_match or api_match:
-                transaction_id = int((detail_match or api_match).group(1))
-                conn = self._split_connection()
+                transaction_id = unquote((detail_match or api_match).group(1))
+                if transaction_id.isdecimal():
+                    conn = self._split_connection()
+                    try:
+                        main_transaction_id = int(transaction_id)
+                        transaction = split_service.get_transaction(conn, main_transaction_id)
+                        splits = split_service.get_splits(conn, main_transaction_id)
+                        remaining = int(transaction["amount_cents"]) - sum(
+                            int(item["amount_cents"]) for item in splits
+                        )
+                        if detail_match:
+                            self._send_html(render_transaction_detail(transaction, splits))
+                        else:
+                            self._send_json({
+                                "transaction": transaction,
+                                "splits": splits,
+                                "remaining_cents": remaining,
+                            })
+                        return
+                    except ValueError as error:
+                        if "找不到交易" not in str(error):
+                            status = 400
+                            if detail_match:
+                                self._send_html(f"<p>{str(error)}</p><p><a href='/'>返回账本</a></p>", status)
+                            else:
+                                self._send_json({"error": str(error)}, status)
+                            return
+                    finally:
+                        conn.close()
                 try:
-                    transaction = split_service.get_transaction(conn, transaction_id)
-                    splits = split_service.get_splits(conn, transaction_id)
-                    remaining = int(transaction["amount_cents"]) - sum(int(item["amount_cents"]) for item in splits)
+                    with _refund_connection(db_path) as conn:
+                        detail = _refund_detail_data(
+                            transaction_id, _refund_transactions(conn), _refund_links(conn)
+                        )
                     if detail_match:
-                        self._send_html(render_transaction_detail(transaction, splits))
+                        self._send_html(_render_refund_transaction_detail(detail))
                     else:
-                        self._send_json({"transaction": transaction, "splits": splits, "remaining_cents": remaining})
+                        self._send_json(detail)
                 except ValueError as error:
                     status = 404 if "找不到交易" in str(error) else 400
                     if detail_match:
-                        self._send_html(f"<p>{str(error)}</p><p><a href='/'>返回账本</a></p>", status)
+                        self._send_html(f"<p>{escape(str(error))}</p><p><a href='/refund-links'>返回退款关联</a></p>", status)
                     else:
                         self._send_json({"error": str(error)}, status)
-                finally:
-                    conn.close()
                 return
             if parsed.path in ("/api/report", "/api/budget"):
                 try:

@@ -89,7 +89,8 @@ def search_candidates(
     refund_id = str(refund_id)
     refund = by_id.get(refund_id)
     query = query.strip().casefold()
-    linked = _linked_amounts(by_id, links, excluding_refund_id=refund_id)
+    linked = _linked_amounts(by_id, links)
+    available = _linked_amounts(by_id, links, excluding_refund_id=refund_id)
     candidates: list[dict[str, Any]] = []
     for transaction in transactions:
         if transaction.get("kind") != "expense":
@@ -100,14 +101,20 @@ def search_candidates(
         if query and query not in haystack:
             continue
         amount = int(transaction["amount_cents"])
-        linked_amount = linked.get(str(transaction["id"]), 0)
+        expense_id = str(transaction["id"])
+        linked_amount = linked.get(expense_id, 0)
         remaining = max(0, amount - linked_amount)
-        if remaining <= 0:
+        available_remaining = max(0, amount - available.get(expense_id, 0))
+        if available_remaining <= 0:
             continue
         candidate = dict(transaction)
         candidate["linked_refund_cents"] = linked_amount
         candidate["remaining_cents"] = remaining
-        candidate["can_link_refund"] = bool(refund and int(refund["amount_cents"]) <= remaining)
+        candidate["can_link_refund"] = bool(
+            refund
+            and refund.get("kind") == "refund"
+            and int(refund["amount_cents"]) <= available_remaining
+        )
         candidates.append(candidate)
     candidates.sort(key=lambda item: (str(item.get("date", "")), str(item.get("id", ""))), reverse=True)
     return candidates

@@ -25,7 +25,7 @@ DB_PATH = EVIDENCE / "smoke-ledger.sqlite3"
 
 
 def cleanup_database() -> None:
-    for suffix in ("", "-shm", "-wal"):
+    for suffix in ("", "-shm", "-wal", "-journal"):
         Path(str(DB_PATH) + suffix).unlink(missing_ok=True)
 
 
@@ -191,10 +191,16 @@ def main() -> None:
             status, detail, _ = request(base, f"/transactions/{transaction['id']}")
             detail_text = detail.decode("utf-8")
             check(status == 200 and "解除关联" in detail_text, f"{label}没有显示实际关联操作")
+            if transaction["kind"] == "expense":
+                check("累计退款 ¥500.00" in detail_text and "实际支出 ¥700.00" in detail_text,
+                      "原支出详情没有显示累计退款和实际净支出")
             (EVIDENCE / label).write_bytes(detail)
         refund_detail = api(base, f"/api/transactions/{first_refund['id']}")
         check(refund_detail.get("linked_expense_id", refund_detail.get("transaction", {}).get("linked_expense_id")) == source["id"],
               "退款详情 API 没有回显关联关系")
+        expense_detail = api(base, f"/api/transactions/{source['id']}").get("transaction", {})
+        check(expense_detail.get("linked_refund_cents") == 50000 and expense_detail.get("net_expense_cents") == 70000,
+              "原支出详情 API 没有回显累计退款和实际净支出")
 
         api(base, f"/api/refund-links?refund_id={first_refund['id']}", "DELETE")
         unlinked = summary(base, "2026-01")

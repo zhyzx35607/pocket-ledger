@@ -242,7 +242,9 @@
         detail.append(node('p', '', `${candidate.category || '未分类'} · 原额 ${formatMoney(candidate.amount_cents)} · 已退 ${formatMoney(alreadyRefunded)} · 剩余 ${formatMoney(remaining)}`));
         const choose = node('button', 'primary-button', '关联');
         choose.type = 'button';
-        choose.disabled = remaining < cents(selectedRefund.amount_cents);
+        choose.disabled = candidate.can_link_refund == null
+          ? remaining < cents(selectedRefund.amount_cents)
+          : !candidate.can_link_refund;
         choose.title = choose.disabled ? '退款金额超过这笔支出的剩余金额' : '';
         choose.addEventListener('click', () => linkRefund(candidate));
         row.append(detail, choose);

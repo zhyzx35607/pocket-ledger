@@ -165,7 +165,8 @@ def main() -> None:
               "原始金额减去两次部分退款后净支出不正确")
         candidates = json_request(base, f"/api/candidates?refund_id={first_refund['id']}&q=%E5%92%96%E5%95%A1%E6%9C%BA")["candidates"]
         coffee = next(item for item in candidates if item["id"] == source["id"])
-        check(coffee["linked_refund_cents"] == 30000 and coffee["remaining_cents"] == 90000, "候选支出的已退和剩余金额不正确")
+        check(coffee["linked_refund_cents"] == 50000 and coffee["remaining_cents"] == 70000,
+              "候选支出的累计退款和实际剩余金额不正确")
 
         json_request(base, f"/api/refund-links?refund_id={first_refund['id']}", "DELETE")
         unlinked = json_request(base, "/api/summary?month=2026-01")

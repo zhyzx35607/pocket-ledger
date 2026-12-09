@@ -2,7 +2,7 @@
 
 import unittest
 
-from pocket_ledger.refund_links import calculate_summary, link_refund, unlink_refund
+from pocket_ledger.refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 
 
 class RefundLinksTests(unittest.TestCase):
@@ -34,6 +34,18 @@ class RefundLinksTests(unittest.TestCase):
         self.assertEqual(february["cashflow"]["refund_cents"], 30000)
         self.assertEqual(february["cashflow"]["income_cents"], 0)
         self.assertEqual(february["consumption"]["refund_cents"], 0)
+
+    def test_candidates_show_actual_refunds_and_allow_relinking_current_refund(self):
+        links = [
+            {"refund_id": 3, "expense_id": 1},
+            {"refund_id": 4, "expense_id": 1},
+        ]
+
+        candidate = search_candidates(self.transactions, links, 3)[0]
+
+        self.assertEqual(candidate["linked_refund_cents"], 50000)
+        self.assertEqual(candidate["remaining_cents"], 70000)
+        self.assertTrue(candidate["can_link_refund"])
 
     def test_split_refund_uses_original_split_categories(self):
         self.transactions[0]["amount_cents"] = 1000
