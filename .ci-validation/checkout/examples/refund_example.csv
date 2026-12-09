@@ -1,8 +1,0 @@
-id,date,description,category,kind,amount
-salary-jan,2026-01-05,一月工资,工资收入,income,5000.00
-coffee-maker,2026-01-12,咖啡机,家电,expense,1200.00
-groceries-jan,2026-01-18,日常采购,食品,expense,300.00
-refund-jan,2026-01-28,咖啡机部分退款,家电,refund,200.00
-salary-feb,2026-02-05,二月工资,工资收入,income,4000.00
-refund-feb,2026-02-08,咖啡机第二次退款,家电,refund,300.00
-cafe-feb,2026-02-14,咖啡馆,餐饮,expense,500.00
