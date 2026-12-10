@@ -94,10 +94,16 @@ def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
     budget_by_category = {str(item["category"]): item for item in budgets}
     with ledger._connection() as db:
         rows = db.execute(
-            "SELECT category FROM transactions WHERE category <> '' "
-            "UNION SELECT category FROM splits WHERE category <> '' "
-            "UNION SELECT category FROM budgets WHERE category <> '' "
-            "ORDER BY category"
+            "SELECT category, MAX(has_expense) AS has_expense FROM ("
+            "SELECT category, 1 AS has_expense FROM transactions "
+            "WHERE kind = 'expense' AND category <> '' "
+            "UNION ALL "
+            "SELECT s.category, 1 AS has_expense FROM splits s "
+            "JOIN transactions t ON t.id = s.transaction_id "
+            "WHERE t.kind = 'expense' AND s.category <> '' "
+            "UNION ALL "
+            "SELECT category, 0 AS has_expense FROM budgets WHERE category <> ''"
+            ") GROUP BY category ORDER BY category"
         ).fetchall()
     categories = []
     for row in rows:
@@ -122,6 +128,7 @@ def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
             "over_budget": bool(budget and budget["over_budget"]),
             "near_budget": bool(budget and budget["near_budget"]),
             "budgeted": budget is not None,
+            "has_expense": bool(row["has_expense"]),
             "status": budget["status"] if budget else "尚未设置月预算",
         })
     return {"month": month, "categories": categories, "budgets": budgets, "summary": summary}
@@ -1522,9 +1529,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 elif self.path == "/api/budgets":
                     month = _month(payload.get("month"))
                     category = str(payload.get("category", "")).strip()
-                    amount = float(payload.get("amount", 0))
-                    if not category or amount <= 0:
-                        raise ValueError("分类不能为空，预算金额必须大于零")
+                    amount = payload.get("amount", 0)
+                    if not category:
+                        raise ValueError("分类不能为空")
                     budget = category_budget_service.save_budget(ledger, month, category, amount)
                     self._send_json({"budget": budget})
                 else:

@@ -788,38 +788,22 @@ class Ledger:
             )
 
     def budgets(self, month: str) -> list[dict[str, object]]:
-        month = _month(month)
-        with self._connection() as db:
-            rows = db.execute(
-                "SELECT category, amount_cents FROM budgets WHERE month = ? ORDER BY category",
-                (month,),
-            ).fetchall()
-            spending_rows = db.execute(
-                """
-                SELECT category, SUM(amount_cents) AS spent_cents FROM (
-                    SELECT s.category, s.amount_cents
-                    FROM splits s JOIN transactions t ON t.id = s.transaction_id
-                    WHERE t.date LIKE ? AND t.amount_cents < 0
-                    UNION ALL
-                    SELECT t.category, -t.amount_cents
-                    FROM transactions t
-                    WHERE t.date LIKE ? AND t.amount_cents < 0
-                      AND NOT EXISTS (
-                          SELECT 1 FROM splits s WHERE s.transaction_id = t.id
-                      )
-                ) GROUP BY category
-                """,
-                (month + "-%", month + "-%"),
-            ).fetchall()
-        spent_by_category = {row["category"]: row["spent_cents"] for row in spending_rows}
-        result = []
-        for row in rows:
-            amount_cents = row["amount_cents"]
-            spent_cents = spent_by_category.get(row["category"], 0)
-            result.append({
-                "category": row["category"],
-                "amount": _money(amount_cents),
-                "spent": _money(spent_cents),
-                "progress": spent_cents / amount_cents,
-            })
-        return result
+        from pocket_ledger.category_budgets.service import monthly_progress
+
+        # Keep this established Ledger API in sync with the category-budget
+        # service. The shared calculation uses the same net expense figures as
+        # the monthly summary, including splits and linked refunds.
+        return [
+            {
+                "category": item["category"],
+                "amount": item["amount"],
+                "spent": item["spent"],
+                "progress": item["progress"],
+                "amount_cents": item["amount_cents"],
+                "spent_cents": item["spent_cents"],
+                "remaining": item["remaining"],
+                "remaining_cents": item["remaining_cents"],
+                "over_budget": item["over_budget"],
+            }
+            for item in monthly_progress(self, month)
+        ]

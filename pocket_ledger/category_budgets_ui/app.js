@@ -15,6 +15,10 @@ function esc(value) {
 function money(value) {
   return `¥${Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
 }
+function signedMoney(value) {
+  const amount = Number(value || 0);
+  return `${amount < 0 ? '−' : ''}${money(Math.abs(amount))}`;
+}
 function notify(message) {
   const box = $('message');
   box.textContent = message;
@@ -58,7 +62,8 @@ function chooseCategory(category) {
   window.scrollTo({top:0, behavior:'smooth'});
 }
 function render(data) {
-  categories = data.categories;
+  categories = data.categories.filter((item) => item.budgeted || item.has_expense || Number(item.expenses || 0) > 0);
+  $('category-options').innerHTML = categories.map((item) => `<option value="${esc(item.category)}"></option>`).join('');
   const budgeted = categories.filter((item) => item.budgeted);
   const totalBudget = budgeted.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const totalSpent = budgeted.reduce((sum, item) => sum + Number(item.spent || 0), 0);
@@ -71,10 +76,9 @@ function render(data) {
   $('budgetCount').textContent = `${budgeted.length} 个分类`;
   $('overCount').textContent = overCount ? `${overCount} 个分类已超支` : '尚无超支分类';
   $('category-count').textContent = `${categories.length} 个分类`;
-  $('category-options').innerHTML = categories.map((item) => `<option value="${esc(item.category)}"></option>`).join('');
 
   if (!categories.length) {
-    $('budgetList').innerHTML = '<p class="empty">还没有交易分类。先在账本中记录一笔收支，再为分类设置预算。</p>';
+    $('budgetList').innerHTML = '<p class="empty">还没有支出分类。先记录一笔支出，或直接输入分类名称预设预算。</p>';
     return;
   }
   $('budgetList').innerHTML = categories.map((item) => {
@@ -90,21 +94,21 @@ function render(data) {
       ? `<div class="progress-track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, Math.round(progress * 100)))}" aria-valuetext="${esc(progressText)}"><i class="${over?'over':near?'near':''}" style="width:${Math.min(100, Math.max(0, progress * 100))}%"></i></div>`
       : '<div class="progress-track empty-track"><i></i></div>';
     const actions = hasBudget
-      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}">删除</button>`
+      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}">取消预算</button>`
       : `<button class="text-button" type="button" data-set="${esc(item.category)}">设置预算</button>`;
     return `<article class="category-card ${over?'over':near?'near':''}">
       <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
       ${meter}
-      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${hasBudget ? `<span>${over?'预算额度':'月预算'} <strong>${money(item.amount)}</strong></span>` : ''}<a data-category-drilldown href="${href}">查看分类交易 →</a></div>
+      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${hasBudget ? `<span>月预算 <strong>${money(item.amount)}</strong></span><span>剩余额度 <strong class="${over?'over':''}">${signedMoney(left)}</strong></span>` : ''}<a data-category-drilldown href="${href}">查看分类交易 →</a></div>
     </article>`;
   }).join('');
   $('budgetList').querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => editBudget(button.dataset.edit, button.dataset.amount)));
   $('budgetList').querySelectorAll('[data-set]').forEach((button) => button.addEventListener('click', () => chooseCategory(button.dataset.set)));
   $('budgetList').querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', async () => {
-    if (!confirm(`删除「${button.dataset.delete}」在 ${month.value} 的月预算？`)) return;
+    if (!confirm(`取消「${button.dataset.delete}」在 ${month.value} 的月预算？`)) return;
     try {
       await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(button.dataset.delete)}`, {method:'DELETE'});
-      notify('预算已删除');
+      notify('预算已取消');
       if ($('category').value === button.dataset.delete) resetEdit();
       await refresh();
     } catch (error) { notify(error.message); }
