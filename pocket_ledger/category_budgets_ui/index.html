@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f5ef">
+  <title>分类月预算 · 口袋账本</title>
+  <link rel="stylesheet" href="/category-budgets/assets/style.css">
+  <script src="/category-budgets/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">口袋账本</a>
+    <nav aria-label="主导航"><a href="/">账本概览</a><a class="active" href="/category-budgets">分类月预算</a></nav>
+    <span class="local-tag">数据保存在本机</span>
+  </header>
+  <main>
+    <a class="back-link" href="/">← 返回个人账本</a>
+    <section class="intro">
+      <div><p class="eyebrow">按分类规划 · 按月追踪</p><h1>每一类开支，<br>都留好余地。</h1>
+        <p>根据本月真实交易查看消费进度，及时发现接近预算或已经超支的分类。</p></div>
+      <label class="month-picker">查看月份<input id="month" type="month" aria-label="查看月份"></label>
+    </section>
+
+    <section class="overview" aria-label="本月预算概览">
+      <article class="metric"><span>已设月预算</span><strong id="totalBudget">¥0.00</strong><small id="budgetCount">0 个分类</small></article>
+      <article class="metric"><span>预算分类已消费</span><strong id="totalSpent">¥0.00</strong><small>按真实交易扣除退款后计算</small></article>
+      <article class="metric" id="remainingMetric"><span>预算分类剩余</span><strong id="totalRemaining">¥0.00</strong><small id="overCount">尚无超支分类</small></article>
+    </section>
+
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+    <div class="workspace">
+      <section class="panel editor">
+        <div class="panel-heading"><div><p class="eyebrow" id="form-eyebrow">新建预算</p><h2 id="form-title">给分类设定月度额度</h2></div></div>
+        <form id="budget-form" class="stack-form">
+          <label>消费分类<input id="category" name="category" list="category-options" maxlength="80" placeholder="例如：餐饮" autocomplete="off" required><datalist id="category-options"></datalist></label>
+          <label>月预算金额（元）<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="2000.00" required></label>
+          <div class="form-actions"><button class="primary-button" id="save-budget">保存预算</button><button class="quiet-button" id="cancel-edit" type="button" hidden>取消修改</button></div>
+        </form>
+        <p class="form-note">每个月的预算分别保存；改动月份后可为该月单独设置额度。</p>
+      </section>
+
+      <section class="panel category-panel">
+        <div class="panel-heading"><div><p class="eyebrow">本月实际进度</p><h2>分类预算</h2></div><span class="count" id="category-count">0 个分类</span></div>
+        <div id="budgetList" class="category-list"><p class="empty">正在读取分类数据…</p></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

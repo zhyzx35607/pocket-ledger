@@ -38,6 +38,13 @@ jobs:
           cd "${RUNNER_TEMP:-/tmp}"
           "${TMPDIR:-/tmp}/venv/bin/python" -c \
             'from pathlib import Path; import pocket_ledger.annual_tax_summary_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装分类预算页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.category_budgets_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 分类月预算网页与命令行端到端冒烟
+        run: python3 scripts/smoke_category_budgets.py
       - name: 储蓄目标网页与重启恢复端到端冒烟
         run: python3 scripts/smoke_savings_goals.py
       - name: 聚餐旅行分摊与重启恢复端到端冒烟

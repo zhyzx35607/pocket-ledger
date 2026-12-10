@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from pocket_ledger.account_transfers import Ledger as AccountLedger
-from pocket_ledger.budget_envelopes.service import monthly_progress
+from pocket_ledger.category_budgets.service import monthly_progress
 from pocket_ledger.recurring_bills import Ledger
 from pocket_ledger.store import Ledger as TransactionLedger
 
@@ -389,13 +389,13 @@ def run_budget_command(args, db_path: str | Path) -> int:
     month = args.month or date.today().strftime("%Y-%m")
     action = getattr(args, "budget_action", None)
     if action in ("set", "create"):
-        from pocket_ledger.budget_envelopes.service import save_budget
+        from pocket_ledger.category_budgets.service import save_budget
 
         item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
         print(f"已保存 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
         return 0
     if action == "edit":
-        from pocket_ledger.budget_envelopes.service import save_budget
+        from pocket_ledger.category_budgets.service import save_budget
 
         budgets = TransactionLedger(db_path).budgets(month)
         if not any(item["category"] == args.category for item in budgets):
@@ -404,7 +404,7 @@ def run_budget_command(args, db_path: str | Path) -> int:
         print(f"已修改 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
         return 0
     if action in ("delete", "remove"):
-        from pocket_ledger.budget_envelopes.service import delete_budget
+        from pocket_ledger.category_budgets.service import delete_budget
 
         if not delete_budget(db_path, month, args.category):
             raise ValueError(f"{month} 尚未设置 {args.category} 分类预算")

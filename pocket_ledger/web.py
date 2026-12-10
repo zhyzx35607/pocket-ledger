@@ -24,7 +24,7 @@ from .transaction_splits_ui import render_transaction_detail
 from .spending_calendar import export_month_csv, month_data, transactions_for_date
 from .refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
-from .budget_envelopes import service as budget_service
+from .category_budgets import service as category_budget_service
 from .import_transactions import service as import_service
 from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
@@ -38,6 +38,49 @@ _IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions
 _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 _SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
 _ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_ui"
+_CATEGORY_BUDGETS_UI = Path(__file__).resolve().parent / "category_budgets_ui"
+
+
+def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
+    """按月汇总实际分类消费，并补齐没有本月交易或尚未设置预算的分类。"""
+    month = _month(month)
+    summary = ledger.summary(month)
+    category_totals = {str(item["category"]): item for item in summary["categories"]}
+    budgets = category_budget_service.monthly_progress(ledger, month)
+    budget_by_category = {str(item["category"]): item for item in budgets}
+    with ledger._connection() as db:
+        rows = db.execute(
+            "SELECT category FROM transactions WHERE category <> '' "
+            "UNION SELECT category FROM splits WHERE category <> '' "
+            "UNION SELECT category FROM budgets WHERE category <> '' "
+            "ORDER BY category"
+        ).fetchall()
+    categories = []
+    for row in rows:
+        category = str(row["category"])
+        total = category_totals.get(category, {})
+        budget = budget_by_category.get(category)
+        spent_cents = int(total.get("net_expense_cents", 0))
+        categories.append({
+            "month": month,
+            "category": category,
+            "income": total.get("income", 0),
+            "expenses": total.get("expenses", 0),
+            "refund_cents": int(total.get("refund_cents", 0)),
+            "net_expense_cents": spent_cents,
+            "spent_cents": spent_cents,
+            "spent": spent_cents / 100,
+            "amount_cents": budget["amount_cents"] if budget else None,
+            "amount": budget["amount"] if budget else None,
+            "remaining_cents": budget["remaining_cents"] if budget else None,
+            "remaining": budget["remaining"] if budget else None,
+            "progress": budget["progress"] if budget else None,
+            "over_budget": bool(budget and budget["over_budget"]),
+            "near_budget": bool(budget and budget["near_budget"]),
+            "budgeted": budget is not None,
+            "status": budget["status"] if budget else "尚未设置月预算",
+        })
+    return {"month": month, "categories": categories, "budgets": budgets, "summary": summary}
 
 
 def _account_id(value: object) -> int:
@@ -208,7 +251,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -216,15 +259,17 @@ _PAGE = r'''<!doctype html>
     <section class="panel"><div class="section-head"><h3>固定账单与未来安排</h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
     <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
     <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><button>保存收支</button></form></section>
-    <section class="lower"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
-      <aside class="side"><section class="panel"><h3>预算进度</h3><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
+    <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
+      <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
       <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
     </section>
   </main><div id="message" role="status"></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const month = $('month');
-month.value = new Date().toISOString().slice(0, 7);
+const initialQuery = new URLSearchParams(location.search);
+let requestedCategory = initialQuery.get('category') || '';
+month.value = initialQuery.get('month') || new Date().toISOString().slice(0, 7);
 const transactionForm = $('transactionForm');
 transactionForm.elements.date.value = new Date().toISOString().slice(0, 10);
 let timer;
@@ -239,14 +284,14 @@ async function api(path, options={}) {
 }
 async function refresh() {
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
-  const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value,q:$('search').value});
+  const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
   try {
     const [data,accountData]=await Promise.all([api('/api/dashboard?'+params),api('/api/accounts')]);
     $('income').textContent=money(data.summary.income); $('expenses').textContent=money(data.summary.expenses); $('net').textContent=money(data.summary.net);
     $('net').className=data.summary.net<0?'expense':'income';
     drawAccounts(accountData.accounts);
     drawTrend(data.trend); drawCategories(data.summary.categories,data.budgets); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts);
-    drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions);
+    drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions); requestedCategory='';
   } catch(error) { notice(error.message); }
 }
 function drawAccounts(accounts) {
@@ -267,7 +312,8 @@ function drawCategories(items,budgets) {
   $('categories').innerHTML=categories.filter(item=>item.net_expense>0).sort((a,b)=>b.net_expense-a.net_expense).map(item=>{
     const budget=budgetByCategory.get(item.category),progress=budget?Number(budget.progress):0;
     const over=progress>1,near=!over&&progress>=.8,status=over?'超出预算':near?`${Math.round(progress*100)}% 已用`:'';
-    return `<div class="category-row ${over?'over-budget':near?'near-budget':''}" title="支出总额 ${money(item.expenses)}，退款 ${money(Number(item.refund_cents||0)/100)}，净消费 ${money(item.net_expense)}"><span class="category-name">${esc(item.category)}${status?`<small class="budget-flag ${over?'over':''}">${status}</small>`:''}</span><div class="track"><div class="fill" style="width:${item.net_expense/max*100}%"></div></div><b>${money(item.net_expense)}</b></div>`;
+    const href=`/?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(item.category)}#transactions`;
+    return `<a class="category-row ${over?'over-budget':near?'near-budget':''}" href="${href}" data-category-drilldown title="支出总额 ${money(item.expenses)}，退款 ${money(Number(item.refund_cents||0)/100)}，净消费 ${money(item.net_expense)}"><span class="category-name">${esc(item.category)}${status?`<small class="budget-flag ${over?'over':''}">${status}</small>`:''}</span><div class="track"><div class="fill" style="width:${item.net_expense/max*100}%"></div></div><b>${money(item.net_expense)}</b></a>`;
   }).join('');
 }
 function drawTransactions(items) {
@@ -333,9 +379,9 @@ function drawRecurringBills(data,accounts) {
 }
 function drawCategoryFilter(categories,transactions) {
   const select=$('categoryFilter'), current=select.value;
-  const names=[...new Set([...categories.map(x=>x.category),...transactions.map(x=>x.category)].filter(Boolean))].sort();
+  const names=[...new Set([...categories.map(x=>x.category),...transactions.map(x=>x.category),requestedCategory].filter(Boolean))].sort();
   select.innerHTML='<option value="">全部分类</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
-  select.value=names.includes(current)?current:'';
+  select.value=names.includes(current)?current:(names.includes(requestedCategory)?requestedCategory:'');
 }
 function resetBudgetEdit(){const form=$('budgetForm');form.reset();form.elements.category.readOnly=false;form.querySelector('button[type="submit"],button:not([type])').textContent='设置';$('cancelBudgetEdit').hidden=true;}
 month.addEventListener('change',()=>{resetBudgetEdit();refresh();}); $('categoryFilter').addEventListener('change',refresh);
@@ -488,6 +534,30 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/category-budgets":
+                self._send_html((_CATEGORY_BUDGETS_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/category-budgets/assets/"):
+                name = parsed.path.removeprefix("/category-budgets/assets/")
+                resources = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_CATEGORY_BUDGETS_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/category-budgets":
+                try:
+                    month = _month(parse_qs(parsed.query).get("month", [None])[0])
+                    self._send_json(_category_budget_data(ledger, month))
+                except (ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
             if parsed.path == "/annual-tax-summary":
                 self._send_html((_ANNUAL_TAX_SUMMARY_UI / "index.html").read_text(encoding="utf-8"))
                 return
@@ -889,7 +959,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self._send_json({
                     "summary": ledger.summary(month),
                     "transactions": ledger.transactions(month=month, category=category, search=search),
-                    "budgets": budget_service.monthly_progress(ledger, month),
+                    "budgets": category_budget_service.monthly_progress(ledger, month),
                     "rules": ledger.rules(),
                     "trend": summaries,
                     "recurring_bills": {
@@ -1204,7 +1274,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     amount = float(payload.get("amount", 0))
                     if not category or amount <= 0:
                         raise ValueError("分类不能为空，预算金额必须大于零")
-                    budget = budget_service.save_budget(ledger, month, category, amount)
+                    budget = category_budget_service.save_budget(ledger, month, category, amount)
                     self._send_json({"budget": budget})
                 else:
                     self._send_json({"error": "未找到该接口"}, 404)
@@ -1280,7 +1350,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     query = parse_qs(parsed.query)
                     month = _month(query.get("month", [None])[0])
                     category = query.get("category", [""])[0]
-                    deleted = budget_service.delete_budget(ledger, month, category)
+                    deleted = category_budget_service.delete_budget(ledger, month, category)
                     self._send_json({"deleted": deleted})
                 except (TypeError, ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
