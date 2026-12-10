@@ -28,6 +28,7 @@ from .budget_envelopes import service as budget_service
 from .import_transactions import service as import_service
 from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
+from .annual_tax_summary import build_annual_summary, export_annual_csv
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
@@ -36,6 +37,7 @@ _SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
 _IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions_ui"
 _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 _SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
+_ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_ui"
 
 
 def _account_id(value: object) -> int:
@@ -206,7 +208,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -472,8 +474,61 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 ])
             return output.getvalue()
 
+        def _annual_summary(self, query: dict[str, list[str]]) -> dict:
+            raw_year = query.get("year", [str(date.today().year)])[0]
+            if not re.fullmatch(r"\d{4}", raw_year):
+                raise ValueError("年份须采用 YYYY 格式")
+            year = int(raw_year)
+            date(year, 1, 1)
+            category = query.get("category", [""])[0].strip() or None
+            kind = query.get("kind", [""])[0]
+            if kind not in ("", "income", "expense"):
+                raise ValueError("收支类型无效")
+            return build_annual_summary(ledger, year, category=category, kind=kind or None)
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/annual-tax-summary":
+                self._send_html((_ANNUAL_TAX_SUMMARY_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/annual-tax-summary/assets/"):
+                name = parsed.path.removeprefix("/annual-tax-summary/assets/")
+                resources = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_ANNUAL_TAX_SUMMARY_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/annual-tax-summary":
+                try:
+                    self._send_json(self._annual_summary(parse_qs(parsed.query)))
+                except (TypeError, ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            if parsed.path == "/annual-tax-summary.csv":
+                try:
+                    query = parse_qs(parsed.query)
+                    summary = self._annual_summary(query)
+                    output = io.StringIO(newline="")
+                    export_annual_csv(summary, output)
+                    body = output.getvalue().encode("utf-8-sig")
+                except (TypeError, ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="annual-tax-summary-{summary["year"]}.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parsed.path == "/savings-goals":
                 self._send_html((_SAVINGS_GOALS_UI / "index.html").read_text(encoding="utf-8"))
                 return

@@ -38,6 +38,84 @@ def _month_argument(value):
     return value
 
 
+def _year_argument(value):
+    if len(value) != 4 or not value.isascii() or not value.isdigit():
+        raise argparse.ArgumentTypeError("年份须采用 YYYY 格式")
+    try:
+        year = int(value)
+        date(year, 1, 1)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError("年份须为有效的 YYYY 日期") from exc
+    return year
+
+
+def add_annual_summary_command(commands) -> None:
+    """注册年度收支汇总及 CSV 导出命令。"""
+    command = commands.add_parser("annual-summary", help="按年度查看收入、支出与分类明细")
+    command.add_argument("--year", type=_year_argument, default=date.today().year, help="年份 YYYY，默认当前年")
+    command.add_argument("--category", help="仅查看指定分类")
+    command.add_argument("--kind", choices=("income", "expense"), help="仅查看收入或支出")
+    command.add_argument("--export", type=Path, metavar="路径", help="将筛选结果导出为 CSV")
+    _db_option(command)
+
+
+def run_annual_summary_command(args, db_path: str | Path) -> int:
+    """显示指定年度的真实交易汇总，并可导出同一筛选结果。"""
+    from pocket_ledger.annual_tax_summary import build_annual_summary, export_annual_csv
+
+    category = args.category.strip() if args.category is not None else None
+    if category == "":
+        raise ValueError("分类不能为空")
+    summary = build_annual_summary(
+        TransactionLedger(db_path), args.year, category=category, kind=args.kind
+    )
+    print(f"{summary['year']} 年收支汇总")
+    if category:
+        print(f"分类筛选：{category}")
+    if args.kind:
+        print(f"收支筛选：{'收入' if args.kind == 'income' else '支出'}")
+    print(f"收入合计 {_money(summary['income_cents'])}｜支出合计 {_money(summary['expense_cents'])}")
+    if "net_cents" in summary:
+        print(
+            f"到账退款 {_money(summary.get('refunds_cents', 0))}｜"
+            f"净现金流 {_money(summary['net_cents'])}"
+        )
+    if "net_expense_cents" in summary:
+        print(
+            f"消费（归原消费年度）｜已退款 {_money(summary.get('linked_refund_cents', 0))}｜"
+            f"待退款 {_money(summary.get('pending_refunds_cents', 0))}｜"
+            f"实际消费 {_money(summary['net_expense_cents'])}"
+        )
+    print("分类汇总（退款归原消费年度）：")
+    if summary["categories"]:
+        for item in summary["categories"]:
+            print(
+                f"{item['category']}｜收入 {_money(item['income_cents'])}｜"
+                f"支出 {_money(item['expense_cents'])}｜"
+                f"已退款 {_money(item.get('refund_cents', 0))}｜"
+                f"待退款 {_money(item.get('pending_refund_cents', 0))}｜"
+                f"实际消费 {_money(item.get('net_expense_cents', item['expense_cents']))}"
+            )
+    else:
+        print("暂无分类交易")
+    print("交易明细：")
+    kind_labels = {"income": "收入", "expense": "支出", "refund": "退款", "refund_pending": "待退款"}
+    if summary["transactions"]:
+        for item in summary["transactions"]:
+            kind = item.get("kind")
+            amount = abs(int(item["amount_cents"]))
+            print(
+                f"#{item['id']} {item['date']}｜{kind_labels.get(kind, kind or '交易')}｜"
+                f"{item['description']}｜{_money(amount)}｜{item['category']}"
+            )
+    else:
+        print("暂无交易")
+    if args.export:
+        export_annual_csv(summary, args.export)
+        print(f"CSV 已导出：{args.export}")
+    return 0
+
+
 def _db_option(parser):
     parser.add_argument("--db", type=Path, help="账本 SQLite 文件；默认使用口袋账本数据库")
 

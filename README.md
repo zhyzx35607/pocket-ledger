@@ -5,6 +5,7 @@
 ## 功能亮点
 
 - 通过 CSV 导入向导批量导入银行或支付平台账单；预览字段映射、金额方向、重复行和分类后写入交易，并可撤销整批导入。
+- 按年度汇总收入、支出和分类金额，可筛选年度交易明细并导出 CSV，便于自行核对报税资料。
 - 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
@@ -41,6 +42,33 @@ pocket-ledger transaction --help
 ```
 
 帮助和界面文案使用简体中文。也可通过 `--db 路径` 指定账本文件，方便在命令行与网页间共用独立的演示数据。
+
+## 年度收支汇总与报税核对
+
+从网页导航进入“年度汇总”，或使用 `pocket-ledger annual-summary` 按交易日期查看某一年度的收入、支出、分类汇总和交易明细。`--year YYYY` 指定年度，省略时使用当前年；`--category` 和 `--kind income|expense` 可筛选明细，`--export 路径` 会把当前筛选结果导出为 CSV。命令行与网页读取同一份本地账本数据。
+
+下面的示例在临时账本中录入工资、餐饮支出和交通支出，然后查看全年汇总，并导出餐饮支出清单。支出金额使用负数，收入使用正数：
+
+```bash
+annual_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本年度汇总-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-01-15 --description "工资" \
+  --amount 8000 --category 工资 --db "$annual_db"
+pocket-ledger transaction add --date 2026-02-03 --description "午餐" \
+  --amount -68.50 --category 餐饮 --db "$annual_db"
+pocket-ledger transaction add --date 2026-03-11 --description "地铁" \
+  --amount -12 --category 交通 --db "$annual_db"
+
+pocket-ledger annual-summary --year 2026 --db "$annual_db"
+pocket-ledger annual-summary --year 2026 --kind expense --category 餐饮 \
+  --export "${TMPDIR:-/tmp}/2026-餐饮支出.csv" --db "$annual_db"
+pocket-ledger serve --db "$annual_db"
+```
+
+第一条汇总命令会列出全年收入 8,000.00 元、支出 80.50 元，以及工资、餐饮和交通分类金额；第二条命令按支出和餐饮分类筛选明细并导出 CSV。启动网页后可在“年度汇总”页面选择年份及筛选条件，并查看相同账本中的汇总和交易记录。
+
+收入和支出按交易日期归入年度，支出合计保留原始支出金额。到账退款按到账日期年份单列，不计为收入；分类中的退款抵扣归回原支出日期及分类，拆分支出的退款按拆分金额比例分摊，待退款不抵扣。CSV 保留来源交易编号及来源金额；拆分交易会按分类展开，核对原交易时请按编号辨认，避免把重复列出的来源总额相加。转账和未确认的预计账单不计入收支。
+
+导出的清单以已有交易记录为依据，供个人整理和核对使用，不会判断收入或支出的税务性质，也不是正式纳税申报或税务建议；申报前请按适用规定自行核实。
 
 ## 分类月预算
 

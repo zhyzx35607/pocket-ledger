@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>年度报税清单 · 口袋账本</title>
+  <link rel="stylesheet" href="/annual-tax-summary/assets/style.css">
+  <script defer src="/annual-tax-summary/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">口袋账本</a>
+    <nav aria-label="主导航"><a href="/">收支概览</a><a class="active" href="/annual-tax-summary" aria-current="page">年度报税清单</a><a href="/spending-calendar">每日月历</a></nav>
+    <span class="local">数据保存在本机</span>
+  </header>
+  <main>
+    <section class="intro">
+      <div><p class="eyebrow">逐年整理，逐笔核对</p><h1>年度报税清单</h1><p class="subtitle">按年度和分类查看现有账本中的收入、支出及来源交易，导出清单后可自行核对。</p></div>
+      <a class="download" id="downloadCsv" href="/annual-tax-summary.csv">下载报税清单 CSV</a>
+    </section>
+    <section class="panel" aria-labelledby="filtersTitle">
+      <h2 id="filtersTitle">筛选年度交易</h2>
+      <form id="filters">
+        <label>统计年份<input id="year" name="year" type="number" min="1" max="9999" step="1" required></label>
+        <label>分类<select id="category" name="category"><option value="">全部分类</option></select></label>
+        <label>收支类型<select id="kind" name="kind"><option value="">全部收支</option><option value="income">收入</option><option value="expense">支出</option></select></label>
+        <button type="submit">查看汇总</button>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="cards" aria-label="年度收支汇总" aria-live="polite">
+      <article class="card"><span>收入合计</span><strong class="income" id="income">¥0.00</strong></article>
+      <article class="card"><span>支出合计</span><strong class="expense" id="expenses">¥0.00</strong></article>
+      <article class="card"><span>年内到账退款</span><strong class="income" id="refunds">¥0.00</strong></article>
+      <article class="card"><span>本年消费待退款</span><strong id="pendingRefunds">¥0.00</strong></article>
+      <article class="card"><span>收支净额</span><strong id="net">¥0.00</strong></article>
+      <article class="card"><span>本年消费已退款</span><strong class="income" id="linkedRefunds">¥0.00</strong></article>
+      <article class="card"><span>本年实际消费</span><strong class="expense" id="netExpenses">¥0.00</strong></article>
+      <article class="card"><span>明细条目</span><strong id="count">0 条</strong></article>
+    </section>
+    <section class="panel" aria-labelledby="categoryTitle">
+      <div class="section-heading"><h2 id="categoryTitle">分类汇总</h2><p id="scope"></p></div>
+      <p class="calculation-note">到账退款按到账日期计入现金流，收支净额＝收入＋到账退款－支出。下表的已退款、待退款按原消费年份归属；实际消费＝支出－已退款，待退款暂不扣减。</p>
+      <div class="table-wrap"><table><thead><tr><th>分类</th><th class="amount">收入（元）</th><th class="amount">支出（元）</th><th class="amount">已退款（元）</th><th class="amount">待退款（元）</th><th class="amount">实际消费（元）</th></tr></thead><tbody id="categoryRows"></tbody></table></div>
+    </section>
+    <section class="panel" aria-labelledby="transactionsTitle">
+      <div class="section-heading"><h2 id="transactionsTitle">来源交易明细</h2><p>点击交易编号核对原记录</p></div>
+      <div class="table-wrap"><table><thead><tr><th>交易编号</th><th>日期</th><th>摘要</th><th>分类</th><th>收支类型</th><th class="amount">金额（元）</th></tr></thead><tbody id="transactionRows"></tbody></table></div>
+    </section>
+    <footer><a href="/">返回收支概览</a><span>此清单用于整理和自行核对账本收支；应税金额及扣除项目请按适用规则确认。</span></footer>
+  </main>
+</body>
+</html>

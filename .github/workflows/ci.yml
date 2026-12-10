@@ -33,6 +33,11 @@ jobs:
           cd "${RUNNER_TEMP:-/tmp}"
           "${TMPDIR:-/tmp}/venv/bin/python" -c \
             'from pathlib import Path; import pocket_ledger.savings_goals_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装年度汇总页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.annual_tax_summary_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
       - name: 储蓄目标网页与重启恢复端到端冒烟
         run: python3 scripts/smoke_savings_goals.py
       - name: 聚餐旅行分摊与重启恢复端到端冒烟
@@ -57,6 +62,10 @@ jobs:
         run: python3 scripts/smoke_transaction_splits.py
       - name: 每日收支月历端到端冒烟
         run: python3 scripts/smoke_spending_calendar.py
+      - name: 年度收支分类汇总与 CSV 导出端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_annual_summary.py
       - name: 固定账单网页与命令行冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

@@ -10,10 +10,12 @@ from pocket_ledger import database
 from pocket_ledger.account_transfers.cli import add_account_transfer_commands, run_account_transfer_command
 from pocket_ledger.argparse_zh import SimplifiedChineseArgumentParser
 from pocket_ledger.cli import (
+    add_annual_summary_command,
     add_budget_commands,
     add_import_command,
     add_recurring_commands,
     run_budget_command,
+    run_annual_summary_command,
     run_import_command,
     run_recurring_command,
 )
@@ -34,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     add_account_transfer_commands(commands)
     add_recurring_commands(commands)
+    add_annual_summary_command(commands)
     add_budget_commands(commands)
     add_import_command(commands, _add_db_argument)
     add_split_commands(commands, _add_db_argument)
@@ -58,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_account_transfer_command(args, db_path)
         if args.command == "budget":
             return run_budget_command(args, db_path)
+        if args.command == "annual-summary":
+            return run_annual_summary_command(args, db_path)
         if args.command in {"bill", "transaction", "tx", "upcoming", "overview"}:
             return run_recurring_command(args, db_path)
         return run_split_command(args, db_path)
