@@ -9,6 +9,9 @@ from collections import defaultdict
 from typing import Any, Iterable, Mapping, Sequence
 
 
+REFUND_KINDS = {"refund", "refund_pending"}
+
+
 def _transactions_by_id(transactions: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
     return {str(transaction["id"]): transaction for transaction in transactions}
 
@@ -18,14 +21,16 @@ def _linked_amounts(
     links: Iterable[Mapping[str, Any]],
     *,
     excluding_refund_id: str | None = None,
+    kinds: set[str] | None = None,
 ) -> dict[str, int]:
     totals: dict[str, int] = defaultdict(int)
+    included_kinds = kinds or REFUND_KINDS
     for link in links:
         refund_id = str(link["refund_id"])
         if excluding_refund_id is not None and refund_id == excluding_refund_id:
             continue
         refund = transactions.get(refund_id)
-        if refund and refund.get("kind") == "refund":
+        if refund and refund.get("kind") in included_kinds:
             totals[str(link["expense_id"])] += int(refund["amount_cents"])
     return dict(totals)
 
@@ -44,7 +49,7 @@ def link_refund(
     refund_id, expense_id = str(refund_id), str(expense_id)
     refund = by_id.get(refund_id)
     expense = by_id.get(expense_id)
-    if not refund or refund.get("kind") != "refund":
+    if not refund or refund.get("kind") not in REFUND_KINDS:
         raise ValueError("请选择有效的退款记录")
     if not expense or expense.get("kind") != "expense":
         raise ValueError("退款只能关联到支出记录")
@@ -89,8 +94,14 @@ def search_candidates(
     refund_id = str(refund_id)
     refund = by_id.get(refund_id)
     query = query.strip().casefold()
-    linked = _linked_amounts(by_id, links)
-    available = _linked_amounts(by_id, links, excluding_refund_id=refund_id)
+    linked_paid = _linked_amounts(by_id, links, kinds={"refund"})
+    linked_pending = _linked_amounts(by_id, links, kinds={"refund_pending"})
+    available_paid = _linked_amounts(
+        by_id, links, excluding_refund_id=refund_id, kinds={"refund"}
+    )
+    available_pending = _linked_amounts(
+        by_id, links, excluding_refund_id=refund_id, kinds={"refund_pending"}
+    )
     candidates: list[dict[str, Any]] = []
     for transaction in transactions:
         if transaction.get("kind") != "expense":
@@ -102,18 +113,29 @@ def search_candidates(
             continue
         amount = int(transaction["amount_cents"])
         expense_id = str(transaction["id"])
-        linked_amount = linked.get(expense_id, 0)
-        remaining = max(0, amount - linked_amount)
-        available_remaining = max(0, amount - available.get(expense_id, 0))
+        paid_amount = linked_paid.get(expense_id, 0)
+        pending_amount = linked_pending.get(expense_id, 0)
+        linked_amount = paid_amount + pending_amount
+        available_paid_amount = available_paid.get(expense_id, 0)
+        available_pending_amount = available_pending.get(expense_id, 0)
+        available_amount = available_paid_amount + available_pending_amount
+        # Keep cash received distinct from pending claims. Both reserve the source
+        # expense's refund limit, while only received refunds reduce actual spending.
+        remaining = max(0, amount - paid_amount)
+        available_remaining = max(0, amount - available_amount)
         if available_remaining <= 0:
             continue
         candidate = dict(transaction)
-        candidate["linked_refund_cents"] = linked_amount
+        candidate["linked_refund_cents"] = paid_amount
+        candidate["pending_refund_cents"] = pending_amount
+        candidate["reserved_refund_cents"] = linked_amount
         candidate["remaining_cents"] = remaining
+        candidate["available_refund_cents"] = available_paid_amount
+        candidate["available_pending_refund_cents"] = available_pending_amount
         candidate["available_remaining_cents"] = available_remaining
         candidate["can_link_refund"] = bool(
             refund
-            and refund.get("kind") == "refund"
+            and refund.get("kind") in REFUND_KINDS
             and int(refund["amount_cents"]) > 0
             and int(refund["amount_cents"]) <= available_remaining
         )
@@ -130,9 +152,10 @@ def calculate_summary(
 ) -> dict[str, Any]:
     """计算指定月份现金流和按原消费月/分类归属的净消费。
 
-    月度现金流遵循退款实际到账日期。消费统计把已关联退款归回原支出月份和分类；
-    未关联退款不会扣减消费。普通收入始终与退款分列。若提供主账本的拆分行，
-    退款影响按原交易各分类的拆分金额比例分配。
+    月度现金流遵循退款实际到账日期。消费统计把已到账退款和待退款都归回原支出月份
+    和分类；只有已到账退款会扣减净消费，待退款单独展示且不进入现金流。未关联退款
+    不会扣减消费。普通收入始终与退款分列。若提供主账本的拆分行，退款影响按原交易
+    各分类的拆分金额比例分配。
     """
     by_id = _transactions_by_id(transactions)
     month = str(month)
@@ -173,34 +196,51 @@ def calculate_summary(
                 gross_by_category[category] += amount
 
     refunds_by_expense: dict[str, int] = defaultdict(int)
+    pending_by_expense: dict[str, int] = defaultdict(int)
     for link in links:
         refund_transaction = by_id.get(str(link["refund_id"]))
         expense_transaction = by_id.get(str(link["expense_id"]))
         if (
             refund_transaction
-            and refund_transaction.get("kind") == "refund"
+            and refund_transaction.get("kind") in REFUND_KINDS
             and expense_transaction
             and expense_transaction.get("kind") == "expense"
             and str(expense_transaction.get("date", ""))[:7] == month
         ):
-            refunds_by_expense[str(link["expense_id"])] += int(refund_transaction["amount_cents"])
+            target = refunds_by_expense if refund_transaction.get("kind") == "refund" else pending_by_expense
+            target[str(link["expense_id"])] += int(refund_transaction["amount_cents"])
 
-    refund_by_category: dict[str, int] = defaultdict(int)
-    for expense_id, refund_amount in refunds_by_expense.items():
-        source = by_id[expense_id]
-        categories = expense_categories(source)
+    def allocate(categories: Mapping[str, int], amount: int) -> dict[str, int]:
+        """用最大余数分摊整数分，类别合计始终等于实际退款额。"""
         total = sum(categories.values())
-        allocated = min(refund_amount, expense_amounts[expense_id])
-        # Apportion integer cents by largest remainder so category refunds always add
-        # back to the exact linked amount, independent of the number of split rows.
-        shares: list[tuple[str, int, int]] = []
-        for category, category_amount in categories.items():
-            cents, remainder = divmod(allocated * category_amount, total)
-            shares.append((category, cents, remainder))
+        if total <= 0:
+            return {}
+        allocated = min(amount, total)
+        shares = [
+            (category, *divmod(allocated * category_amount, total))
+            for category, category_amount in categories.items()
+        ]
         leftover = allocated - sum(cents for _, cents, _ in shares)
         shares.sort(key=lambda item: (-item[2], item[0]))
-        for index, (category, cents, _) in enumerate(shares):
-            refund_by_category[category] += cents + (1 if index < leftover else 0)
+        return {
+            category: cents + (1 if index < leftover else 0)
+            for index, (category, cents, _) in enumerate(shares)
+        }
+
+    refund_by_category: dict[str, int] = defaultdict(int)
+    pending_by_category: dict[str, int] = defaultdict(int)
+    for expense_id in refunds_by_expense.keys() | pending_by_expense.keys():
+        categories = expense_categories(by_id[expense_id])
+        paid = allocate(categories, refunds_by_expense.get(expense_id, 0))
+        # 待退款按已到账后的类别余额分摊，避免分币舍入让同一类别超退。
+        remaining_categories = {
+            category: amount - paid.get(category, 0)
+            for category, amount in categories.items()
+        }
+        pending = allocate(remaining_categories, pending_by_expense.get(expense_id, 0))
+        for category in categories:
+            refund_by_category[category] += paid.get(category, 0)
+            pending_by_category[category] += pending.get(category, 0)
 
     categories = []
     for category in sorted(gross_by_category):
@@ -210,9 +250,11 @@ def calculate_summary(
             "category": category,
             "gross_expense_cents": gross,
             "refund_cents": linked_refund,
+            "pending_refund_cents": pending_by_category.get(category, 0),
             "net_expense_cents": gross - linked_refund,
         })
     consumption_refund = sum(category["refund_cents"] for category in categories)
+    consumption_pending = sum(category["pending_refund_cents"] for category in categories)
     gross_expense = sum(gross_by_category.values())
     return {
         "month": month,
@@ -225,6 +267,7 @@ def calculate_summary(
         "consumption": {
             "gross_expense_cents": gross_expense,
             "refund_cents": consumption_refund,
+            "pending_refund_cents": consumption_pending,
             "net_expense_cents": gross_expense - consumption_refund,
         },
         "categories": categories,

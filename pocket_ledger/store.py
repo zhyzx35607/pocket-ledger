@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Iterator
 
-from pocket_ledger.refund_links import (
+from pocket_ledger.refund_linking import (
     calculate_summary as calculate_refund_summary,
     link_refund as calculate_refund_link,
     search_candidates as search_refund_candidates,
@@ -210,6 +210,7 @@ class Ledger:
     @staticmethod
     def _transaction_dict(row: sqlite3.Row, linked_expense_id: int | None = None) -> dict[str, object]:
         amount_cents = int(row["amount_cents"])
+        kind = row["kind"]
         return {
             "id": row["id"],
             "date": row["date"],
@@ -217,7 +218,8 @@ class Ledger:
             "amount": _money(amount_cents),
             "amount_cents": amount_cents,
             "category": row["category"],
-            "kind": row["kind"],
+            "kind": kind,
+            "status": "pending" if kind == "refund_pending" else "received" if kind == "refund" else None,
             "account_id": row["account_id"],
             "account_name": row["account_name"],
             "linked_expense_id": linked_expense_id,
@@ -341,10 +343,11 @@ class Ledger:
                 "收入": "income", "入账": "income", "income": "income", "in": "income",
                 "支出": "expense", "消费": "expense", "expense": "expense", "out": "expense",
                 "退款": "refund", "退货退款": "refund", "refund": "refund", "return": "refund",
+                "待退款": "refund_pending", "refund_pending": "refund_pending",
             }
             kind = aliases.get(kind.strip().casefold())
             if kind is None:
-                raise ValueError("交易类型须为 income、expense 或 refund")
+                raise ValueError("交易类型须为 income、expense、refund 或 refund_pending")
             if kind == "expense":
                 amount_cents = -abs(amount_cents)
             else:
@@ -368,6 +371,158 @@ class Ledger:
                 "account_id": account_id,
                 "kind": kind,
             }
+
+    def register_refund(
+        self,
+        expense_id: int | str,
+        amount_cents: int,
+        date: str | date | None = None,
+        description: str = "",
+        pending: bool = False,
+        account_id: int | None = None,
+        *,
+        tx_date: str | date | None = None,
+    ) -> dict[str, object]:
+        """从原支出直接登记到账或待到账退款，并在同一事务内建立关联。"""
+        expense_id = self._id(expense_id)
+        if isinstance(amount_cents, bool) or not isinstance(amount_cents, int) or amount_cents <= 0:
+            raise ValueError("退款金额须为大于零的整数分")
+        if not isinstance(pending, bool):
+            raise ValueError("待退款状态无效")
+        if date is not None and tx_date is not None:
+            raise ValueError("日期只能指定一次")
+        tx_date = tx_date if tx_date is not None else date
+        if tx_date is None:
+            tx_date = datetime.today().date()
+        if not isinstance(tx_date, str):
+            tx_date = tx_date.isoformat()
+        transaction_date = _parse_date(tx_date)
+        description = description.strip()
+        kind = "refund_pending" if pending else "refund"
+
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            expense = db.execute(
+                "SELECT id, description, category, account_id, kind FROM transactions WHERE id = ?",
+                (expense_id,),
+            ).fetchone()
+            if expense is None or expense["kind"] != "expense":
+                raise ValueError("退款只能关联到支出记录")
+            category = str(expense["category"] or UNCATEGORIZED)
+            if not description:
+                description = f"{expense['description']}退款"
+            if account_id is None:
+                account_id = expense["account_id"]
+            elif isinstance(account_id, bool) or not isinstance(account_id, int):
+                raise ValueError("账户编号须为整数")
+            if account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone():
+                raise ValueError(f"找不到账户：{account_id}")
+
+            cursor = db.execute(
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id, kind),
+            )
+            refund_id = int(cursor.lastrowid)
+            transactions, links = self._refund_state(db)
+            calculate_refund_link(transactions, links, str(refund_id), str(expense_id))
+            db.execute(
+                "INSERT INTO refund_links(refund_id, expense_id) VALUES (?, ?)",
+                (refund_id, expense_id),
+            )
+        return {
+            "id": refund_id,
+            "date": transaction_date,
+            "description": description,
+            "amount": _money(amount_cents),
+            "amount_cents": amount_cents,
+            "category": category,
+            "kind": kind,
+            "status": "pending" if pending else "received",
+            "account_id": account_id,
+            "linked_expense_id": expense_id,
+        }
+
+    def update_refund(
+        self,
+        refund_id: int | str,
+        *,
+        amount_cents: int | None = None,
+        tx_date: str | date | None = None,
+        date: str | date | None = None,
+        description: str | None = None,
+        pending: bool | None = None,
+        expense_id: int | str | None = None,
+    ) -> dict[str, object]:
+        """修改退款并重新校验目标支出的累计退款上限。"""
+        refund_id = self._id(refund_id)
+        if tx_date is not None and date is not None:
+            raise ValueError("日期只能指定一次")
+        tx_date = tx_date if tx_date is not None else date
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, t.account_id, r.expense_id "
+                "FROM transactions t LEFT JOIN refund_links r ON r.refund_id = t.id WHERE t.id = ?",
+                (refund_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"找不到退款：{refund_id}")
+            if row["kind"] not in ("refund", "refund_pending"):
+                raise ValueError("只能修改退款记录")
+            current_expense_id = row["expense_id"]
+            if current_expense_id is None and expense_id is None:
+                raise ValueError("退款尚未关联原支出")
+            target_expense_id = self._id(expense_id) if expense_id is not None else int(current_expense_id)
+            amount = abs(int(row["amount_cents"])) if amount_cents is None else amount_cents
+            if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+                raise ValueError("退款金额须为大于零的整数分")
+            if pending is not None and not isinstance(pending, bool):
+                raise ValueError("待退款状态无效")
+            new_kind = row["kind"]
+            if pending is not None:
+                new_kind = "refund_pending" if pending else "refund"
+            new_date = _parse_date(tx_date.isoformat() if not isinstance(tx_date, str) else tx_date) if tx_date is not None else row["date"]
+            new_description = row["description"] if description is None else description.strip()
+            if not new_description:
+                raise ValueError("交易说明不能为空")
+            db.execute(
+                "UPDATE transactions SET date = ?, description = ?, amount_cents = ?, kind = ? WHERE id = ?",
+                (new_date, new_description, amount, new_kind, refund_id),
+            )
+            transactions, links = self._refund_state(db)
+            calculate_refund_link(transactions, links, str(refund_id), str(target_expense_id))
+            db.execute(
+                "INSERT INTO refund_links(refund_id, expense_id) VALUES (?, ?) "
+                "ON CONFLICT(refund_id) DO UPDATE SET expense_id = excluded.expense_id",
+                (refund_id, target_expense_id),
+            )
+            return {
+                "id": refund_id,
+                "date": new_date,
+                "description": new_description,
+                "amount": _money(amount),
+                "amount_cents": amount,
+                "category": row["category"],
+                "kind": new_kind,
+                "status": "pending" if new_kind == "refund_pending" else "received",
+                "account_id": row["account_id"],
+                "linked_expense_id": target_expense_id,
+            }
+
+    def delete_refund(self, refund_id: int | str) -> bool:
+        """删除退款交易及其关联；支出和普通收入不能通过此接口删除。"""
+        refund_id = self._id(refund_id)
+        with self._connection() as db:
+            row = db.execute("SELECT kind FROM transactions WHERE id = ?", (refund_id,)).fetchone()
+            if row is None:
+                return False
+            if row["kind"] not in ("refund", "refund_pending"):
+                raise ValueError("只能删除退款记录")
+            cursor = db.execute("DELETE FROM transactions WHERE id = ?", (refund_id,))
+            return bool(cursor.rowcount)
 
     def transactions(
         self,
@@ -471,7 +626,7 @@ class Ledger:
             transaction = records.get(transaction_id)
             if transaction is None:
                 raise ValueError(f"找不到交易：{transaction_id}")
-            if transaction["kind"] == "refund":
+            if transaction["kind"] in ("refund", "refund_pending"):
                 expense_id = transaction["linked_expense_id"]
             elif transaction["kind"] == "expense":
                 expense_id = transaction_id
@@ -482,14 +637,25 @@ class Ledger:
                 item for item in records.values()
                 if item["kind"] == "refund" and item["linked_expense_id"] == expense_id
             ] if expense_id is not None else []
+            pending_refunds = [
+                item for item in records.values()
+                if item["kind"] == "refund_pending" and item["linked_expense_id"] == expense_id
+            ] if expense_id is not None else []
+            linked_refunds.sort(key=lambda item: (str(item["date"]), int(item["id"])))
+            pending_refunds.sort(key=lambda item: (str(item["date"]), int(item["id"])))
             refunded_cents = sum(int(item["amount_cents"]) for item in linked_refunds)
+            pending_cents = sum(int(item["amount_cents"]) for item in pending_refunds)
             original_cents = abs(int(linked_expense["amount_cents"])) if linked_expense else 0
         return {
             "transaction": transaction,
             "linked_expense": linked_expense,
             "linked_refunds": linked_refunds,
+            "pending_refunds": pending_refunds,
+            "original_expense_cents": original_cents,
             "linked_refund_cents": refunded_cents,
+            "pending_refund_cents": pending_cents,
             "remaining_net_expense_cents": max(0, original_cents - refunded_cents),
+            "refundable_cents": max(0, original_cents - refunded_cents - pending_cents),
         }
 
     def set_category(self, transaction_id: int, category: str) -> None:
@@ -528,6 +694,7 @@ class Ledger:
                 "income_cents": income_cents,
                 "gross_expense_cents": 0,
                 "refund_cents": 0,
+                "pending_refund_cents": 0,
                 "net_expense_cents": 0,
             }
             for category, income_cents in ordinary_income_by_category.items()
@@ -538,6 +705,7 @@ class Ledger:
                 "income_cents": category_data.get(category, {}).get("income_cents", 0),
                 "gross_expense_cents": int(item["gross_expense_cents"]),
                 "refund_cents": int(item["refund_cents"]),
+                "pending_refund_cents": int(item["pending_refund_cents"]),
                 "net_expense_cents": int(item["net_expense_cents"]),
             }
         income_cents = int(cashflow["income_cents"])
@@ -557,6 +725,7 @@ class Ledger:
                     "income": _money(values["income_cents"]),
                     "expenses": _money(values["gross_expense_cents"]),
                     "refund_cents": values["refund_cents"],
+                    "pending_refund_cents": values["pending_refund_cents"],
                     "net_expense_cents": values["net_expense_cents"],
                 }
                 for category, values in sorted(category_data.items())

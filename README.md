@@ -8,7 +8,7 @@
 - 导入收入、支出和退款 CSV；在交易详情关联退款，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
-- 将退款关联到原支出，支持一笔支出的多次部分退款；原始交易金额保持不变，统计中单独显示累计退款和实际支出。
+- 从消费详情登记多次部分退款或待退款；原金额保持不变，到账退款按实际日期进入现金流、抵扣则归回原消费月份，并单独显示待退款和实际支出。
 - 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
 - 按月为餐饮、交通等分类设置预算；首页显示已用金额、剩余额度和进度，接近或超过预算时突出提示，并可直接编辑或删除预算。
 - 创建周期支出和固定收入，支持每周、每月和每年周期；账单可编辑、暂停、恢复和删除，也可从已有交易复制信息。月末遇到缺少原定日期的月份时，该期顺延到当月最后一天，之后恢复原定日。
@@ -36,6 +36,7 @@ pocket-ledger serve
 pocket-ledger --help
 pocket-ledger account --help
 pocket-ledger transfer --help
+pocket-ledger transaction --help
 ```
 
 帮助和界面文案使用简体中文。也可通过 `--db 路径` 指定账本文件，方便在命令行与网页间共用独立的演示数据。
@@ -246,6 +247,28 @@ pocket-ledger import --undo "批次号" --db "$demo_db"
 
 也可以在网页导入完成页点击“撤销本次导入”。请先确认该批次号对应的导入记录；批次撤销会从账本删除该批次新增的交易，并同步更新相关月度和分类统计。
 
+## 登记退款和待退款
+
+在网页打开原消费详情，可登记已到账的全部或部分退款，也可登记尚未到账的待退款。退款记录始终关联原消费；详情会同时列出原金额、每笔到账记录、待退款记录、已退款、实际支出和还可登记金额。一个消费可分多次退款，登记或修改后统计会立即更新。
+
+命令行也可从原消费编号登记退款。下面用独立账本记录 2026 年 11 月的 300 元消费，分两次收到 80 元和 40 元退款，再记录 50 元待退款：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本退款-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-11-28 --description "外套" \
+  --amount -300 --category "服饰" --db "$demo_db"
+pocket-ledger transaction refund 1 --amount 80 --date 2026-11-30 --db "$demo_db"
+pocket-ledger transaction refund 1 --amount 40 --date 2026-12-03 --db "$demo_db"
+pocket-ledger transaction refund 1 --amount 50 --date 2026-12-04 --pending --db "$demo_db"
+pocket-ledger transaction detail 1 --db "$demo_db"
+pocket-ledger transaction summary --month 2026-11 --db "$demo_db"
+pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
+```
+
+11 月的现金流支出为 300 元、到账退款为 80 元，净现金流为 -220 元；消费统计原额 300 元、已退款 120 元、待退款 50 元、实际支出 180 元。12 月现金流记录实际到账的 40 元退款，净现金流为 40 元；这笔退款仍抵扣 11 月消费，12 月消费不变。待退款尚未到账，不进入任何月份的现金流，也不会提前降低实际支出。若待退款已到账，请用 `pocket-ledger transaction refund-edit 退款编号 --status received --date 实际到账日期 --db "$demo_db"` 更新原记录；不要重复登记一笔退款。详情编号可以填原消费编号或任一退款编号。
+
+退款抵扣归原消费发生月份，现金流按退款实际到账月份计算，页面会标明跨月退款所关联的消费月份。普通收入与退款流入分别统计；待退款单独展示，既不算现金流入，也不计入已退款金额。每笔退款修改到账状态、日期或金额后，现金流、原消费月份和分类实际支出会随之重算。
+
 ## 退款 CSV 导入与关联
 
 先用一个新建的演示账本启动网页，再打开退款关联页导入 CSV：
@@ -350,6 +373,12 @@ python3 scripts/smoke_transaction_splits.py
 python3 scripts/smoke_refund_ledger.py
 ```
 
+运行退款关联主账本的真实 CLI 与重启冒烟流程。它使用本地 SQLite 账本验证跨月消费、分次退款、待退款保存、到账状态修改，以及月度现金流与实际消费统计：
+
+```bash
+python3 scripts/smoke_refund_linking.py
+```
+
 完整 CI 还会执行以下检查：
 
 ```bash
@@ -364,6 +393,7 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
 python3 scripts/smoke_refund_ledger.py
+python3 scripts/smoke_refund_linking.py
 python3 scripts/smoke_transaction_splits.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py

@@ -910,6 +910,33 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     status = 404 if "找不到" in str(error) else 400
                     self._send_json({"error": str(error) or "请求内容格式错误"}, status)
                 return
+            refund_match = re.fullmatch(r"/api/transactions/(\d+)/refunds", path)
+            if refund_match:
+                try:
+                    payload = self._read_json()
+                    status = payload.get("status", "received")
+                    if status not in {"received", "pending"}:
+                        raise ValueError("退款状态须为到账或待退款")
+                    raw_account_id = payload.get("account_id")
+                    saved = ledger.register_refund(
+                        int(refund_match.group(1)),
+                        parse_money(payload.get("amount", "")),
+                        date=payload.get("date"),
+                        description=str(payload.get("description") or ""),
+                        pending=status == "pending",
+                        account_id=(
+                            _account_id(raw_account_id)
+                            if raw_account_id not in (None, "") else None
+                        ),
+                    )
+                    self._send_json({
+                        "refund": saved,
+                        "refund_detail": ledger.refund_detail(int(saved["id"])),
+                    }, 201)
+                except (KeyError, TypeError, ValueError, OverflowError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                    message = str(error) or "请求内容格式错误"
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             if path == "/api/transactions":
                 try:
                     payload = self._read_json()
@@ -1034,6 +1061,35 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
                 self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
 
+        def do_PATCH(self) -> None:
+            path = urlparse(self.path).path
+            match = re.fullmatch(r"/api/transactions/(\d+)", path)
+            if not match:
+                self._send_json({"error": "未找到该接口"}, 404)
+                return
+            try:
+                payload = self._read_json()
+                fields = {}
+                if "amount" in payload:
+                    fields["amount_cents"] = parse_money(payload["amount"])
+                if "date" in payload:
+                    fields["date"] = payload["date"]
+                if "description" in payload:
+                    fields["description"] = str(payload["description"] or "")
+                if "status" in payload:
+                    status = payload["status"]
+                    if status not in {"received", "pending"}:
+                        raise ValueError("退款状态须为到账或待退款")
+                    fields["pending"] = status == "pending"
+                refund = ledger.update_refund(int(match.group(1)), **fields)
+                self._send_json({
+                    "refund": refund,
+                    "refund_detail": ledger.refund_detail(int(refund["id"])),
+                })
+            except (KeyError, TypeError, ValueError, OverflowError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                message = str(error) or "请求内容格式错误"
+                self._send_json({"error": message}, 404 if "找不到" in message else 400)
+
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             member_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/members/([^/]+)", parsed.path)
@@ -1074,6 +1130,18 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     self._send_json({"ok": True})
                 except ValueError as error:
                     self._send_json({"error": str(error)}, 404 if "找不到" in str(error) else 400)
+                return
+            refund_match = re.fullmatch(r"/api/transactions/(\d+)", parsed.path)
+            if refund_match:
+                try:
+                    deleted = ledger.delete_refund(int(refund_match.group(1)))
+                    if not deleted:
+                        self._send_json({"error": f"找不到退款：{refund_match.group(1)}"}, 404)
+                    else:
+                        self._send_json({"ok": True})
+                except ValueError as error:
+                    message = str(error)
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
                 return
             if urlparse(self.path).path == "/api/refund-links":
                 conn = _refund_connection(db_path)

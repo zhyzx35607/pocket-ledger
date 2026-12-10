@@ -15,18 +15,20 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
     if raw_amount >= 0:
         detail = (refund_detail or {}).get("transaction", {})
         kind = detail.get("kind", "income")
-        kind_label = {"income": "收入", "refund": "退款"}.get(kind, "交易")
+        kind_label = {"income": "收入", "refund": "已到账退款", "refund_pending": "待退款"}.get(kind, "交易")
         linked_expense = (refund_detail or {}).get("linked_expense")
-        if kind == "refund" and linked_expense:
+        if kind in {"refund", "refund_pending"} and linked_expense:
+            status_label = "待到账" if kind == "refund_pending" else "已到账"
             relationship = (
-                '<p>关联原支出：<a href="/transactions/{}">{} · {} · ¥{:.2f}</a></p>'
+                '<p>状态：{}；关联原消费：<a href="/transactions/{}">{} · {} · ¥{:.2f}</a></p>'
             ).format(
+                status_label,
                 int(linked_expense["id"]), escape(str(linked_expense["date"])),
                 escape(str(linked_expense["description"])),
                 abs(int(linked_expense["amount_cents"])) / 100,
             )
-        elif kind == "refund":
-            relationship = "<p>尚未关联原支出。</p>"
+        elif kind in {"refund", "refund_pending"}:
+            relationship = "<p>这笔退款尚未关联原消费。</p>"
         else:
             relationship = ""
         return f'''<!doctype html>
@@ -34,7 +36,7 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
 <style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}}}</style></head>
 <body><main><p><a href="/spending-calendar">← 返回收支日历</a> · <a href="/">返回账本</a></p>
 <section><h1>{kind_label}详情</h1><dl><dt>摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>分类</dt><dd>{escape(str(category))}</dd><dt>金额</dt><dd>¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
-{f'<section><h2>退款关联</h2>{relationship}</section>' if kind == "refund" else ''}
+{f'<section><h2>退款关联</h2>{relationship}</section>' if kind in {"refund", "refund_pending"} else ''}
 </main></body></html>'''
     bill_link = (
         f'<p><a class="button secondary" href="/bills?from_transaction={tx_id}">从此交易创建固定账单</a></p>'

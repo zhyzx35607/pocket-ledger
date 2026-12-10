@@ -1,4 +1,4 @@
-"""固定账单与手动交易的命令行注册和执行逻辑。"""
+"""固定账单、交易录入和退款的命令行注册与执行逻辑。"""
 
 import argparse
 from datetime import date
@@ -8,6 +8,7 @@ from pathlib import Path
 from pocket_ledger.account_transfers import Ledger as AccountLedger
 from pocket_ledger.budget_envelopes.service import monthly_progress
 from pocket_ledger.recurring_bills import Ledger
+from pocket_ledger.store import Ledger as TransactionLedger
 
 _CADENCE_LABEL = {"weekly": "每周", "monthly": "每月", "yearly": "每年"}
 
@@ -65,6 +66,26 @@ def add_recurring_commands(commands):
     _db_option(add_tx)
     list_tx = actions.add_parser("list", help="查看真实交易")
     _db_option(list_tx)
+    detail_tx = actions.add_parser("detail", help="查看原消费、到账退款与待退款明细")
+    detail_tx.add_argument("id", type=int, metavar="交易编号", help="可填原消费或退款记录编号")
+    _db_option(detail_tx)
+    refund_tx = actions.add_parser("refund", help="从一笔消费登记全部或部分退款")
+    refund_tx.add_argument("expense_id", type=int, metavar="原消费编号", help="原消费交易编号")
+    refund_tx.add_argument("--amount", required=True, type=_cents, help="退款金额（元），填写正数，例如 80.00")
+    refund_tx.add_argument("--date", required=True, help="到账日期；待退款填写登记日期，例如 2026-12-08")
+    refund_tx.add_argument("--description", default="", help="退款说明；省略时按原消费生成")
+    refund_tx.add_argument("--pending", action="store_true", help="登记尚未到账的待退款，不计入现金流或抵扣实际支出")
+    _db_option(refund_tx)
+    edit_refund = actions.add_parser("refund-edit", help="修改退款金额、日期、说明或到账状态")
+    edit_refund.add_argument("id", type=int, metavar="退款编号", help="退款记录编号")
+    edit_refund.add_argument("--amount", type=_cents, help="修改后的退款金额（元），填写正数")
+    edit_refund.add_argument("--date", help="修改后的日期；确认到账时填写实际到账日期")
+    edit_refund.add_argument("--description", help="修改后的退款说明")
+    edit_refund.add_argument("--status", choices=("received", "pending"), help="received 已到账；pending 待退款")
+    _db_option(edit_refund)
+    summary_tx = actions.add_parser("summary", help="分别查看月度现金流、退款抵扣与实际消费")
+    summary_tx.add_argument("--month", help="月份 YYYY-MM，默认当前月；退款抵扣归原消费月份")
+    _db_option(summary_tx)
 
     bill = commands.add_parser("bill", help="管理固定账单")
     bill_actions = bill.add_subparsers(dest="bill_action", required=True)
@@ -265,6 +286,42 @@ def run_budget_command(args, db_path: str | Path) -> int:
     return 0
 
 
+def print_refund_detail(detail: dict) -> None:
+    """以交易为入口查看原消费、到账退款和待退款记录。"""
+    transaction = detail["transaction"]
+    expense = detail.get("linked_expense")
+    if expense is None and transaction.get("kind") == "expense":
+        expense = transaction
+    if expense is None:
+        print(
+            f"交易 #{transaction['id']}｜{transaction['date']}｜{transaction['description']}｜"
+            f"{_money(transaction['amount_cents'])}"
+        )
+        return
+
+    print(
+        f"原消费 #{expense['id']}｜{expense['date']}｜{expense['description']}｜"
+        f"{_money(abs(expense['amount_cents']))}｜{expense['category']}"
+    )
+    for refund in detail.get("linked_refunds", []):
+        print(
+            f"到账退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
+            f"{_money(refund['amount_cents'])}"
+        )
+    for refund in detail.get("pending_refunds", []):
+        print(
+            f"待退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
+            f"{_money(refund['amount_cents'])}"
+        )
+    print(
+        f"原金额 {_money(detail['original_expense_cents'])}｜"
+        f"已到账 {_money(detail['linked_refund_cents'])}｜"
+        f"待退款 {_money(detail['pending_refund_cents'])}｜"
+        f"实际支出 {_money(detail['remaining_net_expense_cents'])}｜"
+        f"还可登记 {_money(detail['refundable_cents'])}"
+    )
+
+
 def run_recurring_command(args, db_path: str | Path) -> int:
     """执行已注册的固定账单或交易命令。"""
     ledger = Ledger(db_path)
@@ -276,10 +333,61 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 tx_date, args.description, args.amount, args.category, args.account
             )
             print(f"已记录真实交易 #{transaction['id']}：{args.description}，{_money(args.amount)}")
-        else:
+        elif args.transaction_action == "list":
             for item in AccountLedger(db_path).transactions():
                 account = item["account_name"] or "未归属"
                 print(f"#{item['id']} {item['date']}｜{item['description']}｜{_money(item['amount_cents'])}｜{item['category']}｜{account}")
+        elif args.transaction_action == "refund":
+            ledger = TransactionLedger(db_path)
+            refund = ledger.register_refund(
+                args.expense_id, args.amount, tx_date=args.date,
+                pending=args.pending,
+                description=args.description,
+            )
+            state = "待退款" if refund.get("status") == "pending" else "已到账"
+            print(f"已登记{state} #{refund['id']}：{_money(refund['amount_cents'])}，原消费 #{args.expense_id}")
+            print_refund_detail(ledger.refund_detail(refund["id"]))
+        elif args.transaction_action == "refund-edit":
+            changes = {
+                "amount_cents": args.amount,
+                "tx_date": args.date,
+                "description": args.description,
+            }
+            changes = {key: value for key, value in changes.items() if value is not None}
+            if args.status is not None:
+                changes["pending"] = args.status == "pending"
+            if not changes:
+                raise ValueError("请至少指定一个要修改的退款字段")
+            ledger = TransactionLedger(db_path)
+            refund = ledger.update_refund(args.id, **changes)
+            state = "待退款" if refund.get("status") == "pending" else "已到账"
+            print(f"已更新退款 #{args.id}：{_money(refund['amount_cents'])}，{state}，日期 {refund['date']}")
+            print_refund_detail(ledger.refund_detail(refund["id"]))
+        elif args.transaction_action == "detail":
+            print_refund_detail(TransactionLedger(db_path).refund_detail(args.id))
+        elif args.transaction_action == "summary":
+            month = args.month or date.today().strftime("%Y-%m")
+            summary = TransactionLedger(db_path).summary(month)
+            cashflow = summary["cashflow"]
+            consumption = summary["consumption"]
+            print(f"{month} 月度现金流（按发生日期）")
+            print(
+                f"普通收入 {_money(cashflow['income_cents'])}｜到账退款 {_money(cashflow['refund_cents'])}｜"
+                f"总支出 {_money(abs(cashflow['expense_cents']))}｜净现金流 {_money(cashflow['net_cents'])}"
+            )
+            print(
+                f"消费（归原消费月份）原额 {_money(consumption['gross_expense_cents'])}｜"
+                f"已退款 {_money(consumption['refund_cents'])}｜"
+                f"待退款 {_money(consumption['pending_refund_cents'])}｜"
+                f"实际支出 {_money(consumption['net_expense_cents'])}"
+            )
+            for item in summary["categories"]:
+                print(
+                    f"{item['category']}｜原消费 {item['expenses']}｜"
+                    f"已退款 {_money(item['refund_cents'])}｜"
+                    f"待退款 {_money(item['pending_refund_cents'])}｜"
+                    f"实际支出 {_money(item['net_expense_cents'])}"
+                )
         return 0
 
     if args.command == "bill":
