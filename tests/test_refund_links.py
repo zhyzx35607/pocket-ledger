@@ -1,8 +1,11 @@
 """少量退款金额核心回归测试。"""
 
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
 
 from pocket_ledger.refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
+from pocket_ledger.store import Ledger, parse_money
 
 
 class RefundLinksTests(unittest.TestCase):
@@ -61,6 +64,47 @@ class RefundLinksTests(unittest.TestCase):
         self.assertEqual(categories["食品"]["refund_cents"], 200)
         self.assertEqual(categories["家电"]["refund_cents"], 133)
         self.assertEqual(summary["consumption"]["net_expense_cents"], 667)
+
+
+class MainLedgerRefundTests(unittest.TestCase):
+    def test_partial_received_and_pending_refunds_survive_restart_and_edit(self):
+        with TemporaryDirectory() as directory:
+            db_path = Path(directory) / "ledger.sqlite3"
+            ledger = Ledger(db_path)
+            expense = ledger.add_transaction(
+                "2026-11-30", "跨月消费", -parse_money("300"), "家电"
+            )
+            first = ledger.register_refund(
+                expense["id"], parse_money("80"), date="2026-12-02"
+            )
+            second = ledger.register_refund(
+                expense["id"], parse_money("40"), date="2026-12-05"
+            )
+            pending = ledger.register_refund(
+                expense["id"], parse_money("25"), date="2026-12-07", pending=True
+            )
+            with self.assertRaisesRegex(ValueError, "累计退款"):
+                ledger.register_refund(
+                    expense["id"], parse_money("156"), date="2026-12-08"
+                )
+
+            november = ledger.summary("2026-11")
+            december = ledger.summary("2026-12")
+            self.assertEqual(november["consumption"], {
+                "gross_expense_cents": 30000, "refund_cents": 12000,
+                "pending_refund_cents": 2500, "net_expense_cents": 18000,
+            })
+            self.assertEqual(december["cashflow"]["refund_cents"], 12000)
+            self.assertEqual(december["consumption"]["gross_expense_cents"], 0)
+            self.assertEqual(december["cashflow"]["net_cents"], 12000)
+
+            reopened = Ledger(db_path)
+            detail = reopened.refund_detail(expense["id"])
+            self.assertEqual([item["id"] for item in detail["linked_refunds"]], [first["id"], second["id"]])
+            self.assertEqual(detail["pending_refunds"][0]["id"], pending["id"])
+            reopened.update_refund(second["id"], amount_cents=parse_money("50"))
+            self.assertEqual(reopened.summary("2026-11")["consumption"]["net_expense_cents"], 17000)
+            self.assertEqual(reopened.summary("2026-12")["cashflow"]["refund_cents"], 13000)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 ## 功能亮点
 
 - 通过 CSV 导入向导批量导入银行或支付平台账单；预览字段映射、金额方向、重复行和分类后写入交易，并可撤销整批导入。
-- 导入收入、支出和退款 CSV；在交易详情关联退款，并按月份查看现金流与分类消费。
+- 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
 - 从消费详情登记多次部分退款或待退款；原金额保持不变，到账退款按实际日期进入现金流、抵扣则归回原消费月份，并单独显示待退款和实际支出。
@@ -269,29 +269,16 @@ pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 
 退款抵扣归原消费发生月份，现金流按退款实际到账月份计算，页面会标明跨月退款所关联的消费月份。普通收入与退款流入分别统计；待退款单独展示，既不算现金流入，也不计入已退款金额。每笔退款修改到账状态、日期或金额后，现金流、原消费月份和分类实际支出会随之重算。
 
-## 退款 CSV 导入与关联
+## 可选：导入退款 CSV 并关联原消费
 
-先用一个新建的演示账本启动网页，再打开退款关联页导入 CSV：
+日常退款直接在原消费详情中登记。若要整理已存在的退款 CSV，可在新建账本中打开退款关联页导入：
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-refunds-XXXXXX.sqlite3")"
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000/refund-links>，选择并导入 [`examples/refund_example.csv`](examples/refund_example.csv)。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。金额最多精确到分。示例账单包含两笔普通收入、三笔支出，以及同一笔购物支出的两次部分退款，其中第二笔退款在次月到账。
-
-导入示例后，在 `/refund-links` 的交易列表中找到一月“咖啡机部分退款”，点击“搜索并关联原支出”，搜索并选择“咖啡机”；再把二月“咖啡机第二次退款”关联到同一笔支出。也可以从主账本交易明细打开退款详情进行关联；需要撤销时，在退款记录旁或退款详情中点击“解除关联”。原支出金额保持 1,200 元，累计退款为 500 元，实际支出为 700 元。关联前一月消费统计为 1,500 元；关联后是一月 1,000 元，其中“家电”净支出 700 元、“食品”300 元。二月的 300 元退款仍按到账日期计入二月现金流的退款流入，但消费统计留在一月原支出中，不会把退款再算作普通收入或扣减二月消费。
-
-消费统计的退款抵扣只针对已关联退款；未关联退款仍会作为退款流入出现在现金流中，但不会猜测其原支出。未拆分交易按原分类抵扣；已拆分交易按原支出的分类金额比例分配退款，分配结果精确到分且合计等于退款金额。
-
-下表展示示例账单在两笔退款都关联后的口径。关联和解除关联只改变消费抵扣，现金流始终按实际到账、付款日期计算。
-
-| 月份 | 普通收入 | 退款流入 | 实际付款 | 净现金流 | 关联前消费 | 关联后净消费 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2026 年 1 月 | 5,000 元 | 200 元 | 1,500 元 | 3,700 元 | 1,500 元 | 1,000 元 |
-| 2026 年 2 月 | 4,000 元 | 300 元 | 500 元 | 3,800 元 | 500 元 | 500 元 |
-
-解除一月 200 元退款的关联后，一月累计退款抵扣变为 300 元、净消费恢复为 1,200 元；重新关联后恢复为 1,000 元。两个月的净现金流始终分别为 3,700 元和 3,800 元。
+打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
 
 ## 把一笔超市消费拆到多个分类
 
@@ -367,16 +354,10 @@ python3 -m unittest tests.test_budget_envelopes -v
 python3 scripts/smoke_transaction_splits.py
 ```
 
-运行主账本退款关联验收流程。它通过 README 中的启动方式运行真实应用，保存实际返回的页面，并调用服务接口导入原创示例账单、关联与解除退款；流程核对关联前后的一月、二月现金流和分类净支出，重启后确认关联仍保存，并导出 CSV。页面、汇总、验收记录和导出文件保存在 `artifacts/refunds/`：
+运行主账本退款关联真实网页冒烟流程。它使用临时 SQLite 账本启动网页服务，录入 2026 年 11 月的 300 元消费，分两次登记 80 元和 40 元到账退款及 25 元待退款；重启后检查退款关系和待退款状态，修改退款金额后再核对现金流与实际支出。流程结束时会清理临时账本：
 
 ```bash
 python3 scripts/smoke_refund_ledger.py
-```
-
-运行退款关联主账本的真实 CLI 与重启冒烟流程。它使用本地 SQLite 账本验证跨月消费、分次退款、待退款保存、到账状态修改，以及月度现金流与实际消费统计：
-
-```bash
-python3 scripts/smoke_refund_linking.py
 ```
 
 完整 CI 还会执行以下检查：
@@ -393,7 +374,6 @@ PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
   "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
 python3 scripts/smoke_refunds.py
 python3 scripts/smoke_refund_ledger.py
-python3 scripts/smoke_refund_linking.py
 python3 scripts/smoke_transaction_splits.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
@@ -402,4 +382,4 @@ POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
 ```
 
-这些命令在安装后的真实主 CLI 上运行账户转账演示及网页冒烟流程；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。退款网页验收的页面 HTML、检查用汇总、验收记录及 CSV 导出保存在 `artifacts/refunds/`。
+这些命令在安装后的真实主 CLI 上运行账户转账演示及网页冒烟流程；在本地单独运行账户转账演示时，可传入任意 SQLite 文件路径。
