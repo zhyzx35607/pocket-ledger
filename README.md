@@ -18,6 +18,7 @@
 - 创建周期支出和固定收入，支持每周、每月和每年周期；账单可编辑、停用、恢复和删除，也可从已有交易复制信息。月末遇到缺少原定日期的月份时，该期顺延到当月最后一天，之后恢复原定日。
 - 按月份查看账单日期、金额、分类及待支付、即将到期、逾期、已支付或已跳过状态；首页还会列出未来三十天的账单。预计金额不会提前写入真实收支。
 - 可单次跳过账期并在后续重开。确认付款时可修改实际金额、交易日期、账户和分类，生成并关联真实交易，月度支出随之更新；同一期不会重复记账。网页和命令行共用本地账本数据。
+- 在月度概览查看周期账单与已记录交易对余额的逐日影响，按日期核对计划收入、计划支出、实际交易和预测余额；已支付账单通过关联的真实交易计算，不会重复计入。
 
 ## 安装与运行
 
@@ -291,6 +292,37 @@ pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
 pocket-ledger transaction list --db "$demo_db"
 pocket-ledger bill history --db "$demo_db"
 ```
+
+## 月度现金流预测
+
+首页的“本月余额预测”会按所选月份逐日列出实际交易和计划账单，并显示月初余额、计划收入、计划支出及预计月末余额。预测从现有账本余额开始：汇总账户期初余额和所选月份之前的真实交易，再按日期应用本月真实交易及尚未支付、未跳过的周期账单。已支付账单只通过关联的真实交易计入一次；跳过或暂停的账单不作为计划收支。计划账单只是预测项目，不会写入交易记录或改写账本数据。
+
+命令行也可查看同一逐日预测。下面以 2027 年 1 月为例，先录入一笔上月交易作为月初余额，再创建月租、工资、周付会员和年付保险账单：
+
+```bash
+forecast_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本现金流预测-XXXXXX")"
+pocket-ledger transaction add --date 2026-12-31 --description "期初余额" \
+  --amount 5000 --category 其他收入 --db "$forecast_db"
+pocket-ledger bill add --kind expense --name "每月房租" --amount 3800 \
+  --category 房租 --cadence monthly --next-due 2027-01-31 --db "$forecast_db"
+pocket-ledger bill add --kind income --name "每月工资" --amount 12000 \
+  --category 工资 --cadence monthly --next-due 2027-01-05 --db "$forecast_db"
+pocket-ledger bill add --kind expense --name "每周会员" --amount 35 \
+  --category 订阅 --cadence weekly --next-due 2027-01-04 --db "$forecast_db"
+pocket-ledger bill add --kind expense --name "年度保险" --amount 1200 \
+  --category 保险 --cadence yearly --next-due 2027-01-15 --db "$forecast_db"
+pocket-ledger forecast --month 2027-01 --db "$forecast_db"
+```
+
+预测的月初余额为 5,000 元；1 月 4 日会员费计入后为 4,965 元，1 月 5 日工资计入后为 16,965 元，月底预计余额为 11,860 元。网页启动后选择 2027 年 1 月，也可在首页的逐日表核对每笔项目和每日余额。确认房租付款后再查看预测，计划房租会由关联的实际交易替代；例如按 3,850 元实付时，实际交易只在付款日期出现一次，预计月末余额变为 11,810 元：
+
+```bash
+pocket-ledger bill generate 1 --date 2027-01-03 --amount 3850 --db "$forecast_db"
+pocket-ledger forecast --month 2027-01 --db "$forecast_db"
+pocket-ledger serve --db "$forecast_db"
+```
+
+CLI 的 `forecast` 命令和首页共用账本；服务端也提供 `GET /api/cashflow-forecast?month=YYYY-MM` 逐日数据。修改账单金额或周期后重新打开该月预测即可核对变化。
 
 
 ## 银行或支付平台 CSV 导入

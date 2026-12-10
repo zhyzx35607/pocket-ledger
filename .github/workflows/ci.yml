@@ -84,6 +84,8 @@ jobs:
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_recurring_bills.py
+      - name: 月度现金流预测端到端冒烟
+        run: python3 scripts/smoke_cashflow_forecast.py
       - name: 账本功能与网页冒烟测试
         run: python3 -m unittest discover -s tests -v
       - name: 已安装 CLI 中文帮助检查

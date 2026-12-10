@@ -252,6 +252,9 @@ def add_recurring_commands(commands):
     overview = commands.add_parser("overview", help="查看月度固定支出概览")
     overview.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(overview)
+    forecast = commands.add_parser("forecast", help="查看指定月份逐日现金流预测")
+    forecast.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
+    _db_option(forecast)
 
 
 def add_budget_commands(commands):
@@ -476,6 +479,29 @@ def print_refund_detail(detail: dict) -> None:
 def run_recurring_command(args, db_path: str | Path) -> int:
     """执行已注册的固定账单或交易命令。"""
     ledger = Ledger(db_path)
+
+    if args.command == "forecast":
+        from pocket_ledger.cashflow_forecast import month_forecast
+
+        month = args.month or date.today().strftime("%Y-%m")
+        forecast = month_forecast(ledger, month)
+        print(
+            f"{month} 月度现金流预测｜月初余额 {_money(forecast['opening_balance_cents'])}｜"
+            f"预计月末余额 {_money(forecast['closing_balance_cents'])}"
+        )
+        kinds = {"income": "收入", "expense": "支出", "refund": "退款"}
+        for day in forecast["days"]:
+            print(
+                f"{day['date']}｜日初 {_money(day['opening_balance_cents'])}｜"
+                f"日末 {_money(day['closing_balance_cents'])}｜"
+                f"当日变动 {_money(day['net_change_cents'])}"
+            )
+            for event in day["events"]:
+                state = "实际" if event["source"] == "actual" else "计划"
+                kind = kinds.get(event.get("kind"), "收支")
+                label = event.get("label") or event.get("name") or event.get("description") or "收支"
+                print(f"  {state}{kind}｜{label}｜{_money(event['amount_cents'])}")
+        return 0
 
     if args.command in ("transaction", "tx"):
         if args.transaction_action == "add":

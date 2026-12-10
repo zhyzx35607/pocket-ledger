@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
             return run_budget_command(args, db_path)
         if args.command == "annual-summary":
             return run_annual_summary_command(args, db_path)
-        if args.command in {"bill", "transaction", "tx", "upcoming", "overview"}:
+        if args.command in {"bill", "transaction", "tx", "upcoming", "overview", "forecast"}:
             return run_recurring_command(args, db_path)
         return run_split_command(args, db_path)
     except (OSError, ValueError) as error:
