@@ -7,6 +7,8 @@ import re
 import sqlite3
 import csv
 import io
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from html import escape
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer
@@ -359,8 +361,9 @@ function drawCategories(items,budgets) {
 function drawTransactions(items) {
   $('transactions').innerHTML=items.length?items.map(t=>{
     const splitControls=t.amount<0?`<a class="transaction-detail" href="/transactions/${t.id}">编辑拆分</a><button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
+    const receiptLink=t.receipt_url?`<a class="transaction-detail" href="${esc(t.receipt_url)}">凭证${t.attachment_count>1?` (${t.attachment_count})`:''}</a>`:'';
     const detailRow=t.amount<0?`<tr id="split-detail-row-${t.id}" hidden><td colspan="6"><div id="split-detail-${t.id}"></div></td></tr>`:'';
-    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${splitControls}</td></tr>${detailRow}`;
+    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${splitControls}${receiptLink}</td></tr>${detailRow}`;
   }).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
   document.querySelectorAll('[data-expand-splits]').forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.expandSplits, row=$(`split-detail-row-${id}`), content=$(`split-detail-${id}`);
@@ -507,6 +510,61 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if not isinstance(payload, dict):
                 raise ValueError("请求内容格式错误")
             return payload
+
+        def _read_receipt_upload(self) -> tuple[str, str, bytes]:
+            content_length = int(self.headers.get("Content-Length", "0"))
+            if content_length <= 0:
+                raise ValueError("请选择图片或 PDF 文件")
+            if content_length > _RECEIPT_MAX_BYTES + 65536:
+                raise ValueError("附件不能超过 10 MiB")
+            content_type = self.headers.get("Content-Type", "")
+            if not content_type.lower().startswith("multipart/form-data;"):
+                raise ValueError("上传内容格式错误")
+            message = BytesParser(policy=email_policy).parsebytes(
+                f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii")
+                + self.rfile.read(content_length)
+            )
+            for part in message.iter_parts():
+                field_name = part.get_param("name", header="content-disposition")
+                filename = part.get_filename()
+                if field_name not in {"attachment", "file"} or not filename:
+                    continue
+                data = part.get_payload(decode=True) or b""
+                if len(data) > _RECEIPT_MAX_BYTES:
+                    raise ValueError("附件不能超过 10 MiB")
+                if not data:
+                    raise ValueError("附件内容不能为空")
+                return filename, part.get_content_type(), data
+            raise ValueError("请选择图片或 PDF 文件")
+
+        def _transaction_exists(self, transaction_id: int) -> bool:
+            conn = self._split_connection()
+            try:
+                split_service.get_transaction(conn, transaction_id)
+                return True
+            except ValueError as error:
+                if "找不到交易" in str(error):
+                    return False
+                raise
+            finally:
+                conn.close()
+
+        def _receipt_attachment(self, transaction_id: int, attachment_id: int) -> dict | None:
+            attachment = receipt_attachments.get_attachment(db_path, attachment_id)
+            if not attachment or int(attachment["transaction_id"]) != transaction_id:
+                return None
+            return attachment
+
+        def _send_receipt_content(self, attachment: dict) -> None:
+            body = attachment["data"]
+            self.send_response(200)
+            self.send_header("Content-Type", str(attachment["content_type"]))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", "inline; filename*=UTF-8''" + quote(str(attachment["filename"])))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
 
         def _import_preview(self, payload: dict) -> dict:
             csv_text = payload.get("csv_text")
@@ -886,6 +944,29 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            attachments_match = re.fullmatch(r"/transactions/(\d+)/attachments", parsed.path)
+            attachment_match = re.fullmatch(r"/transactions/(\d+)/attachments/(\d+)", parsed.path)
+            content_match = re.fullmatch(r"/transactions/(\d+)/attachments/(\d+)/content", parsed.path)
+            if attachments_match:
+                transaction_id = int(attachments_match.group(1))
+                if not self._transaction_exists(transaction_id):
+                    self._send_json({"error": "找不到交易"}, 404)
+                    return
+                attachments = receipt_attachments.list_for_transaction(db_path, transaction_id)
+                self._send_html(_render_receipt_attachments_page(transaction_id, attachments))
+                return
+            if attachment_match or content_match:
+                match = content_match or attachment_match
+                transaction_id, attachment_id = int(match.group(1)), int(match.group(2))
+                attachment = self._receipt_attachment(transaction_id, attachment_id)
+                if not attachment:
+                    self._send_json({"error": "找不到凭证"}, 404)
+                    return
+                if content_match:
+                    self._send_receipt_content(attachment)
+                else:
+                    self._send_html(_render_receipt_attachment_page(transaction_id, attachment))
+                return
             detail_match = re.fullmatch(r"/transactions/([^/]+)", parsed.path)
             api_match = re.fullmatch(r"/api/transactions/([^/]+)", parsed.path)
             if detail_match or api_match:
@@ -901,7 +982,10 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                             int(item["amount_cents"]) for item in splits
                         )
                         if detail_match:
-                            self._send_html(render_transaction_detail(transaction, splits, refund_detail))
+                            attachments = receipt_attachments.list_for_transaction(db_path, main_transaction_id)
+                            self._send_html(render_transaction_detail(
+                                transaction, splits, refund_detail, attachments=attachments
+                            ))
                         else:
                             self._send_json({
                                 "transaction": transaction,
@@ -996,9 +1080,19 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         item["status"] == "pending"
                         and item["due_date"] == next_due_dates.get(item["bill_id"])
                     )
+                transactions = ledger.transactions(month=month, category=category, search=search)
+                attachment_counts = receipt_attachments.attachment_counts(
+                    db_path, [int(item["id"]) for item in transactions]
+                )
+                for transaction in transactions:
+                    count = attachment_counts.get(int(transaction["id"]), 0)
+                    transaction["attachment_count"] = count
+                    transaction["receipt_url"] = (
+                        f"/transactions/{int(transaction['id'])}/attachments" if count else ""
+                    )
                 self._send_json({
                     "summary": ledger.summary(month),
-                    "transactions": ledger.transactions(month=month, category=category, search=search),
+                    "transactions": transactions,
                     "budgets": category_budget_service.monthly_progress(ledger, month),
                     "rules": ledger.rules(),
                     "trend": summaries,
@@ -1012,6 +1106,22 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            attachment_match = re.fullmatch(r"/api/transactions/(\d+)/attachment", path)
+            if attachment_match:
+                transaction_id = int(attachment_match.group(1))
+                try:
+                    if not self._transaction_exists(transaction_id):
+                        self._send_json({"error": "找不到交易"}, 404)
+                        return
+                    filename, content_type, data = self._read_receipt_upload()
+                    attachment = receipt_attachments.add_attachment(
+                        db_path, transaction_id, filename, content_type, data
+                    )
+                    self._send_json({"attachment": attachment}, 201)
+                except (TypeError, ValueError, OverflowError, sqlite3.IntegrityError) as error:
+                    message = str(error) or "上传内容格式错误"
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             archive_match = re.fullmatch(r"/api/savings-goals/([^/]+)/archive", path)
             deposit_match = re.fullmatch(r"/api/savings-goals/([^/]+)/deposits", path)
             if path == "/api/savings-goals" or archive_match or deposit_match:
@@ -1321,6 +1431,32 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
                 self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
 
+        def do_PUT(self) -> None:
+            path = urlparse(self.path).path
+            attachment_match = re.fullmatch(r"/api/transactions/(\d+)/attachment/(\d+)", path)
+            if not attachment_match:
+                self._send_json({"error": "未找到该接口"}, 404)
+                return
+            transaction_id, attachment_id = map(int, attachment_match.groups())
+            try:
+                if not self._transaction_exists(transaction_id):
+                    self._send_json({"error": "找不到交易"}, 404)
+                    return
+                if not self._receipt_attachment(transaction_id, attachment_id):
+                    self._send_json({"error": "找不到凭证"}, 404)
+                    return
+                filename, content_type, data = self._read_receipt_upload()
+                attachment = receipt_attachments.replace_attachment(
+                    db_path, attachment_id, filename, content_type, data
+                )
+                if attachment is None:
+                    self._send_json({"error": "找不到凭证"}, 404)
+                    return
+                self._send_json({"attachment": attachment})
+            except (TypeError, ValueError, OverflowError, sqlite3.IntegrityError) as error:
+                message = str(error) or "上传内容格式错误"
+                self._send_json({"error": message}, 404 if "找不到" in message else 400)
+
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             goal_match = re.fullmatch(r"/api/savings-goals/([^/]+)", path)
@@ -1364,6 +1500,20 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
+            attachment_match = re.fullmatch(
+                r"/api/transactions/(\d+)/attachment/(\d+)", parsed.path
+            )
+            if attachment_match:
+                transaction_id, attachment_id = map(int, attachment_match.groups())
+                if not self._receipt_attachment(transaction_id, attachment_id):
+                    self._send_json({"error": "找不到凭证"}, 404)
+                    return
+                deleted = receipt_attachments.delete_attachment(db_path, attachment_id)
+                if deleted:
+                    self._send_json({"ok": True})
+                else:
+                    self._send_json({"error": "找不到凭证"}, 404)
+                return
             member_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/members/([^/]+)", parsed.path)
             expense_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/expenses/([^/]+)", parsed.path)
             if member_match or expense_match:
