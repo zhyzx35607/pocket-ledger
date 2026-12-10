@@ -12,7 +12,7 @@ from datetime import date, datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import database
 from .store import Ledger, parse_money
@@ -29,6 +29,7 @@ from .import_transactions import service as import_service
 from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
 from .annual_tax_summary import build_annual_summary, export_annual_csv
+from . import receipt_attachments
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
@@ -39,6 +40,45 @@ _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 _SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
 _ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_ui"
 _CATEGORY_BUDGETS_UI = Path(__file__).resolve().parent / "category_budgets_ui"
+_RECEIPT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _render_receipt_attachments_page(transaction_id: int, attachments: list[dict]) -> str:
+    """展示单笔交易的所有附件，并提供上传、替换和删除操作。"""
+    rows = []
+    for attachment in attachments:
+        attachment_id = int(attachment["id"])
+        filename = escape(str(attachment.get("filename", "凭证")))
+        content_url = f"/transactions/{transaction_id}/attachments/{attachment_id}/content"
+        rows.append(
+            f'''<li><a href="{content_url}">{filename}</a> · {int(attachment.get("size_bytes", 0)):,} 字节
+<form class="upload" action="/api/transactions/{transaction_id}/attachment/{attachment_id}" data-method="PUT">
+<label>替换为<input type="file" name="file" accept="image/*,application/pdf" required></label><button>替换</button></form>
+<button type="button" data-delete="{attachment_id}">删除</button></li>'''
+        )
+    listing = "".join(rows) if rows else "<li>还没有上传凭证。</li>"
+    return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交易凭证 · 口袋账本</title><style>body{{max-width:760px;margin:32px auto;padding:0 18px;background:#f5f6f1;color:#192923;font:15px/1.6 system-ui,sans-serif}}section{{background:white;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}li{{padding:12px 0;border-bottom:1px solid #e5e9e2}}a{{color:#226c4b}}form{{display:inline-flex;align-items:end;gap:8px;margin:8px}}label{{display:grid;gap:4px;color:#718078;font-size:13px}}button{{border:0;border-radius:7px;padding:8px 11px;background:#226c4b;color:white;cursor:pointer}}.message{{color:#c45c4d}}</style>
+<body><p><a href="/">← 返回账本</a> · <a href="/transactions/{transaction_id}">交易详情</a></p>
+<section><h1>交易凭证</h1><p>图片或 PDF 会保存到当前账本。单个文件最大 10 MiB。</p><ul>{listing}</ul>
+<form class="upload" action="/api/transactions/{transaction_id}/attachment"><label>上传凭证<input type="file" name="file" accept="image/*,application/pdf" required></label><button>上传</button></form><p class="message" role="status"></p></section>
+<script>document.querySelectorAll('.upload').forEach(form=>form.addEventListener('submit',async event=>{{event.preventDefault();try{{const response=await fetch(form.action,{{method:form.dataset.method||'POST',body:new FormData(form)}});let data={{}};try{{data=await response.json()}}catch{{}}if(!response.ok)throw new Error(data.error||'附件操作失败');location.reload()}}catch(error){{document.querySelector('.message').textContent=error.message}}}}));
+document.querySelectorAll('[data-delete]').forEach(button=>button.addEventListener('click',async()=>{{if(!confirm('删除这份凭证？'))return;try{{const response=await fetch('/api/transactions/{transaction_id}/attachment/'+button.dataset.delete,{{method:'DELETE'}});let data={{}};try{{data=await response.json()}}catch{{}}if(!response.ok)throw new Error(data.error||'删除失败');location.reload()}}catch(error){{document.querySelector('.message').textContent=error.message}}}}));</script></body></html>'''
+
+
+def _render_receipt_attachment_page(transaction_id: int, attachment: dict) -> str:
+    """展示图片或 PDF，并提供返回凭证列表的入口。"""
+    filename = escape(str(attachment.get("filename", "凭证")))
+    content_url = f"/transactions/{transaction_id}/attachments/{int(attachment['id'])}/content"
+    media_type = str(attachment.get("content_type", ""))
+    preview = (
+        f'<img src="{content_url}" alt="{filename}" style="max-width:100%;height:auto">'
+        if media_type.startswith("image/")
+        else f'<iframe src="{content_url}" title="{filename}" style="width:100%;height:75vh;border:0"></iframe>'
+    )
+    return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{filename} · 交易凭证</title><style>body{{max-width:1000px;margin:24px auto;padding:0 18px;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,sans-serif}}section{{background:white;padding:16px;border-radius:12px}}a{{color:#226c4b}}</style>
+<body><p><a href="/transactions/{transaction_id}/attachments">← 返回全部凭证</a> · <a href="/transactions/{transaction_id}">交易详情</a></p><section><h1>{filename}</h1>{preview}</section></body></html>'''
 
 
 def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:

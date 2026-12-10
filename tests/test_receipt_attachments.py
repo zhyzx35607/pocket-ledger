@@ -121,16 +121,21 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         connection.close()
         return result
 
-    def upload(self, transaction_id, path, content_type):
+    def upload(self, transaction_id, path, content_type, *, attachment_id=None):
         boundary = "receipt-attachment-smoke-boundary"
         body = (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
             f"Content-Type: {content_type}\r\n\r\n"
         ).encode("ascii") + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode("ascii")
+        method = "POST"
+        route = f"/api/transactions/{transaction_id}/attachment"
+        if attachment_id is not None:
+            method = "PUT"
+            route += f"/{attachment_id}"
         return self.request(
-            "POST",
-            f"/api/transactions/{transaction_id}/attachment",
+            method,
+            route,
             body,
             f"multipart/form-data; boundary={boundary}",
         )
@@ -140,6 +145,7 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         status, _, home = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn("凭证".encode(), home)
+        self.assertIn(b'name="attachment"', home)
 
         payload = json.dumps({
             "date": today,
@@ -160,41 +166,82 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
 
         status, _, response = self.upload(transaction_id, image_path, "image/png")
         self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
+        uploaded = json.loads(response)
+        attachment_id = uploaded.get("attachment", uploaded).get("id")
+        self.assertIsNotNone(attachment_id, response.decode("utf-8", errors="replace"))
+
         status, headers, response = self.request("GET", f"/transactions/{transaction_id}/attachment")
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "image/png")
         self.assertEqual(response, image_path.read_bytes())
 
-        status, _, response = self.upload(transaction_id, pdf_path, "application/pdf")
-        self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
-        status, headers, response = self.request("GET", f"/transactions/{transaction_id}/attachment")
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "application/pdf")
-        self.assertEqual(response, pdf_path.read_bytes())
-
         month = today[:7]
+        status, _, result = self.request("GET", f"/api/dashboard?month={month}")
+        self.assertEqual(status, 200)
+        listed = next(row for row in json.loads(result)["transactions"] if row["id"] == transaction_id)
+        self.assertEqual(listed["attachment_count"], 1)
+        receipt_url = listed["receipt_url"]
+        self.assertTrue(receipt_url)
+
         status, _, result = self.request(
             "GET", f"/api/dashboard?month={month}&q=%E5%B0%8F%E7%A5%A8%E5%86%92%E7%83%9F%E6%B6%88%E8%B4%B9"
         )
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(result)["transactions"][0]["id"], transaction_id)
+        searched = next(row for row in json.loads(result)["transactions"] if row["id"] == transaction_id)
+        self.assertEqual(searched["attachment_count"], 1)
+        self.assertEqual(searched["receipt_url"], receipt_url)
+        status, _, home = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"receipt_url", home)
+
+        status, _, receipt_page = self.request("GET", receipt_url)
+        self.assertEqual(status, 200)
+        content_url = f"/transactions/{transaction_id}/attachments/{attachment_id}/content"
+        self.assertIn(content_url.encode(), receipt_page)
+        status, headers, response = self.request("GET", content_url)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "image/png")
+        self.assertEqual(response, image_path.read_bytes())
 
         detail_path = f"/transactions/{transaction_id}"
         status, _, detail = self.request("GET", detail_path)
         self.assertEqual(status, 200)
         self.assertIn("凭证".encode(), detail)
+        self.assertIn(receipt_url.encode(), detail)
+        self.assertIn(b"name=\"attachment\"", detail)
 
-        self.stop_server()
-        self.start_server()
+        status, _, response = self.upload(
+            transaction_id, pdf_path, "application/pdf", attachment_id=attachment_id
+        )
+        self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
         status, headers, response = self.request("GET", f"/transactions/{transaction_id}/attachment")
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "application/pdf")
         self.assertEqual(response, pdf_path.read_bytes())
+        status, _, result = self.request("GET", f"/api/dashboard?month={month}")
+        self.assertEqual(status, 200)
+        replaced = next(row for row in json.loads(result)["transactions"] if row["id"] == transaction_id)
+        self.assertEqual(replaced["attachment_count"], 1)
+        self.assertEqual(replaced["receipt_url"], receipt_url)
 
-        status, _, response = self.request("DELETE", f"/api/transactions/{transaction_id}/attachment")
+        self.stop_server()
+        self.start_server()
+        status, headers, response = self.request("GET", content_url)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "application/pdf")
+        self.assertEqual(response, pdf_path.read_bytes())
+
+        status, _, response = self.request(
+            "DELETE", f"/api/transactions/{transaction_id}/attachment/{attachment_id}"
+        )
         self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
         status, _, _ = self.request("GET", f"/transactions/{transaction_id}/attachment")
         self.assertEqual(status, 404)
+        status, _, result = self.request("GET", f"/api/dashboard?month={month}")
+        self.assertEqual(status, 200)
+        remaining = next(row for row in json.loads(result)["transactions"] if row["id"] == transaction_id)
+        self.assertEqual(remaining["attachment_count"], 0)
+        self.assertFalse(remaining["receipt_url"])
 
 
 if __name__ == "__main__":

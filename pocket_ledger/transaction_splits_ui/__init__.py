@@ -3,7 +3,47 @@
 from html import escape
 
 
-def render_transaction_detail(transaction, splits, refund_detail=None):
+def _render_attachments(transaction_id, attachments):
+    """Render attachment links and the controls that manage transaction files."""
+    attachment_rows = []
+    for attachment in attachments or []:
+        attachment_id = int(attachment["id"])
+        filename = escape(str(attachment.get("filename", "凭证")), quote=True)
+        view_url = f"/transactions/{transaction_id}/attachments/{attachment_id}"
+        size_bytes = int(attachment.get("size_bytes", 0))
+        attachment_rows.append(
+            f'''<article class="attachment-row"><div><a href="{view_url}">{filename}</a>
+<small>{size_bytes:,} 字节</small></div>
+<form class="attachment-upload" action="/api/transactions/{transaction_id}/attachment/{attachment_id}" data-method="PUT">
+<label>替换文件<input type="file" name="attachment" accept="image/*,application/pdf" required></label><button type="submit" class="secondary">替换</button><span class="attachment-message" role="status"></span></form>
+<button type="button" class="danger attachment-delete" data-id="{attachment_id}">删除</button></article>'''
+        )
+    listing = (
+        '<div class="attachment-list">' + "".join(attachment_rows) + "</div>"
+        if attachment_rows else "<p>还没有上传凭证。</p>"
+    )
+    return f'''<section class="panel" id="attachments"><h2>交易凭证</h2>
+<p>可上传小票、发票或付款截图（图片或 PDF）。文件保存在当前账本中。</p>{listing}
+<form class="attachment-upload" action="/api/transactions/{transaction_id}/attachment">
+<label>上传凭证<input type="file" name="attachment" accept="image/*,application/pdf" required></label><button type="submit">上传</button><span class="attachment-message" role="status"></span>
+</form></section>
+<script>
+document.querySelectorAll('.attachment-upload').forEach(form=>form.addEventListener('submit',async event=>{{
+  event.preventDefault();const message=form.querySelector('.attachment-message');
+  try{{const response=await fetch(form.action,{{method:form.dataset.method||'POST',body:new FormData(form)}});let data={{}};try{{data=await response.json()}}catch{{}}
+    if(!response.ok)throw new Error(data.error||'附件保存失败');location.reload();
+  }}catch(error){{message.textContent=error.message;message.className='attachment-message error';}}
+}}));
+document.querySelectorAll('.attachment-delete').forEach(button=>button.addEventListener('click',async()=>{{
+  if(!confirm('删除这份凭证？'))return;
+  try{{const response=await fetch(`/api/transactions/{transaction_id}/attachment/${{button.dataset.id}}`,{{method:'DELETE'}});let data={{}};try{{data=await response.json()}}catch{{}}
+    if(!response.ok)throw new Error(data.error||'删除失败');location.reload();
+  }}catch(error){{alert(error.message);}}
+}}));
+</script>'''
+
+
+def render_transaction_detail(transaction, splits, refund_detail=None, attachments=None):
     """渲染现有账本中的交易详情；仅支出提供可编辑拆分。"""
     merchant = transaction.get("description") or transaction.get("merchant") or "未命名交易"
     tx_date = transaction.get("date", "")
@@ -12,6 +52,7 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
     raw_amount = int(transaction.get("signed_amount_cents", transaction.get("amount_cents", 0)))
     amount = abs(int(transaction.get("amount_cents", raw_amount)))
     tx_id = int(transaction["id"])
+    attachment_section = _render_attachments(tx_id, attachments)
     if raw_amount >= 0:
         detail = (refund_detail or {}).get("transaction", {})
         kind = detail.get("kind", "income")
@@ -33,10 +74,11 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
             relationship = ""
         return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{kind_label}详情 · 口袋账本</title>
-<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}}}</style></head>
+<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}.attachment-row{{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #e5e9e2}}.attachment-row small{{display:block;color:#718078}}.attachment-upload{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}}.attachment-upload label{{display:grid;gap:5px;color:#718078;font-size:13px}}.attachment-upload button,.attachment-delete{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:#226c4b;color:white;cursor:pointer}}.attachment-upload button.secondary,.attachment-delete{{background:#fff;color:#47584d}}.attachment-message.error{{color:#c45c4d}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}.attachment-row{{grid-template-columns:1fr auto}}.attachment-row .attachment-upload{{grid-column:1/-1}}}}</style></head>
 <body><main><p><a href="/spending-calendar">← 返回收支日历</a> · <a href="/">返回账本</a></p>
 <section><h1>{kind_label}详情</h1><dl><dt>摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>分类</dt><dd>{escape(str(category))}</dd><dt>金额</dt><dd>¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
 {f'<section><h2>退款关联</h2>{relationship}</section>' if kind in {"refund", "refund_pending"} else ''}
+{attachment_section}
 </main></body></html>'''
     bill_link = (
         f'<p><a class="button secondary" href="/bills?from_transaction={tx_id}">从此交易创建固定账单</a></p>'
@@ -65,11 +107,12 @@ def render_transaction_detail(transaction, splits, refund_detail=None):
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>交易拆分 · 口袋账本</title>
 <style>
-:root{{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--red:#c45c4d}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}header{{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 900px)/2))}}header h1{{font-size:22px;margin:0}}header p{{margin:5px 0 0;color:#c5d6cc}}main{{max-width:900px;margin:28px auto;padding:0 22px 50px}}a{{color:var(--green);font-weight:600}}.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:20px;margin:16px 0}}.panel h2{{font-size:17px;margin:0 0 15px}}.details{{display:grid;grid-template-columns:130px 1fr;gap:9px;margin:0}}dt{{color:var(--muted)}}dd{{margin:0;font-weight:600}}.summary{{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted)}}.summary strong{{color:var(--ink);font-size:20px}}.split-row{{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}}label{{display:grid;gap:5px;color:var(--muted);font-size:13px}}input,button{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:white;color:var(--ink);min-width:0}}button{{background:var(--green);border-color:var(--green);color:white;cursor:pointer;font-weight:600}}button.secondary,.remove{{background:#fff;color:#47584d;border-color:var(--line)}}button.danger{{background:#fff;color:var(--red);border-color:#e7c4be}}.actions{{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:16px}}#message{{color:var(--green)}}#message.error{{color:var(--red)}}#remaining.negative{{color:var(--red)}}@media(max-width:680px){{main{{padding:0 14px 30px;margin-top:18px}}header{{padding:18px 16px}}.panel{{padding:16px}}.split-row{{grid-template-columns:1fr 1fr}}.details{{grid-template-columns:100px 1fr}}}}
+:root{{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--red:#c45c4d}}*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}header{{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 900px)/2))}}header h1{{font-size:22px;margin:0}}header p{{margin:5px 0 0;color:#c5d6cc}}main{{max-width:900px;margin:28px auto;padding:0 22px 50px}}a{{color:var(--green);font-weight:600}}.panel{{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:20px;margin:16px 0}}.panel h2{{font-size:17px;margin:0 0 15px}}.details{{display:grid;grid-template-columns:130px 1fr;gap:9px;margin:0}}dt{{color:var(--muted)}}dd{{margin:0;font-weight:600}}.summary{{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted)}}.summary strong{{color:var(--ink);font-size:20px}}.split-row{{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}}.attachment-row{{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}}.attachment-row small{{display:block;color:var(--muted)}}.attachment-upload{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}}.attachment-upload label{{display:grid;gap:5px;color:var(--muted);font-size:13px}}.attachment-upload button,.attachment-delete{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:var(--green);color:white;cursor:pointer}}.attachment-upload button.secondary,.attachment-delete{{background:#fff;color:#47584d}}.attachment-message.error{{color:var(--red)}}label{{display:grid;gap:5px;color:var(--muted);font-size:13px}}input,button{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:white;color:var(--ink);min-width:0}}button{{background:var(--green);border-color:var(--green);color:white;cursor:pointer;font-weight:600}}button.secondary,.remove{{background:#fff;color:#47584d;border-color:var(--line)}}button.danger{{background:#fff;color:var(--red);border-color:#e7c4be}}.actions{{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:16px}}#message{{color:var(--green)}}#message.error{{color:var(--red)}}#remaining.negative{{color:var(--red)}}@media(max-width:680px){{main{{padding:0 14px 30px;margin-top:18px}}header{{padding:18px 16px}}.panel{{padding:16px}}.split-row{{grid-template-columns:1fr 1fr}}.attachment-row{{grid-template-columns:1fr auto}}.attachment-row .attachment-upload{{grid-column:1/-1}}.details{{grid-template-columns:100px 1fr}}}}
 </style></head><body>
 <header><h1>交易拆分</h1><p>按实际购物内容分配分类，原始交易仍只计入月度总支出一次。</p></header>
 <main><p><a href="/">← 返回收支概览</a></p>{bill_link}
 <section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>原始分类</dt><dd>{escape(str(category))}</dd><dt>原始金额</dt><dd id="original" data-cents="{amount}">¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
+{attachment_section}
 <section class="panel"><h2>分类明细</h2>{refund_notice}<p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
 <form id="split-form"><div id="rows">{rows}</div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
 <script>
