@@ -432,6 +432,11 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             filename = str(payload.get("filename") or "上传账单.csv")
             filename = re.split(r"[\\/]", filename)[-1].strip()[:255] or "上传账单.csv"
             direction = str(payload.get("amount_direction") or "signed")
+            date_format = str(payload.get("date_format") or "auto")
+            decimal_separator = str(payload.get("decimal_separator") or ".")
+            thousands_separator = str(payload.get("thousands_separator", ","))
+            default_account_value = payload.get("default_account_id")
+            default_account_id = _account_id(default_account_value) if default_account_value not in (None, "") else None
             # 浏览器已按用户选择的编码解码文件；JSON 中的文本统一用 UTF-8 重建，
             # 避免再次按 GB18030 等原始编码解码时破坏中文。
             preview = import_service.preview_csv(
@@ -440,6 +445,10 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 mapping=mapping,
                 amount_direction=direction,
                 encoding="utf-8",
+                date_format=date_format,
+                decimal_separator=decimal_separator,
+                thousands_separator=thousands_separator,
+                default_account_id=default_account_id,
             )
             preview["source_name"] = filename
             preview["encoding"] = str(payload.get("encoding") or "utf-8")
@@ -546,7 +555,11 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.wfile.write(body)
                 return
             if parsed.path == "/api/import-transactions/meta":
-                self._send_json({"saved_mappings": import_service.list_mappings(db_path)})
+                accounts = account_ledger.list_accounts()
+                self._send_json({
+                    "saved_mappings": import_service.list_mappings(db_path),
+                    "accounts": [{"id": item["id"], "name": item["name"]} for item in accounts],
+                })
                 return
             if parsed.path == "/spending-calendar":
                 self._send_html((_SPENDING_CALENDAR_UI / "index.html").read_text(encoding="utf-8"))

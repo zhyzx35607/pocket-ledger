@@ -41,8 +41,13 @@
         <label>日期 <b>*</b><select id="map-date" required></select></label>
         <label>金额 <b>*</b><select id="map-amount" required></select></label>
         <label>商户或说明 <b>*</b><select id="map-description" required></select></label>
+        <label>账户 <span class="optional">可选</span><select id="map-account"></select></label>
         <label>分类 <span class="optional">可选</span><select id="map-category"></select></label>
         <label class="wide">金额正负方向<select id="amount-direction"><option value="signed">按正负号识别：负数为支出，正数为收入</option><option value="expense_positive">平台格式：正数为支出，负数按退款或收入处理</option></select></label>
+        <label>默认账户 <span class="optional">CSV 未提供账户时使用</span><select id="default-account"><option value="">不指定账户</option></select></label>
+        <label>日期格式<select id="date-format"><option value="auto">自动识别</option><option value="%Y-%m-%d">年-月-日（2025-03-08）</option><option value="%Y/%m/%d">年/月/日（2025/03/08）</option><option value="%d/%m/%Y">日/月/年（08/03/2025）</option><option value="%m/%d/%Y">月/日/年（03/08/2025）</option><option value="%d-%m-%Y">日-月-年（08-03-2025）</option><option value="%Y%m%d">年月日（20250308）</option></select></label>
+        <label>小数分隔符<select id="decimal-separator"><option value=".">点号（123.45）</option><option value=",">逗号（123,45）</option></select></label>
+        <label>千位分隔符<select id="thousands-separator"><option value=",">逗号（1,234）</option><option value=".">点号（1.234）</option><option value=" ">空格（1 234）</option><option value="">无</option></select></label>
       </div>
       <div class="save-mapping"><label class="check"><input id="save-mapping" type="checkbox"> 保存这组字段映射</label><input id="mapping-name" type="text" maxlength="60" placeholder="例如：招商银行信用卡" aria-label="映射名称" disabled></div>
       <div class="action-row"><span class="hint">预览不会写入账本，也不会更改原始 CSV。</span><button id="preview-button" type="button">检查导入预览 →</button></div>
@@ -52,7 +57,7 @@
       <div class="panel-heading"><div><p class="eyebrow">第三步</p><h2 id="preview-heading">导入预览</h2></div><button id="edit-button" class="quiet-button" type="button">返回调整字段</button></div>
       <div class="summary-grid" id="preview-summary"></div>
       <div class="duplicate-note" id="duplicate-note" hidden></div>
-      <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>分类预览</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>账户</th><th>分类预览</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
       <div class="action-row preview-actions"><span class="hint" id="preview-note">请检查重复提示和分类后再导入。</span><button id="import-button" type="button">确认导入账本</button></div>
     </section>
 

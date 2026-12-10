@@ -265,6 +265,25 @@ pocket-ledger import --undo "批次号" --db "$demo_db"
 
 也可以在网页导入完成页点击“撤销本次导入”。请先确认该批次号对应的导入记录；批次撤销会从账本删除该批次新增的交易，并同步更新相关月度和分类统计。
 
+仓库还提供一份模拟银行卡流水格式的中文样例 [`examples/bank_statement_sample.csv`](examples/bank_statement_sample.csv)，包含交易日期、商户、带正负号的金额、账户、交易类型、分类和流水号，可用于检查自动识别与手动映射。样例中退款金额以负数导出，导入时会按“退款”类型归一为退款入账。先在演示账本中创建与样例一致的账户，再用 CLI 导入：
+
+```bash
+bank_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本银行流水-XXXXXX.sqlite3")"
+pocket-ledger account add --name "演示银行卡" --opening-balance 0 --db "$bank_db"
+pocket-ledger import examples/bank_statement_sample.csv \
+  --map-date 交易日期 --map-amount '交易金额（元）' \
+  --map-description 交易对方 --map-account 账户名称 --map-category 分类名称 \
+  --date-format YYYY-MM-DD --failed-rows "${TMPDIR:-/tmp}/银行流水失败行.csv" \
+  --yes --db "$bank_db"
+pocket-ledger transaction list --db "$bank_db"
+pocket-ledger transaction summary --month 2026-12 --db "$bank_db"
+```
+
+导入后应有 5 笔交易：收入 8,600 元、支出 162.90 元、退款 18 元、净额 8,455.10 元；分类支出为餐饮 28.50 元、交通 6 元和购物 128.40 元。退款保留为 18 元正数，并标记为退款类型。
+
+在网页验证时，将 `$bank_db` 作为 `pocket-ledger serve --db "$bank_db"` 的账本打开 `/import-transactions`，上传同一文件并确认日期、金额、商户、账户和分类映射；交易类型会按“交易类型”列自动识别。再检查日期与金额预览后确认导入。切回首页选择 2026 年 12 月即可查看新增交易和更新后的月度统计。列名或日期格式不同时，可在预览前修改映射与格式选项；有无效数据时，网页结果页可下载失败行 CSV。
+
+
 ## 登记退款和待退款
 
 在网页打开原消费详情，可登记已到账的全部或部分退款，也可登记尚未到账的待退款。退款记录始终关联原消费；详情会同时列出原金额、每笔到账记录、待退款记录、已退款、实际支出和还可登记金额。一个消费可分多次退款，登记或修改后统计会立即更新。
@@ -354,7 +373,7 @@ python3 scripts/smoke_recurring_bills.py
 python3 scripts/smoke_refunds.py
 ```
 
-运行银行 CSV 导入向导端到端冒烟流程。它使用 `examples/import_transactions.csv` 和临时账本，检查网页上传、字段映射与预览、导入后的月度及分类统计、重复提示和批次撤销；原始样例文件不会被修改：
+运行银行 CSV 导入向导端到端冒烟流程。它使用 `examples/bank_statement_sample.csv` 和临时账本，检查字段映射与预览、5 笔交易导入、退款和账户归属、月度及分类统计、中文商户搜索、重复提示、失败行下载和批次撤销；原始样例文件不会被修改：
 
 ```bash
 python3 scripts/smoke_import_transactions.py

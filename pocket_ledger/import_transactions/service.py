@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import hashlib
 import io
 import json
+from datetime import datetime
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -18,7 +19,6 @@ from pocket_ledger.store import (
     AMOUNT_COLUMNS,
     CATEGORY_COLUMNS,
     DATE_COLUMNS,
-    DESCRIPTION_COLUMNS,
     EXPENSE_COLUMNS,
     ID_COLUMNS,
     INCOME_COLUMNS,
@@ -31,11 +31,17 @@ from pocket_ledger.store import (
 
 _FIELD_ALIASES = {
     "date": (*DATE_COLUMNS, "交易日", "记账日期", "发生日期"),
-    "description": (*DESCRIPTION_COLUMNS, "对方", "对方户名", "商户名称", "交易名称"),
-    "amount": (*AMOUNT_COLUMNS, "收支金额", "收支金额(元)", "收支金额（元）"),
+    "description": (
+        "商户名称", "商户", "交易对方", "对方", "对方户名", "交易对象", "收款方", "付款方",
+        "merchant_name", "merchant", "payee", "交易名称",
+        "摘要", "交易摘要", "备注", "交易说明", "商品", "商品说明",
+        "description", "name",
+    ),
+    "amount": (*AMOUNT_COLUMNS, "交易金额(元)", "交易金额（元）", "收支金额", "收支金额(元)", "收支金额（元）"),
     "category": (*CATEGORY_COLUMNS, "我的分类", "分类名称"),
     "type": TYPE_COLUMNS,
     "id": ID_COLUMNS,
+    "account": ("账户", "账户名称", "账号", "付款方式", "支付方式", "account", "account_name"),
 }
 _TYPE_MAP = {
     "支出": "expense", "消费": "expense", "expense": "expense", "out": "expense",
@@ -183,12 +189,83 @@ def _canonical_mapping(headers: list[str], mapping: dict[str, Any] | None) -> di
     return selected
 
 
-def _duplicate_exists(db: sqlite3.Connection, tx_date: str, description: str, amount_cents: int) -> bool:
-    candidates = db.execute(
-        "SELECT description FROM transactions WHERE date = ? AND amount_cents = ?",
-        (tx_date, amount_cents),
-    )
+def _duplicate_exists(
+    db: sqlite3.Connection, tx_date: str, description: str, amount_cents: int,
+    account_id: int | None = None,
+) -> bool:
+    if account_id is None:
+        candidates = db.execute(
+            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ?",
+            (tx_date, amount_cents),
+        )
+    else:
+        candidates = db.execute(
+            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ? AND account_id = ?",
+            (tx_date, amount_cents, account_id),
+        )
     return any(row["description"].casefold() == description.casefold() for row in candidates)
+
+
+_DATE_FORMATS = {
+    "auto": None,
+    "yyyy-mm-dd": "%Y-%m-%d",
+    "yyyy/mm/dd": "%Y/%m/%d",
+    "dd/mm/yyyy": "%d/%m/%Y",
+    "mm/dd/yyyy": "%m/%d/%Y",
+    "dd-mm-yyyy": "%d-%m-%Y",
+    "yyyymmdd": "%Y%m%d",
+    "yyyy年mm月dd日": "%Y年%m月%d日",
+}
+
+
+def _normalized_date_format(value: str) -> str | None:
+    normalized = str(value or "auto").strip().casefold()
+    if normalized in _DATE_FORMATS:
+        return _DATE_FORMATS[normalized]
+    if "%" in normalized and any(code in normalized for code in ("%y", "%Y")):
+        return str(value).strip()
+    raise ValueError("日期格式无效，请选择自动识别或受支持的日期格式")
+
+
+def _parse_import_date(value: str, date_format: str | None) -> str:
+    if date_format is None:
+        return _parse_date(value)
+    value = value.strip()
+    if not value:
+        raise ValueError("日期不能为空")
+    try:
+        parsed = datetime.strptime(value, date_format)
+    except ValueError as exc:
+        raise ValueError(f"日期格式无效：{value}") from exc
+    return parsed.date().isoformat()
+
+
+def _amount_separators(decimal_separator: str, thousands_separator: str | None) -> tuple[str, str | None]:
+    decimal_separator = str(decimal_separator or ".")
+    thousands_separator = str(thousands_separator or "") or None
+    if decimal_separator not in (".", ","):
+        raise ValueError("小数分隔符须为句点或逗号")
+    if thousands_separator not in (None, ".", ",", " ", "\u00a0"):
+        raise ValueError("千位分隔符须为逗号、句点、空格或留空")
+    if decimal_separator == thousands_separator:
+        raise ValueError("小数分隔符和千位分隔符不能相同")
+    return decimal_separator, thousands_separator
+
+
+def _parse_import_money(value: Any, decimal_separator: str, thousands_separator: str | None) -> int:
+    decimal_separator, thousands_separator = _amount_separators(decimal_separator, thousands_separator)
+    text = str(value or "").strip().replace("￥", "").replace("¥", "").replace("元", "")
+    text = text.replace("\u00a0", " ").strip()
+    if thousands_separator:
+        text = text.replace(thousands_separator, "")
+    return parse_money(text.replace(decimal_separator, "."))
+
+
+def _account_rows(db: sqlite3.Connection) -> tuple[dict[str, int], dict[int, str]]:
+    rows = db.execute("SELECT id, name FROM accounts ORDER BY id").fetchall()
+    by_name = {str(row["name"]).strip().casefold(): int(row["id"]) for row in rows}
+    by_id = {int(row["id"]): str(row["name"]) for row in rows}
+    return by_name, by_id
 
 
 def _rule_category(db: sqlite3.Connection, description: str) -> str | None:
@@ -226,13 +303,29 @@ def preview_import(
     rows: list[dict[str, Any]],
     mapping: dict[str, Any] | None = None,
     amount_direction: str = "signed",
+    date_format: str = "auto",
+    decimal_separator: str = ".",
+    thousands_separator: str | None = ",",
+    default_account_id: int | str | None = None,
 ) -> dict[str, Any]:
     """预览已解析 CSV 行，包含实际分类、金额和账本内/文件内重复提示。"""
     selected = _canonical_mapping(headers, mapping)
     direction = _positive_direction(amount_direction)
+    parsed_date_format = _normalized_date_format(date_format)
+    decimal_separator, thousands_separator = _amount_separators(decimal_separator, thousands_separator)
     report_rows: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, int]] = set()
+    seen: set[tuple[str, str, int, int | None]] = set()
     with _database(db_path) as db:
+        accounts_by_name, accounts_by_id = _account_rows(db)
+        if default_account_id in (None, ""):
+            default_account = None
+        else:
+            try:
+                default_account = int(default_account_id)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("默认账户编号无效") from exc
+            if default_account not in accounts_by_id:
+                raise ValueError(f"找不到账户：{default_account}")
         for index, item in enumerate(rows):
             try:
                 line_number, raw = _row_values(item, index)
@@ -245,7 +338,7 @@ def preview_import(
                 report_rows.append(result)
                 continue
             try:
-                tx_date = _parse_date(str(raw.get(selected["date"]) or ""))
+                tx_date = _parse_import_date(str(raw.get(selected["date"]) or ""), parsed_date_format)
                 description = str(raw.get(selected["description"]) or "").strip()
                 if not description:
                     raise ValueError("商户或摘要不能为空")
@@ -258,13 +351,13 @@ def preview_import(
                     income_text = raw.get(income_header) if income_header else None
                     expense_text = raw.get(expense_header) if expense_header else None
                     if income_text not in (None, ""):
-                        amount_cents = abs(parse_money(income_text))
+                        amount_cents = abs(_parse_import_money(income_text, decimal_separator, thousands_separator))
                     elif expense_text not in (None, ""):
-                        amount_cents = -abs(parse_money(expense_text))
+                        amount_cents = -abs(_parse_import_money(expense_text, decimal_separator, thousands_separator))
                     else:
                         raise ValueError("金额不能为空")
                 else:
-                    amount_cents = parse_money(amount_text)
+                    amount_cents = _parse_import_money(amount_text, decimal_separator, thousands_separator)
                 if direction == "expense_positive":
                     amount_cents = -amount_cents
                 kind_text = str(raw.get(selected["type"]) or "").strip().casefold() if selected["type"] else ""
@@ -277,12 +370,19 @@ def preview_import(
                     kind = "income" if amount_cents > 0 else "expense"
                 chosen_category = str(raw.get(selected["category"]) or "").strip() if selected["category"] else ""
                 category = _rule_category(db, description) or chosen_category or UNCATEGORIZED
+                account_name = str(raw.get(selected["account"]) or "").strip() if selected["account"] else ""
+                if account_name:
+                    account_id = accounts_by_name.get(account_name.casefold())
+                    if account_id is None:
+                        raise ValueError(f"找不到匹配的账本账户：{account_name}")
+                else:
+                    account_id = default_account
             except (ValueError, TypeError) as exc:
                 result.update(status="error", error=str(exc))
                 report_rows.append(result)
                 continue
-            signature = (tx_date, description.casefold(), amount_cents)
-            duplicate = signature in seen or _duplicate_exists(db, tx_date, description, amount_cents)
+            signature = (tx_date, description.casefold(), amount_cents, account_id)
+            duplicate = signature in seen or _duplicate_exists(db, tx_date, description, amount_cents, account_id)
             seen.add(signature)
             result.update(
                 status="duplicate" if duplicate else "ready",
@@ -292,6 +392,8 @@ def preview_import(
                 amount=amount_cents / 100,
                 category=category,
                 kind=kind,
+                account_id=account_id,
+                account_name=accounts_by_id.get(account_id) if account_id is not None else None,
                 duplicate=duplicate,
             )
             report_rows.append(result)
@@ -305,6 +407,9 @@ def preview_import(
         "headers": headers,
         "mapping": selected,
         "amount_direction": direction,
+        "date_format": date_format or "auto",
+        "decimal_separator": decimal_separator,
+        "thousands_separator": thousands_separator or "",
         "rows": report_rows,
         "summary": summary,
     }
@@ -316,10 +421,17 @@ def preview_csv(
     mapping: dict[str, Any] | None = None,
     amount_direction: str = "signed",
     encoding: str | None = None,
+    date_format: str = "auto",
+    decimal_separator: str = ".",
+    thousands_separator: str | None = ",",
+    default_account_id: int | str | None = None,
 ) -> dict[str, Any]:
     """读取 CSV 并生成可直接传给 commit_import 的导入预览。"""
     parsed = read_csv(source, encoding)
-    preview = preview_import(db_path, parsed["headers"], parsed["rows"], mapping, amount_direction)
+    preview = preview_import(
+        db_path, parsed["headers"], parsed["rows"], mapping, amount_direction,
+        date_format, decimal_separator, thousands_separator, default_account_id,
+    )
     preview.update(encoding=parsed["encoding"], source_name=parsed["source_name"])
     return preview
 
@@ -349,17 +461,25 @@ def commit_import(
                 tx_date = _parse_date(str(row["date"]))
                 description = str(row["description"]).strip()
                 amount_cents = int(row["amount_cents"])
-                if _duplicate_exists(db, tx_date, description, amount_cents):
+                raw_account_id = row.get("account_id")
+                account_id = int(raw_account_id) if raw_account_id not in (None, "") else None
+                if account_id is not None and not db.execute(
+                    "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+                ).fetchone():
+                    raise ValueError(f"找不到账户：{account_id}")
+                if _duplicate_exists(db, tx_date, description, amount_cents, account_id):
                     duplicates += 1
                     continue
                 fingerprint = "\x1f".join((tx_date, description.casefold(), str(amount_cents)))
+                if account_id is not None:
+                    fingerprint += f"\x1faccount:{account_id}"
                 if row.get("kind") == "refund":
                     fingerprint += "\x1frefund"
                 source_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
                 cursor = db.execute(
-                    "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name, kind) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (tx_date, description, amount_cents, str(row["category"] or UNCATEGORIZED), source_hash, filename, row.get("kind", "expense")),
+                    "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name, kind, account_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (tx_date, description, amount_cents, str(row["category"] or UNCATEGORIZED), source_hash, filename, row.get("kind", "expense"), account_id),
                 )
                 if cursor.rowcount:
                     if not has_batch:

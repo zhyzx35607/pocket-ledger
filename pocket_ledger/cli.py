@@ -52,16 +52,27 @@ def add_import_command(commands, db_option):
     command.add_argument("--map-amount", help="金额列名；默认按常见表头自动识别")
     command.add_argument("--map-description", help="商户或摘要列名；默认按常见表头自动识别")
     command.add_argument("--map-category", help="分类列名；默认按常见表头自动识别")
-    command.add_argument("--mapping", help="使用已保存的映射名称")
+    command.add_argument("--map-account", help="账户列名；单一账户可改用 --account 指定")
+    command.add_argument("--mapping", metavar="名称", help="使用已保存的字段映射名称")
     command.add_argument("--save-mapping", metavar="名称", help="导入确认后保存本次字段映射")
     command.add_argument(
         "--amount-direction", choices=("signed", "expense_positive"),
         help="金额方向：signed 保留正负号；expense_positive 将正数支出转为负数",
     )
-    command.add_argument("--encoding", help="指定 CSV 编码；默认自动识别 UTF-8、UTF-16 或 GB18030")
+    command.add_argument("--encoding", metavar="编码", help="指定 CSV 编码；默认自动识别 UTF-8、UTF-16 或 GB18030")
+    command.add_argument("--date-format", metavar="日期格式", default="auto", help="日期格式；默认自动识别，也可填写 YYYY-MM-DD、DD/MM/YYYY 等格式")
+    command.add_argument(
+        "--decimal-separator", metavar="小数符号", choices=(".", ","), default=".",
+        help="小数分隔符：句点 . 或逗号 ,；默认句点",
+    )
+    command.add_argument(
+        "--thousands-separator", metavar="千位符号", choices=(",", ".", "none"), default=",",
+        help="千位分隔符：逗号 ,、句点 . 或 none（无）；默认逗号",
+    )
+    command.add_argument("--account", type=int, help="将 CSV 未提供账户的交易归入此账户编号")
     command.add_argument("--yes", action="store_true", help="确认导入；脚本或管道运行时必须指定")
     command.add_argument("--preview-only", action="store_true", help="仅显示预览，不写入账本")
-    command.add_argument("--failed-rows", type=Path, help="将失败行及错误说明写入指定 CSV 文件")
+    command.add_argument("--failed-rows", metavar="文件路径", type=Path, help="将失败行及错误说明写入指定 CSV 文件")
 
 
 def add_recurring_commands(commands):
@@ -228,12 +239,17 @@ def run_import_command(args, db_path: str | Path) -> int:
         ("amount", args.map_amount),
         ("description", args.map_description),
         ("category", args.map_category),
+        ("account", args.map_account),
     ):
         if value is not None:
             mapping[field] = value
 
     preview = preview_import(
         db_path, parsed["headers"], parsed["rows"], mapping, amount_direction,
+        date_format=args.date_format,
+        decimal_separator=args.decimal_separator,
+        thousands_separator="" if args.thousands_separator == "none" else args.thousands_separator,
+        default_account_id=args.account,
     )
     preview.update(encoding=parsed["encoding"], source_name=parsed["source_name"])
     summary = preview["summary"]
@@ -241,7 +257,8 @@ def run_import_command(args, db_path: str | Path) -> int:
     print("字段映射：" + "｜".join(
         f"{label}={preview['mapping'].get(field) or '未映射'}"
         for field, label in (("date", "日期"), ("amount", "金额"),
-                             ("description", "商户/摘要"), ("category", "分类"))
+                             ("description", "商户/摘要"), ("category", "分类"),
+                             ("account", "账户"))
     ))
     for row in preview["rows"][:10]:
         line = row["line_number"]

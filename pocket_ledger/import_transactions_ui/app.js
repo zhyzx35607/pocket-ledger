@@ -1,8 +1,9 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { file: null, csvText: '', headers: [], preview: null, lastResult: null };
+  const state = { file: null, csvText: '', headers: [], preview: null, lastResult: null, accounts: [] };
   const selectors = {
-    date: $('map-date'), amount: $('map-amount'), description: $('map-description'), category: $('map-category'),
+    date: $('map-date'), amount: $('map-amount'), description: $('map-description'),
+    account: $('map-account'), category: $('map-category'),
   };
   let noticeTimer;
 
@@ -119,6 +120,7 @@
     for (const [field, select] of Object.entries(selectors)) {
       select.replaceChildren();
       if (field === 'category') select.add(new Option('不指定（导入后使用未分类）', ''));
+      if (field === 'account') select.add(new Option('不从 CSV 读取', ''));
       headers.forEach((header, index) => select.add(new Option(header || `第 ${index + 1} 列`, header)));
       const picked = mapping?.[field] || suggestHeader(field, headers);
       if ([...select.options].some((option) => option.value === picked)) select.value = picked;
@@ -127,11 +129,16 @@
   }
 
   function suggestHeader(field, headers) {
+    if (field === 'description') {
+      const merchant = headers.find((header) => /交易对方|商户|收款方|付款方|merchant|payee/i.test(header));
+      if (merchant) return merchant;
+    }
     const patterns = {
       date: /日期|时间|date|time|交易日/i,
       amount: /金额|amount|收支|支出金额|收入金额|交易额/i,
       description: /商户|摘要|说明|描述|对方|商品|merchant|description|payee|交易名称/i,
-      category: /分类|category|交易类型|账单类型/i,
+      account: /账户|账号|卡号|account/i,
+      category: /分类|category/i,
     };
     return headers.find((header) => patterns[field].test(header)) || '';
   }
@@ -152,6 +159,10 @@
       mapping: mappingValue(),
       amount_direction: $('amount-direction').value,
       encoding,
+      date_format: $('date-format').value,
+      decimal_separator: $('decimal-separator').value,
+      thousands_separator: $('thousands-separator').value,
+      default_account_id: $('default-account').value || null,
     };
   }
 
@@ -194,22 +205,19 @@
     body.replaceChildren();
     if (!rows.length) {
       const row = document.createElement('tr'); const cell = document.createElement('td');
-      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = '没有可预览的交易行。'; row.append(cell); body.append(row);
+      cell.colSpan = 8; cell.className = 'empty'; cell.textContent = '没有可预览的交易行。'; row.append(cell); body.append(row);
     }
     rows.slice(0, 100).forEach((item) => {
       const row = document.createElement('tr');
       const status = item.status || (item.error ? 'error' : 'ready');
       row.className = status === 'duplicate' ? 'row-duplicate' : status === 'error' ? 'row-error' : '';
       const values = [
-        item.line_number ?? item.line ?? '—', item.date || '—', item.description || '—', item.category || '未分类', kindName(item.kind),
+        item.line_number ?? item.line ?? '—', item.date || '—', item.description || '—',
+        item.account_name || '未指定', item.category || '未分类', kindName(item.kind),
       ];
-      values.forEach((value, index) => {
+      values.forEach((value) => {
         const cell = document.createElement('td');
-        if (index === 4) cell.textContent = value;
-        else if (index === 5) cell.className = 'amount';
-        else if (index === 0) cell.textContent = value;
-        else cell.textContent = value;
-        if (index === 4 && item.kind === 'expense') cell.textContent = '支出';
+        cell.textContent = value;
         row.append(cell);
       });
       const amount = document.createElement('td'); amount.className = 'amount';
@@ -262,10 +270,18 @@
     });
   }
 
+  function fillAccounts(items) {
+    state.accounts = Array.isArray(items) ? items : [];
+    const fallback = $('default-account');
+    fallback.replaceChildren(new Option('不指定账户', ''));
+    state.accounts.forEach((account) => fallback.add(new Option(account.name, String(account.id))));
+  }
+
   async function loadMeta() {
     try {
       const meta = await api('/api/import-transactions/meta');
       fillSavedMappings(meta.saved_mappings || meta.mappings || []);
+      fillAccounts(meta.accounts || []);
     } catch (error) { console.warn('导入映射暂不可用：', error.message); }
   }
 
