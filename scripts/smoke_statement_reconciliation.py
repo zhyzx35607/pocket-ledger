@@ -64,6 +64,12 @@ def start_server(db_path: Path, env: dict[str, str]) -> tuple[subprocess.Popen, 
         try:
             request(base + "/statement-reconciliation")
             return server, base
+        except HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            stop_server(server)
+            raise AssertionError(
+                f"本地网页服务已启动，但核对页面返回 HTTP {error.code}: {detail}"
+            ) from error
         except (OSError, URLError):
             time.sleep(0.1)
     server.terminate()

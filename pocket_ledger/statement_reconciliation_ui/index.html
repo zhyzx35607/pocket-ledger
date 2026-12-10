@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f5f1">
+  <title>银行流水核对 · 口袋账本</title>
+  <link rel="stylesheet" href="/statement-static/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">口袋账本</a>
+    <nav><a href="/">账本概览</a><a href="/import-transactions">导入交易</a><a class="active" href="/statement-reconciliation">流水核对</a></nav>
+    <span class="local">数据保存在本机</span>
+  </header>
+  <main>
+    <a class="back-link" href="/">← 返回账本</a>
+    <section class="intro">
+      <div><p class="eyebrow">银行流水核对</p><h1>逐笔对照，确认后补记。</h1>
+        <p>导入银行 CSV，按金额和日期查找账本候选。流水和账本记录都保留原样，只有你逐笔确认的漏记项目才会写入。</p></div>
+      <button id="new-session" class="quiet-button" type="button" hidden>开始新核对</button>
+    </section>
+
+    <section class="panel setup-panel" id="setup-panel" aria-labelledby="setup-heading">
+      <div class="panel-heading"><div><p class="eyebrow">导入并设置</p><h2 id="setup-heading">选择流水文件和核对范围</h2></div><span class="hint">CSV 文件只在本机处理</span></div>
+      <label class="drop-zone" id="drop-zone" for="csv-file">
+        <span class="upload-icon" aria-hidden="true">↑</span>
+        <strong id="file-label">选择银行流水 CSV</strong><span>UTF-8、GB18030 或 UTF-16</span>
+        <input id="csv-file" type="file" accept=".csv,text/csv">
+      </label>
+      <div class="file-meta" id="file-meta" hidden></div>
+      <div class="setup-grid">
+        <label>账本账户<select id="account" required><option value="">请选择账户</option></select></label>
+        <label>核对开始日期 <span class="optional">可选</span><input id="date-from" type="date"></label>
+        <label>核对结束日期 <span class="optional">可选</span><input id="date-to" type="date"></label>
+        <label>匹配日期范围<select id="date-window"><option value="0">同一天</option><option value="1">前后 1 天</option><option value="2">前后 2 天</option><option value="3" selected>前后 3 天</option><option value="5">前后 5 天</option><option value="7">前后 7 天</option><option value="14">前后 14 天</option></select></label>
+      </div>
+      <div class="mapping" id="mapping-panel" hidden>
+        <div class="mapping-heading"><h3>CSV 字段与金额方向</h3><label class="encoding">文件编码<select id="encoding"><option value="auto">自动识别</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030</option><option value="utf-16le">UTF-16</option></select></label></div>
+        <div class="mapping-grid">
+          <label>日期字段<select id="map-date"></select></label>
+          <label>金额字段<select id="map-amount"></select></label>
+          <label>交易说明字段<select id="map-description"></select></label>
+          <label>分类字段 <span class="optional">可选</span><select id="map-category"></select></label>
+          <label>金额正负方向<select id="amount-direction"><option value="signed">按正负号识别，负数支出、正数收入</option><option value="expense_positive">支出为正，导入时转换为负数</option></select></label>
+          <label>日期格式<select id="date-format"><option value="auto">自动识别</option><option value="%Y-%m-%d">年-月-日（2025-03-08）</option><option value="%Y/%m/%d">年/月/日（2025/03/08）</option><option value="%d/%m/%Y">日/月/年（08/03/2025）</option><option value="%m/%d/%Y">月/日/年（03/08/2025）</option><option value="%Y%m%d">年月日（20250308）</option></select></label>
+          <label>小数分隔符<select id="decimal-separator"><option value=".">点号（123.45）</option><option value=",">逗号（123,45）</option></select></label>
+          <label>千位分隔符<select id="thousands-separator"><option value=",">逗号（1,234）</option><option value=".">点号（1.234）</option><option value=" ">空格（1 234）</option><option value="">无</option></select></label>
+        </div>
+        <p class="hint direction-note">下方预览会显示标准化后的金额及收支方向。</p>
+      </div>
+      <div class="actions"><span class="hint">核对范围用于筛选账本记录，日期匹配范围允许流水与记账日期有少量差异。</span><button id="preview-button" type="button" disabled>生成核对结果</button></div>
+    </section>
+
+    <section class="panel saved-panel" id="saved-panel" hidden aria-labelledby="saved-heading">
+      <div class="panel-heading"><div><p class="eyebrow">已保存进度</p><h2 id="saved-heading">本次核对</h2></div><button id="refresh-button" class="quiet-button" type="button">刷新账本匹配</button></div>
+      <p id="session-meta" class="hint"></p>
+      <div id="summary" class="summary-grid"></div>
+      <p id="duplicate-note" class="duplicate-note" hidden></p>
+      <div class="table-wrap"><table><thead><tr><th>流水日期</th><th>交易说明</th><th>流水金额</th><th>分类</th><th>核对状态 / 操作</th></tr></thead><tbody id="statement-rows"></tbody></table></div>
+      <section class="ledger-section" aria-labelledby="ledger-heading">
+        <div class="ledger-heading"><h3 id="ledger-heading">账本独有记录</h3><span class="hint">所选账户和日期范围内未关联到流水的交易</span></div>
+        <div class="table-wrap"><table><thead><tr><th>日期</th><th>交易说明</th><th>金额</th><th>分类</th></tr></thead><tbody id="ledger-rows"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+  <div id="message" role="status" aria-live="polite" hidden></div>
+  <script src="/statement-static/app.js" defer></script>
+</body>
+</html>

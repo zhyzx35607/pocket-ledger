@@ -342,28 +342,32 @@ pocket-ledger transaction summary --month 2026-12 --db "$bank_db"
 
 流水独有的项目需要逐笔勾选并确认后，才会作为该账户的真实交易写入账本。未确认的项目不会写入；核对进度保存在本地账本中，刷新页面后可继续处理。此流程使用单独的核对会话，不会在上传 CSV 时直接修改交易。
 
-下面的纯示例数据不包含真实账户或个人信息。先在新账本中录入两笔已知交易，再导入相同账户的示例流水。示例中有同额异日的候选、待补记项目和重复流水提示：
+下面的纯示例数据不包含真实账户或个人信息。先在新账本中录入已知交易，再导入相同账户的示例流水。咖啡是同日候选，地铁流水比账本日期晚两天，邻里超市消费尚未记入，文具与现有账本记录完全相同会提示疑似重复；书店交易只在账本中，便于检查“账本独有”列表：
 
 ```bash
 reconcile_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本流水核对-XXXXXX.sqlite3")"
 statement_csv="$(mktemp "${TMPDIR:-/tmp}/口袋账本示例流水-XXXXXX.csv")"
 pocket-ledger account add --name "演示银行卡" --opening-balance 0 --db "$reconcile_db"
-pocket-ledger transaction add --date 2026-12-02 --description "示例咖啡" \
+pocket-ledger transaction add --date 2026-12-02 --description "咖啡消费" \
   --amount -28.50 --category 餐饮 --account 1 --db "$reconcile_db"
-pocket-ledger transaction add --date 2026-12-04 --description "示例公交" \
-  --amount -28.50 --category 交通 --account 1 --db "$reconcile_db"
+pocket-ledger transaction add --date 2026-12-03 --description "地铁月卡" \
+  --amount -6.00 --category 交通 --account 1 --db "$reconcile_db"
+pocket-ledger transaction add --date 2026-12-04 --description "图书馆文具" \
+  --amount -15.00 --category 学习 --account 1 --db "$reconcile_db"
+pocket-ledger transaction add --date 2026-12-08 --description "本次账单未列出的书店" \
+  --amount -17.00 --category 学习 --account 1 --db "$reconcile_db"
 cat > "$statement_csv" <<'CSV'
 交易日期,交易金额,交易说明
-2026-12-02,-28.50,示例咖啡
-2026-12-06,-28.50,示例公交
-2026-12-07,-19.80,示例午餐
-2026-12-08,-36.00,示例订阅
-2026-12-08,-36.00,示例订阅
+2026-12-02,-28.50,巷口咖啡
+2026-12-05,-6.00,地铁通勤
+2026-12-06,-35.60,邻里超市补记
+2026-12-04,-15.00,图书馆文具
+2026-12-07,-20.00,便利店待核
 CSV
 pocket-ledger serve --db "$reconcile_db"
 ```
 
-打开核对页面，选择“演示银行卡”，日期范围设为 2026 年 12 月，映射“交易日期”“交易金额”和“交易说明”。将匹配日期范围调为 2 天，手动确认咖啡和公交候选；检查午餐为流水独有后单独确认补记。日期、说明和金额相同的订阅流水会提示疑似重复，按实际流水情况处理。刷新后可继续检查核对状态，并在交易列表确认只有已确认补记的项目进入账本。
+打开核对页面，选择“演示银行卡”，日期范围设为 2026 年 12 月，映射“交易日期”“交易金额”和“交易说明”。将匹配日期范围调为 2 天，分别查看咖啡和地铁候选并手动确认；地铁候选与流水日期相差两天。邻里超市显示为流水独有，文具显示疑似重复并保留供人工判断，书店显示为账本独有。确认补记邻里超市后刷新页面，核对状态应保留；交易列表应新增该笔交易，未确认的便利店记录不应写入账本。
 
 
 ## 登记退款和待退款
@@ -472,6 +476,12 @@ python3 scripts/smoke_refunds.py
 
 ```bash
 python3 scripts/smoke_import_transactions.py
+```
+
+运行银行流水核对真实网页冒烟流程。它先录入已知交易，再解析示例流水，检查收支金额、字段映射、同额异日候选、流水独有和账本独有分类、疑似重复提示及手动关联；确认补记单笔后重启服务，验证交易金额、账户和核对进度持久化，并检查未确认流水没有写入账本：
+
+```bash
+python3 scripts/smoke_statement_reconciliation.py
 ```
 
 运行分类月预算网页与命令行冒烟测试，验证预算创建、修改和删除，共享账本交易计入、月份切换、分类交易明细入口及超支展示：

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
 import sqlite3
@@ -127,6 +127,26 @@ def _transaction_rows(
     ).fetchall()
 
 
+def _candidate_transaction_rows(
+    db: sqlite3.Connection,
+    account_id: int,
+    date_from: str | None,
+    date_to: str | None,
+    window_days: int,
+) -> list[sqlite3.Row]:
+    expanded_from = (
+        (date.fromisoformat(date_from) - timedelta(days=window_days)).isoformat()
+        if date_from
+        else None
+    )
+    expanded_to = (
+        (date.fromisoformat(date_to) + timedelta(days=window_days)).isoformat()
+        if date_to
+        else None
+    )
+    return _transaction_rows(db, account_id, expanded_from, expanded_to)
+
+
 def _candidate_transactions(
     item: sqlite3.Row,
     transactions: list[sqlite3.Row],
@@ -167,6 +187,9 @@ def _session_data(db: sqlite3.Connection, session_id: str) -> dict[str, Any]:
     date_from, date_to = session["date_from"], session["date_to"]
     window_days = int(session["date_window_days"])
     transactions = _transaction_rows(db, account_id, date_from, date_to)
+    candidate_transactions = _candidate_transaction_rows(
+        db, account_id, date_from, date_to, window_days
+    )
     transaction_ids = {int(row["id"]) for row in transactions}
     items = db.execute(
         "SELECT * FROM statement_reconciliation_items WHERE session_id = ? ORDER BY line_number",
@@ -182,7 +205,7 @@ def _session_data(db: sqlite3.Connection, session_id: str) -> dict[str, Any]:
             status = "duplicate_suspected" if item["duplicate_suspected"] else "statement_only"
         if matched_id is not None:
             associated_ids.add(int(matched_id))
-        candidates = _candidate_transactions(item, transactions, window_days)
+        candidates = _candidate_transactions(item, candidate_transactions, window_days)
         output_items.append(
             {
                 "id": item["id"],
@@ -280,11 +303,16 @@ def preview_statement(
     parsed = read_csv(raw_csv, encoding)
     if source_name:
         parsed["source_name"] = Path(source_name).name or "银行流水.csv"
+    # The selected ledger account is the reconciliation target. A bank export's
+    # account label is often an external name and must not be interpreted as a
+    # local ledger account by the general-purpose transaction importer.
+    reconciliation_mapping = dict(mapping or {})
+    reconciliation_mapping["account"] = None
     preview = preview_import(
         db_path,
         parsed["headers"],
         parsed["rows"],
-        mapping=mapping,
+        mapping=reconciliation_mapping,
         amount_direction=amount_direction,
         date_format=date_format,
         decimal_separator=decimal_separator,
@@ -464,6 +492,8 @@ def unlink_statement_item(
         item = _session_item(db, str(session_id), str(item_id))
         if item["status"] == "recorded":
             raise ValueError("已补记流水不能解除关联")
+        if item["status"] == "invalid":
+            raise ValueError("无效流水不能解除关联")
         status = "duplicate_suspected" if item["duplicate_suspected"] else "statement_only"
         db.execute(
             "UPDATE statement_reconciliation_items SET status = ?, matched_transaction_id = NULL "
@@ -486,7 +516,6 @@ def confirm_missing(
     item_id: str,
     category: str = UNCATEGORIZED,
     account_id: int | str | None = None,
-    allow_suspected_duplicate: bool = False,
 ) -> dict[str, Any]:
     """将选定流水补记为现有交易，并原子保存核对状态。"""
     category = str(category or UNCATEGORIZED).strip()
@@ -588,7 +617,6 @@ def confirm_statement_item(
         session_id,
         item_id,
         category=category,
-        allow_suspected_duplicate=True,
     )
 
 
