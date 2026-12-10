@@ -62,3 +62,39 @@ def test_bank_csv_preview_import_duplicate_and_undo(tmp_path: Path) -> None:
     undo = undo_import(db_path, result["batch_id"])
     assert undo["removed"] == 2
     assert Ledger(db_path).transactions() == []
+
+
+def test_negative_refund_and_chinese_merchant_reach_monthly_ledger(tmp_path: Path) -> None:
+    db_path = tmp_path / "ledger.sqlite3"
+    source = tmp_path / "bank.csv"
+    source.write_text(
+        "交易日,对方商户,收支金额,交易类型,分类\n"
+        "2026/12/01,中文早餐店,12.30,支出,餐饮\n"
+        "2026/12/03,中文早餐店退款,-3.20,退款,餐饮\n",
+        encoding="utf-8",
+    )
+    mapping = {
+        "date": "交易日", "description": "对方商户", "amount": "收支金额",
+        "type": "交易类型", "category": "分类",
+    }
+
+    preview = preview_csv(db_path, source, mapping, "signed")
+    assert preview["summary"] == {"total": 2, "ready": 2, "duplicates": 0, "errors": 0}
+    assert preview["rows"][0]["date"] == "2026-12-01"
+    assert preview["rows"][1]["amount_cents"] == 320
+    assert preview["rows"][1]["kind"] == "refund"
+
+    result = commit_import(db_path, preview)
+    assert result["imported"] == 2
+    ledger = Ledger(db_path)
+    saved = ledger.transactions(month="2026-12", search="中文早餐店")
+    assert [(tx["date"], tx["description"], tx["amount_cents"], tx["kind"]) for tx in saved] == [
+        ("2026-12-03", "中文早餐店退款", 320, "refund"),
+        ("2026-12-01", "中文早餐店", -1230, "expense"),
+    ]
+    assert len(ledger.transactions(month="2026-12", category="餐饮")) == 2
+    summary = ledger.summary("2026-12")
+    assert summary["expenses"] == 12.3
+    assert summary["refunds"] == 3.2
+    dining = next(item for item in summary["categories"] if item["category"] == "餐饮")
+    assert dining["expenses"] == 12.3
