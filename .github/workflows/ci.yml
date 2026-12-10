@@ -27,7 +27,7 @@ jobs:
         run: |
           cd "${RUNNER_TEMP:-/tmp}"
           "${TMPDIR:-/tmp}/venv/bin/python" -c \
-            'from pathlib import Path; import pocket_ledger.statement_reconciliation_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+            'from pathlib import Path; import pocket_ledger.statement_reconciliation_ui as ui; root = Path(next(iter(ui.__path__))); assert all((root / name).is_file() for name in ("index.html", "style.css", "app.js"))'
       - name: 已安装聚餐旅行结算页面资源检查
         run: |
           cd "${RUNNER_TEMP:-/tmp}"

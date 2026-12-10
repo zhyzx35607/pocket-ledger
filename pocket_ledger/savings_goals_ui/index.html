@@ -18,8 +18,8 @@
     <a class="back-link" href="/">← 返回个人账本</a>
     <section class="intro">
       <div><p class="eyebrow">计划储蓄 · 按月追踪</p><h1>把想要的生活，<br>一点点存出来。</h1>
-        <p>为储蓄设定目标金额和期限，每次存入后都能看到完成进度和每月变化。</p></div>
-      <div class="intro-note"><strong>每笔存入单独记录</strong><span>随时查看累计金额、还差多少，以及各月实际存入情况。</span></div>
+        <p>为储蓄设定目标金额和期限，可关联账户按真实余额追踪，也可手工记录存入。</p></div>
+      <div class="intro-note"><strong>进度随账本更新</strong><span>查看累计金额、距离目标还差多少，以及每月存入或账户净变动。</span></div>
     </section>
 
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
@@ -31,6 +31,7 @@
             <label>目标名称<input name="name" maxlength="80" placeholder="例如：旅行基金" required></label>
             <label>目标金额（元）<input name="target_amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="12000.00" required></label>
             <label>计划完成日期<input name="target_date" type="date" required></label>
+            <label>关联账户（可选）<select name="account_id"><option value="">不关联账户，手工记录存入</option></select><small class="field-help">关联后按账户实时余额计算进度，并展示每月净变动。</small></label>
             <div class="form-actions"><button class="primary-button" id="save-goal">创建目标</button><button class="quiet-button" id="cancel-edit" type="button" hidden>取消编辑</button></div>
           </form>
         </section>
@@ -66,11 +67,11 @@
         </section>
 
         <section class="panel monthly-panel">
-          <div class="panel-heading"><div><p class="eyebrow">储蓄变化</p><h2>按月存入</h2></div></div>
+          <div class="panel-heading"><div><p class="eyebrow">储蓄变化</p><h2 id="monthly-title">按月存入</h2></div></div>
           <div id="monthly-list" class="monthly-list"><p class="empty">还没有存入记录。</p></div>
         </section>
 
-        <section class="panel history-panel">
+        <section class="panel history-panel" id="history-panel">
           <div class="panel-heading"><div><p class="eyebrow">每一次进展</p><h2>存入记录</h2></div><span class="count" id="deposit-count">0</span></div>
           <div id="deposit-list" class="deposit-list"><p class="empty">还没有存入记录，添加第一笔存入吧。</p></div>
         </section>

@@ -1,7 +1,7 @@
 :root{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f4f5ef;--card:#fff;--line:#e4e9e1;--green:#226c4b;--pale:#e7f2eb;--red:#b74f42;--gold:#d8a544;--shadow:0 8px 26px #263a2a0b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}
-button,input{font:inherit}
+button,input,select{font:inherit}
 button{cursor:pointer}
 .site-header{min-height:68px;background:#173a2c;color:#fff;padding:14px max(22px,calc((100% - 1160px)/2));display:flex;align-items:center;gap:34px}
 .brand{color:#fff;text-decoration:none;font-weight:750;font-size:18px;letter-spacing:.02em;white-space:nowrap}
@@ -27,8 +27,9 @@ main{max-width:1160px;margin:0 auto;padding:22px 22px 60px}
 .count{min-width:28px;height:28px;padding:0 8px;border-radius:999px;background:#f0f3ef;color:#68766e;display:grid;place-items:center;font-size:12px;font-weight:650}
 .stack-form{display:grid;gap:13px}
 label{display:grid;gap:6px;color:#526158;font-size:12px;font-weight:650}
-input{width:100%;min-width:0;border:1px solid #dce3dc;border-radius:8px;background:#fff;color:var(--ink);padding:10px 11px;outline:none;font-size:14px}
-input:focus{border-color:#66a07d;box-shadow:0 0 0 3px #226c4b18}
+input,select{width:100%;min-width:0;border:1px solid #dce3dc;border-radius:8px;background:#fff;color:var(--ink);padding:10px 11px;outline:none;font-size:14px}
+input:focus,select:focus{border-color:#66a07d;box-shadow:0 0 0 3px #226c4b18}
+.field-help{color:var(--muted);font-size:11px;font-weight:450;line-height:1.45}
 .form-actions,.heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .primary-button,.secondary-button,.quiet-button{border-radius:8px;padding:9px 13px;font-size:13px;font-weight:700;transition:background .15s,border-color .15s}
 .primary-button{border:1px solid var(--green);background:var(--green);color:#fff}
@@ -79,6 +80,8 @@ input:focus{border-color:#66a07d;box-shadow:0 0 0 3px #226c4b18}
 .month-track{height:7px;background:#edf0ec;border-radius:8px;overflow:hidden}
 .month-track i{height:100%;display:block;background:#80ae87;border-radius:8px;min-width:3px}
 .month-amount{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.month-amount.negative{color:var(--red)}
+.month-balance{grid-column:1 / -1;margin-top:-7px;color:var(--muted);font-size:11px;text-align:right}
 .deposit-list{display:grid}
 .deposit-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #eef0ed}
 .deposit-row:first-child{padding-top:0;border-top:0}

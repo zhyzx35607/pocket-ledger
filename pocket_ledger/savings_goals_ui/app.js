@@ -3,6 +3,7 @@ let goals = [];
 let current = null;
 let deposits = [];
 let monthly = [];
+let accounts = [];
 let noticeTimer;
 
 function esc(value) {
@@ -45,6 +46,27 @@ async function api(path, options = {}) {
   return body;
 }
 const json = (method, body) => ({method, body:JSON.stringify(body)});
+async function loadAccounts() {
+  const form = $('goal-form');
+  const select = form.elements.account_id;
+  try {
+    const data = await api('/api/accounts');
+    accounts = data.accounts || [];
+    const selected = select.value || form.dataset.accountId || '';
+    select.replaceChildren(select.options[0]);
+    for (const account of accounts) {
+      const option = document.createElement('option');
+      option.value = String(account.id);
+      option.textContent = `${account.name}（余额 ${money(account.current_balance_cents)}）`;
+      select.append(option);
+    }
+    select.value = accounts.some((account) => String(account.id) === selected) ? selected : '';
+    form.dataset.accountId = select.value;
+  } finally {
+    select.disabled = false;
+    $('save-goal').disabled = false;
+  }
+}
 function progress(goal) {
   const target = Number(goal.target_amount_cents || 0);
   const saved = Number(goal.saved_amount_cents || 0);
@@ -108,7 +130,8 @@ function drawGoal() {
   const remaining = Number(goal.remaining_amount_cents ?? Math.max(0, Number(goal.target_amount_cents || 0) - saved));
   const pct = progress(goal);
   $('goal-name').textContent = goal.name;
-  $('goal-meta').textContent = `${money(goal.target_amount_cents)} 目标 · 计划于 ${formatDate(goal.target_date)} 完成${goal.archived ? ' · 已归档' : ''}`;
+  const accountText = goal.account_id != null ? ` · 关联账户：${goal.account_name || '账户'}（按实时余额计算）` : '';
+  $('goal-meta').textContent = `${money(goal.target_amount_cents)} 目标 · 计划于 ${formatDate(goal.target_date)} 完成${accountText}${goal.archived ? ' · 已归档' : ''}`;
   $('saved-total').textContent = money(saved);
   $('remaining-total').textContent = money(remaining);
   $('progress-fill').style.width = `${pct}%`;
@@ -117,7 +140,10 @@ function drawGoal() {
   $('progress-detail').textContent = `已完成目标金额的 ${pct.toFixed(1)}%`;
   $('edit-goal').hidden = Boolean(goal.archived);
   $('archive-goal').hidden = Boolean(goal.archived);
-  $('deposit-form').closest('.deposit-panel').hidden = Boolean(goal.archived);
+  const accountBased = goal.account_id != null;
+  $('deposit-form').closest('.deposit-panel').hidden = Boolean(goal.archived || accountBased);
+  $('monthly-title').textContent = accountBased ? '每月账户净变动' : '按月存入';
+  $('history-panel')?.toggleAttribute('hidden', accountBased);
 }
 function drawDeposits() {
   const list = [...deposits].sort((a, b) => String(b.date).localeCompare(String(a.date)) || Number(b.id || 0) - Number(a.id || 0));
@@ -131,20 +157,33 @@ function drawDeposits() {
 }
 function drawMonthly() {
   const box = $('monthly-list');
+  const accountBased = current?.account_id != null;
   if (!monthly.length) {
-    box.innerHTML = '<p class="empty">还没有存入记录。</p>';
+    box.innerHTML = accountBased
+      ? '<p class="empty">该账户还没有月度交易或转账记录；当前余额已计入目标进度。</p>'
+      : '<p class="empty">还没有存入记录。</p>';
     return;
   }
   const items = [...monthly].sort((a, b) => String(b.month).localeCompare(String(a.month)));
-  const max = Math.max(...items.map((item) => Number(item.amount_cents || 0)), 1);
+  const max = Math.max(...items.map((item) => Math.abs(Number(item.amount_cents || 0))), 1);
   box.innerHTML = items.map((item) => {
-    const pct = Math.max(2, Number(item.amount_cents || 0) / max * 100);
-    return `<div class="month-row"><strong class="month-name">${esc(item.month)}</strong><span class="month-track"><i style="width:${pct}%"></i></span><strong class="month-amount">${money(item.amount_cents)}</strong></div>`;
+    const amount = Number(item.amount_cents || 0);
+    const pct = Math.max(2, Math.abs(amount) / max * 100);
+    const amountText = accountBased && amount !== 0
+      ? `${amount < 0 ? '−' : '+'}${money(Math.abs(amount))}` : money(amount);
+    const target = Number(current?.target_amount_cents || 0);
+    const saved = Number(item.deposited_cents ?? item.balance_cents ?? 0);
+    const progress = target > 0
+      ? Math.max(0, Math.min(100, Number(item.progress ?? saved / target) * 100)) : 0;
+    const remaining = Number(item.remaining_cents ?? Math.max(0, target - saved));
+    const monthProgress = `<small class="month-balance">月末已存 ${money(saved)} · ${progress.toFixed(0)}% · 还差 ${money(remaining)}</small>`;
+    return `<div class="month-row"><strong class="month-name">${esc(item.month)}</strong><span class="month-track"><i style="width:${pct}%"></i></span><strong class="month-amount${amount < 0 ? ' negative' : ''}">${amountText}</strong>${monthProgress}</div>`;
   }).join('');
 }
 function resetGoalForm() {
   const form = $('goal-form');
   form.reset();
+  form.dataset.accountId = '';
   const nextYear = new Date();
   nextYear.setFullYear(nextYear.getFullYear() + 1);
   form.elements.target_date.value = localDate(nextYear);
@@ -161,6 +200,8 @@ function editCurrentGoal() {
   form.elements.name.value = current.name;
   form.elements.target_amount.value = (Number(current.target_amount_cents) / 100).toFixed(2);
   form.elements.target_date.value = current.target_date || '';
+  form.elements.account_id.value = current.account_id == null ? '' : String(current.account_id);
+  form.dataset.accountId = current.account_id == null ? '' : String(current.account_id);
   $('form-eyebrow').textContent = '编辑目标';
   $('form-title').textContent = '调整储蓄计划';
   $('save-goal').textContent = '保存修改';
@@ -172,7 +213,7 @@ $('goal-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   try {
-    const payload = {name:form.elements.name.value.trim(), target_amount_cents:amountCents(form.elements.target_amount.value, '目标金额'), target_date:form.elements.target_date.value};
+    const payload = {name:form.elements.name.value.trim(), target_amount_cents:amountCents(form.elements.target_amount.value, '目标金额'), target_date:form.elements.target_date.value, account_id:form.elements.account_id.value || form.dataset.accountId || null};
     if (!payload.name) throw new Error('请填写目标名称');
     const id = form.dataset.editId;
     const result = await api(id ? `/api/savings-goals/${encodeURIComponent(id)}` : '/api/savings-goals', json(id ? 'PATCH' : 'POST', payload));
@@ -211,11 +252,21 @@ $('deposit-form').addEventListener('submit', async (event) => {
 });
 
 $('deposit-form').elements.date.value = localDate();
+const accountSelect = $('goal-form').elements.account_id;
+accountSelect.disabled = true;
+accountSelect.addEventListener('change', () => {
+  $('goal-form').dataset.accountId = accountSelect.value;
+});
+$('save-goal').disabled = true;
 const nextYear = new Date();
 nextYear.setFullYear(nextYear.getFullYear() + 1);
 $('goal-form').elements.target_date.value = localDate(nextYear);
+loadAccounts().catch((error) => notify(`账户读取失败：${error.message}`));
 refreshGoals().catch((error) => {
   $('goal-list').innerHTML = '<p class="empty">目标读取失败，请刷新页面重试。</p>';
   $('empty-state').hidden = false;
   notify(error.message);
+});
+window.addEventListener('focus', () => {
+  if (!document.hidden) refreshGoals().catch((error) => notify(error.message));
 });

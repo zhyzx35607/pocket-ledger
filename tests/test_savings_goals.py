@@ -4,34 +4,50 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pocket_ledger.account_transfers import Ledger as AccountLedger
 from pocket_ledger.savings_goals import SavingsGoalStore
 
 
 class SavingsGoalsTest(unittest.TestCase):
-    def test_deposits_monthly_progress_and_restart_persistence(self):
+    def test_linked_account_transactions_update_monthly_progress_and_survive_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "账本.sqlite3"
+            ledger = AccountLedger(path)
+            account = ledger.create_account("旅行储蓄", 10_000)
             store = SavingsGoalStore(path)
-            goal = store.create_goal("应急备用金", 50_000, "2027-12-31")
+            goal = store.create_goal("应急备用金", 100_000, "2027-12-31", account["id"])
             goal_id = goal["id"]
+            self.assertEqual(goal["deposited_cents"], 10_000)
 
-            store.add_deposit(goal_id, 2_500, "2027-02-01", "每月储蓄")
-            store.add_deposit(goal_id, 10_000, "2027-02-28")
-            store.add_deposit(goal_id, 5_000, "2027-03-03")
+            ledger.add_transaction("2026-12-10", "工资结余存入", 25_000, "储蓄", account["id"])
+            december = store.get_goal(goal_id)
+            self.assertEqual(december["deposited_cents"], 35_000)
+            self.assertEqual(december["remaining_cents"], 65_000)
+            self.assertEqual(december["progress"], 0.35)
+
+            ledger.add_transaction("2027-01-05", "年终奖金存入", 15_000, "储蓄", account["id"])
 
             reopened = SavingsGoalStore(path)
             persisted = reopened.get_goal(goal_id)
-            self.assertEqual(persisted["deposited_cents"], 17_500)
-            self.assertEqual(persisted["remaining_cents"], 32_500)
-            self.assertAlmostEqual(persisted["progress"], 0.35)
+            self.assertEqual(persisted["account_id"], account["id"])
+            self.assertEqual(persisted["deposited_cents"], 50_000)
+            self.assertEqual(persisted["remaining_cents"], 50_000)
+            self.assertEqual(persisted["progress"], 0.5)
             self.assertEqual(
                 reopened.monthly_summary(goal_id),
                 [
-                    {"month": "2027-02", "amount_cents": 12_500, "count": 2},
-                    {"month": "2027-03", "amount_cents": 5_000, "count": 1},
+                    {
+                        "month": "2026-12", "amount_cents": 25_000, "count": 1,
+                        "balance_cents": 35_000, "deposited_cents": 35_000,
+                        "remaining_cents": 65_000, "progress": 0.35,
+                    },
+                    {
+                        "month": "2027-01", "amount_cents": 15_000, "count": 1,
+                        "balance_cents": 50_000, "deposited_cents": 50_000,
+                        "remaining_cents": 50_000, "progress": 0.5,
+                    },
                 ],
             )
-            self.assertEqual(len(reopened.list_deposits(goal_id)), 3)
 
     def test_edit_archive_and_preserve_deposit_history(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -52,6 +68,11 @@ class SavingsGoalsTest(unittest.TestCase):
             self.assertEqual(store.list_goals(), [])
             self.assertEqual(store.list_goals(include_archived=True)[0]["id"], goal_id)
             self.assertEqual(len(store.list_deposits(goal_id)), 1)
+            self.assertEqual(store.monthly_summary(goal_id), [{
+                "month": "2027-01", "amount_cents": 20_000, "count": 1,
+                "balance_cents": 20_000, "deposited_cents": 20_000,
+                "remaining_cents": 100_000, "progress": 1 / 6,
+            }])
             with self.assertRaisesRegex(ValueError, "已归档"):
                 store.add_deposit(goal_id, 100)
 

@@ -1241,10 +1241,15 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 try:
                     payload = self._read_json()
                     if path == "/api/savings-goals":
+                        raw_account_id = payload.get("account_id")
                         goal = savings_goals.create_goal(
                             payload.get("name"),
                             payload.get("target_amount_cents"),
                             payload.get("target_date"),
+                            account_id=(
+                                _account_id(raw_account_id)
+                                if raw_account_id not in (None, "") else None
+                            ),
                         )
                         self._send_json({"goal": _savings_goal_payload(goal)}, 201)
                     elif archive_match:
@@ -1564,12 +1569,18 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 payload = self._read_json()
                 if goal_match:
                     clear_date = "target_date" in payload and payload["target_date"] in (None, "")
+                    clear_account = "account_id" in payload and payload["account_id"] in (None, "")
                     goal = savings_goals.edit_goal(
                         unquote(goal_match.group(1)),
                         name=payload.get("name") if "name" in payload else None,
                         target_cents=payload.get("target_amount_cents") if "target_amount_cents" in payload else None,
                         target_date=payload.get("target_date") if "target_date" in payload and not clear_date else None,
                         clear_target_date=clear_date,
+                        account_id=(
+                            _account_id(payload["account_id"])
+                            if "account_id" in payload and not clear_account else None
+                        ),
+                        clear_account=clear_account,
                     )
                     self._send_json({"goal": _savings_goal_payload(goal)})
                     return

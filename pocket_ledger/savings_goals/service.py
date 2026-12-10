@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from pocket_ledger.account_transfers.service import Ledger as AccountLedger
 from pocket_ledger.database import default_db_path
 
 
@@ -56,7 +57,7 @@ def _clean_name(value: object) -> str:
 
 
 class SavingsGoalStore:
-    """储蓄目标存储；进度由目标关联的存入记录实时汇总。"""
+    """储蓄目标存储；关联账户时从真实账户余额计算进度。"""
 
     def __init__(self, db_path: str | Path | None = None):
         selected = db_path or default_db_path()
@@ -64,6 +65,8 @@ class SavingsGoalStore:
         if str(self.db_path) != ":memory:":
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connection() as db:
+            # 确保独立使用储蓄目标服务时，关联账户和转账表也已就绪。
+            AccountLedger._initialize(db)
             db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS savings_goals (
@@ -71,6 +74,7 @@ class SavingsGoalStore:
                     name TEXT NOT NULL,
                     target_cents INTEGER NOT NULL CHECK (target_cents > 0),
                     target_date TEXT,
+                    account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
                     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -87,6 +91,12 @@ class SavingsGoalStore:
                     ON savings_deposits(goal_id, deposited_on, id);
                 """
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(savings_goals)")}
+            if "account_id" not in columns:
+                db.execute(
+                    "ALTER TABLE savings_goals ADD COLUMN account_id INTEGER "
+                    "REFERENCES accounts(id) ON DELETE RESTRICT"
+                )
 
     @contextmanager
     def _connection(self):
@@ -103,18 +113,44 @@ class SavingsGoalStore:
             db.close()
 
     @staticmethod
+    def _account_balance(db: sqlite3.Connection, account_id: int) -> int:
+        row = db.execute(
+            """SELECT a.opening_balance_cents
+                      + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.account_id = a.id), 0)
+                      + COALESCE((SELECT SUM(x.amount_cents) FROM account_transfers x WHERE x.to_account_id = a.id), 0)
+                      - COALESCE((SELECT SUM(x.amount_cents) FROM account_transfers x WHERE x.from_account_id = a.id), 0)
+                        AS current_balance_cents
+               FROM accounts a WHERE a.id = ?""",
+            (account_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"找不到账户：{account_id}")
+        # 公式与 AccountLedger._account 一致；仅在转换为目标进度时才把负余额视为零。
+        return int(row["current_balance_cents"])
+
+    @staticmethod
     def _goal_dict(db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, object]:
         goal_id = int(row["id"])
-        deposited_cents = int(db.execute(
-            "SELECT COALESCE(SUM(amount_cents), 0) FROM savings_deposits WHERE goal_id = ?",
-            (goal_id,),
-        ).fetchone()[0])
+        account_id = row["account_id"]
+        account_name = None
+        if account_id is None:
+            deposited_cents = int(db.execute(
+                "SELECT COALESCE(SUM(amount_cents), 0) FROM savings_deposits WHERE goal_id = ?",
+                (goal_id,),
+            ).fetchone()[0])
+        else:
+            account = db.execute("SELECT name FROM accounts WHERE id = ?", (int(account_id),)).fetchone()
+            account_name = account["name"] if account else None
+            # A negative cash balance cannot represent money saved toward the goal.
+            deposited_cents = max(0, SavingsGoalStore._account_balance(db, int(account_id)))
         target_cents = int(row["target_cents"])
         return {
             "id": goal_id,
             "name": row["name"],
             "target_cents": target_cents,
             "target_date": row["target_date"],
+            "account_id": int(account_id) if account_id is not None else None,
+            "account_name": account_name,
             "archived": bool(row["archived"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -131,19 +167,38 @@ class SavingsGoalStore:
             raise ValueError("找不到这个储蓄目标")
         return row
 
+    @staticmethod
+    def _account_id(value: object) -> int:
+        try:
+            account_id = _positive_id(value)
+        except ValueError as exc:
+            raise ValueError("账户编号无效") from exc
+        return account_id
+
+    @staticmethod
+    def _require_account(db: sqlite3.Connection, account_id: int) -> sqlite3.Row:
+        row = db.execute("SELECT id, name FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"找不到账户：{account_id}")
+        return row
+
     def create_goal(
-        self, name: object, target_cents: object, target_date: object | None = None
+        self, name: object, target_cents: object, target_date: object | None = None,
+        account_id: object | None = None,
     ) -> dict[str, object]:
-        """创建目标；金额使用整数分，期限可省略。"""
+        """创建目标；金额使用整数分，期限和关联账户均可省略。"""
         name = _clean_name(name)
         target_cents = _positive_cents(target_cents, "目标金额")
         normalized_date = _iso_date(target_date, "目标期限")
+        normalized_account = self._account_id(account_id) if account_id is not None else None
         now = _now()
         with self._connection() as db:
+            if normalized_account is not None:
+                self._require_account(db, normalized_account)
             cursor = db.execute(
-                "INSERT INTO savings_goals(name, target_cents, target_date, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (name, target_cents, normalized_date, now, now),
+                "INSERT INTO savings_goals(name, target_cents, target_date, account_id, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (name, target_cents, normalized_date, normalized_account, now, now),
             )
             row = db.execute("SELECT * FROM savings_goals WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return self._goal_dict(db, row)
@@ -156,10 +211,15 @@ class SavingsGoalStore:
         target_cents: object | None = None,
         target_date: object | None = None,
         clear_target_date: bool = False,
+        account_id: object | None = None,
+        clear_account: bool = False,
     ) -> dict[str, object]:
         """编辑名称、金额或期限；已有存入记录会保留。"""
         if clear_target_date and target_date is not None:
             raise ValueError("不能同时设置和清除目标期限")
+        if clear_account and account_id is not None:
+            raise ValueError("不能同时设置和清除关联账户")
+        normalized_account = self._account_id(account_id) if account_id is not None else None
         with self._connection() as db:
             row = self._require_goal(db, goal_id)
             if row["archived"]:
@@ -175,10 +235,16 @@ class SavingsGoalStore:
                 normalized_date = _iso_date(target_date, "目标期限")
             else:
                 normalized_date = row["target_date"]
+            if clear_account:
+                normalized_account = None
+            elif normalized_account is None:
+                normalized_account = int(row["account_id"]) if row["account_id"] is not None else None
+            if normalized_account is not None:
+                self._require_account(db, normalized_account)
             db.execute(
-                "UPDATE savings_goals SET name = ?, target_cents = ?, target_date = ?, updated_at = ? "
+                "UPDATE savings_goals SET name = ?, target_cents = ?, target_date = ?, account_id = ?, updated_at = ? "
                 "WHERE id = ?",
-                (normalized_name, normalized_cents, normalized_date, _now(), int(row["id"])),
+                (normalized_name, normalized_cents, normalized_date, normalized_account, _now(), int(row["id"])),
             )
             updated = db.execute("SELECT * FROM savings_goals WHERE id = ?", (int(row["id"]),)).fetchone()
             return self._goal_dict(db, updated)
@@ -212,6 +278,8 @@ class SavingsGoalStore:
             goal = self._require_goal(db, goal_id)
             if goal["archived"]:
                 raise ValueError("已归档目标不能继续存入")
+            if goal["account_id"] is not None:
+                raise ValueError("关联账户目标的进度由真实账户余额计算")
             cursor = db.execute(
                 "INSERT INTO savings_deposits(goal_id, amount_cents, deposited_on, note, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -263,17 +331,68 @@ class SavingsGoalStore:
             return [self._deposit_dict(row) for row in rows]
 
     def monthly_summary(self, goal_id: object) -> list[dict[str, object]]:
-        """按月份汇总目标的存入金额和笔数，包含没有连续存入的月份。"""
+        """按月汇总目标变化，关联账户目标同时返回月末可计入目标的余额。"""
         goal_id = _positive_id(goal_id)
         with self._connection() as db:
-            self._require_goal(db, goal_id)
+            goal = self._require_goal(db, goal_id)
+            if goal["account_id"] is not None:
+                account_id = int(goal["account_id"])
+                # Ledger transactions are already signed. Transfers move value between
+                # accounts, so include incoming as positive and outgoing as negative.
+                rows = db.execute(
+                    """SELECT month, SUM(amount_cents) AS amount_cents, COUNT(*) AS count
+                       FROM (
+                           SELECT substr(date, 1, 7) AS month, amount_cents
+                           FROM transactions WHERE account_id = ?
+                           UNION ALL
+                           SELECT substr(date, 1, 7) AS month, amount_cents
+                           FROM account_transfers WHERE to_account_id = ?
+                           UNION ALL
+                           SELECT substr(date, 1, 7) AS month, -amount_cents AS amount_cents
+                           FROM account_transfers WHERE from_account_id = ?
+                       )
+                       GROUP BY month ORDER BY month""",
+                    (account_id, account_id, account_id),
+                ).fetchall()
+                opening_balance = int(db.execute(
+                    "SELECT opening_balance_cents FROM accounts WHERE id = ?", (account_id,)
+                ).fetchone()[0])
+                balance = opening_balance
+                summaries = []
+                for row in rows:
+                    change = int(row["amount_cents"])
+                    balance += change
+                    saved = max(0, balance)
+                    summaries.append({
+                        "month": row["month"],
+                        "amount_cents": change,
+                        "count": int(row["count"]),
+                        "balance_cents": saved,
+                        "deposited_cents": saved,
+                        "remaining_cents": max(0, int(goal["target_cents"]) - saved),
+                        "progress": min(1.0, saved / int(goal["target_cents"])),
+                    })
+                return summaries
+
             rows = db.execute(
-                "SELECT substr(deposited_on, 1, 7) AS month, SUM(amount_cents) AS amount_cents, "
-                "COUNT(*) AS count FROM savings_deposits WHERE goal_id = ? "
-                "GROUP BY substr(deposited_on, 1, 7) ORDER BY month",
+                """SELECT substr(deposited_on, 1, 7) AS month,
+                          SUM(amount_cents) AS amount_cents, COUNT(*) AS count
+                   FROM savings_deposits WHERE goal_id = ?
+                   GROUP BY substr(deposited_on, 1, 7) ORDER BY month""",
                 (goal_id,),
             ).fetchall()
-            return [
-                {"month": row["month"], "amount_cents": int(row["amount_cents"]), "count": int(row["count"])}
-                for row in rows
-            ]
+            balance = 0
+            summaries = []
+            for row in rows:
+                amount = int(row["amount_cents"])
+                balance += amount
+                summaries.append({
+                    "month": row["month"],
+                    "amount_cents": amount,
+                    "count": int(row["count"]),
+                    "balance_cents": balance,
+                    "deposited_cents": balance,
+                    "remaining_cents": max(0, int(goal["target_cents"]) - balance),
+                    "progress": min(1.0, balance / int(goal["target_cents"])),
+                })
+            return summaries
