@@ -873,6 +873,23 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if parsed.path == "/import-transactions":
                 self._send_html((_IMPORT_TRANSACTIONS_UI / "index.html").read_text(encoding="utf-8"))
                 return
+            if parsed.path == "/statement-reconciliation":
+                self._send_html((_STATEMENT_RECONCILIATION_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/statement-static/"):
+                name = parsed.path.removeprefix("/statement-static/")
+                if name not in {"app.js", "style.css"}:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_STATEMENT_RECONCILIATION_UI / name).read_bytes()
+                content_type = "text/javascript; charset=utf-8" if name.endswith(".js") else "text/css; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parsed.path.startswith("/import-static/"):
                 name = parsed.path.removeprefix("/import-static/")
                 if name not in {"app.js", "style.css"}:
@@ -893,6 +910,30 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     "saved_mappings": import_service.list_mappings(db_path),
                     "accounts": [{"id": item["id"], "name": item["name"]} for item in accounts],
                 })
+                return
+            if parsed.path == "/api/statement-reconciliation/meta":
+                accounts = account_ledger.list_accounts()
+                with ledger._connection() as db:
+                    rows = db.execute(
+                        "SELECT category FROM transactions WHERE category <> '' "
+                        "UNION SELECT category FROM splits WHERE category <> '' "
+                        "UNION SELECT category FROM budgets WHERE category <> '' "
+                        "ORDER BY category"
+                    ).fetchall()
+                self._send_json({
+                    "accounts": [{"id": item["id"], "name": item["name"]} for item in accounts],
+                    "categories": [str(row["category"]) for row in rows],
+                })
+                return
+            reconciliation_match = re.fullmatch(r"/api/statement-reconciliation/([^/]+)", parsed.path)
+            if reconciliation_match:
+                try:
+                    self._send_json(
+                        reconciliation_service.get_reconciliation(db_path, unquote(reconciliation_match.group(1)))
+                    )
+                except (TypeError, ValueError, OverflowError) as error:
+                    message = str(error)
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
                 return
             if parsed.path == "/spending-calendar":
                 self._send_html((_SPENDING_CALENDAR_UI / "index.html").read_text(encoding="utf-8"))
@@ -1328,6 +1369,48 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         "activity": activity,
                         "share_text": shared_expenses.share_text(str(activity["id"])),
                     })
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    message = str(error) or "请求内容格式错误"
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
+            if path == "/api/statement-reconciliation/preview":
+                try:
+                    payload = self._read_json(max_bytes=56 * 1024 * 1024)
+                    result = reconciliation_service.preview_statement(
+                        db_path,
+                        payload.get("csv_text", ""),
+                        mapping=payload.get("mapping"),
+                        account_id=payload.get("account_id"),
+                        date_from=payload.get("date_from"),
+                        date_to=payload.get("date_to"),
+                        date_window_days=payload.get("date_window_days", 3),
+                        amount_direction=payload.get("amount_direction", "signed"),
+                        encoding=payload.get("encoding"),
+                        date_format=payload.get("date_format", "auto"),
+                        decimal_separator=payload.get("decimal_separator", "."),
+                        thousands_separator=payload.get("thousands_separator", ","),
+                        source_name=payload.get("filename"),
+                    )
+                    self._send_json(result)
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
+            reconciliation_item_match = re.fullmatch(
+                r"/api/statement-reconciliation/([^/]+)/items/([^/]+)/(link|confirm)", path
+            )
+            if reconciliation_item_match:
+                session_id, item_id, action = map(unquote, reconciliation_item_match.groups())
+                try:
+                    payload = self._read_json()
+                    if action == "link":
+                        result = reconciliation_service.link_statement_item(
+                            db_path, session_id, item_id, payload.get("transaction_id")
+                        )
+                    else:
+                        result = reconciliation_service.confirm_missing(
+                            db_path, session_id, item_id, category=payload.get("category", "未分类")
+                        )
+                    self._send_json(result)
                 except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
                     message = str(error) or "请求内容格式错误"
                     self._send_json({"error": message}, 404 if "找不到" in message else 400)
