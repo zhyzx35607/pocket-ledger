@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator, Mapping
 
 from pocket_ledger.refund_linking import (
     calculate_summary as calculate_refund_summary,
@@ -324,6 +324,7 @@ class Ledger:
         category: str = UNCATEGORIZED,
         account_id: int | None = None,
         kind: str | None = None,
+        splits: Iterable[Mapping[str, object]] | None = None,
     ) -> dict[str, object]:
         """记录一笔真实收支；金额继续用符号区分支出和流入，退款金额为正数。"""
         if isinstance(tx_date, (date, datetime)):
@@ -354,6 +355,25 @@ class Ledger:
                 amount_cents = abs(amount_cents)
         if account_id is not None and (isinstance(account_id, bool) or not isinstance(account_id, int)):
             raise ValueError("账户编号须为整数")
+        normalized_splits = []
+        if splits is not None:
+            for row in splits:
+                if not isinstance(row, Mapping):
+                    raise ValueError("拆分明细格式错误")
+                split_category = str(row.get("category") or "").strip()
+                split_cents = row.get("amount_cents")
+                if isinstance(split_cents, bool) or not isinstance(split_cents, int) or split_cents <= 0:
+                    raise ValueError("每项拆分都需要分类和正金额")
+                if not split_category:
+                    raise ValueError("每项拆分都需要分类和正金额")
+                normalized_splits.append((split_category, split_cents, str(row.get("note") or "").strip()))
+        if splits is not None:
+            if amount_cents >= 0:
+                raise ValueError("只有支出交易可以拆分")
+            if len(normalized_splits) < 2:
+                raise ValueError("拆分至少需要两个分类")
+            if sum(row[1] for row in normalized_splits) != -amount_cents:
+                raise ValueError("拆分金额之和必须与原支出金额相等")
         with self._connection() as db:
             if account_id is not None and not db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
                 raise ValueError(f"找不到账户：{account_id}")
@@ -361,6 +381,14 @@ class Ledger:
                 "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id, kind),
             )
+            if normalized_splits:
+                db.executemany(
+                    "INSERT INTO splits(transaction_id, category, amount_cents, note, position) VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (cursor.lastrowid, split_category, split_cents, note, position)
+                        for position, (split_category, split_cents, note) in enumerate(normalized_splits)
+                    ],
+                )
             return {
                 "id": cursor.lastrowid,
                 "date": transaction_date,

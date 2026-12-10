@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -58,6 +58,15 @@ def request_json(base: str, path: str, payload: dict | None = None,
     )
     with urlopen(request, timeout=5) as response:
         return json.load(response)
+
+
+def require_bad_request(base: str, path: str, payload: dict) -> None:
+    try:
+        request_json(base, path, payload)
+    except HTTPError as error:
+        require(error.code == 400, f"无效录入应返回 400，实际为 {error.code}")
+        return
+    raise AssertionError("金额拆分合计不符时，录入接口应拒绝请求")
 
 
 def start_server(db_path: Path) -> tuple[subprocess.Popen, str]:
@@ -171,23 +180,53 @@ def main() -> None:
         db_path = Path(folder) / "ledger.sqlite3"
         process, base = start_server(db_path)
         try:
+            with urlopen(base + "/", timeout=5) as response:
+                entry_page = response.read().decode("utf-8")
+            require('class="transaction-splits"' in entry_page
+                    and "按分类拆分" in entry_page and "添加分类" in entry_page,
+                    "交易录入页未显示拆分控件")
             account = request_json(base, "/api/accounts", {
                 "name": "拆分验收账户", "opening_balance": "500.00",
             })["account"]
             account_id = int(account["id"])
+            require_bad_request(base, "/api/transactions", {
+                "date": f"{MONTH}-12",
+                "description": "空拆分不应保存",
+                "amount": "-120.00",
+                "category": "未分类",
+                "account_id": account_id,
+                "splits": [],
+            })
+            require_bad_request(base, "/api/transactions", {
+                "date": f"{MONTH}-12",
+                "description": "无效拆分不应保存",
+                "amount": "-120.00",
+                "category": "未分类",
+                "account_id": account_id,
+                "splits": [
+                    {"category": "食品", "amount_cents": 7000},
+                    {"category": "日用品", "amount_cents": 4999},
+                ],
+            })
+            empty_dashboard = request_json(base, f"/api/dashboard?month={MONTH}")
+            require(not empty_dashboard["transactions"], "无效拆分留下了交易记录")
+            empty_report = report(base)
+            require(empty_report["monthly_total_cents"] == 0
+                    and not empty_report["category_totals"], "无效拆分影响了月度统计")
+            account = next(item for item in request_json(base, "/api/accounts")["accounts"]
+                           if item["id"] == account_id)
+            require(account["current_balance_cents"] == OPENING_BALANCE_CENTS,
+                    "无效拆分影响了账户余额")
             created = request_json(base, "/api/transactions", {
                 "date": f"{MONTH}-12",
                 "description": "混合消费拆分冒烟",
                 "amount": "-120.00",
                 "category": "未分类",
                 "account_id": account_id,
-            })
-            transaction_id = int(created["transaction"]["id"])
-            results["拆分前"] = check_state(base, transaction_id, account_id, [])
-            request_json(base, f"/api/transactions/{transaction_id}/splits", {
                 "splits": SPLITS,
             })
-            results["拆分为70_30_20元"] = check_state(
+            transaction_id = int(created["transaction"]["id"])
+            results["录入时拆分为70_30_20元"] = check_state(
                 base, transaction_id, account_id, SPLITS)
 
             ledger = Ledger(db_path)

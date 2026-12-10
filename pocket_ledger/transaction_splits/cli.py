@@ -61,13 +61,13 @@ def add_split_commands(commands, add_db_argument) -> None:
     show.add_argument("transaction_id", type=int, help="交易编号")
     add_db_argument(show)
 
-    set_parser = commands.add_parser("split-set", help="设置交易拆分")
+    set_parser = commands.add_parser("split-set", help="新增或修改交易拆分")
     set_parser.add_argument("transaction_id", type=int, help="交易编号")
     set_parser.add_argument("--item", action="append", required=True, metavar="分类=金额[:备注]",
                             help="拆分明细，可重复填写；金额单位为元")
     add_db_argument(set_parser)
 
-    undo = commands.add_parser("split-undo", help="撤销交易拆分")
+    undo = commands.add_parser("split-undo", help="删除交易拆分并恢复原分类")
     undo.add_argument("transaction_id", type=int, help="交易编号")
     add_db_argument(undo)
 

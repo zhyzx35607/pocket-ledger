@@ -533,8 +533,9 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 f"实际支出 {_money(consumption['net_expense_cents'])}"
             )
             for item in summary["categories"]:
+                gross_expense_cents = int(Decimal(str(item["expenses"])) * 100)
                 print(
-                    f"{item['category']}｜原消费 {item['expenses']}｜"
+                    f"{item['category']}｜原消费 {_money(gross_expense_cents)}｜"
                     f"已退款 {_money(item['refund_cents'])}｜"
                     f"待退款 {_money(item['pending_refund_cents'])}｜"
                     f"实际支出 {_money(item['net_expense_cents'])}"
