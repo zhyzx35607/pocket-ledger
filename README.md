@@ -43,26 +43,34 @@ pocket-ledger transaction --help
 
 ## 分类月预算
 
-在首页选择月份后，可在“预算进度”面板为餐饮、交通等分类设置当月预算。再次为相同分类输入金额即可修改，列表中的编辑和删除操作可调整或移除预算。每个自然月的设置分别保存；切换月份会显示该月的预算和实际分类支出。录入一笔支出后，已用金额、剩余额度和进度会随月度概览更新；达到预算的 80% 时会突出提醒，超出预算时会标红。支出拆分后按各分类的分摊金额计入。
+预算按“月份 + 分类”分别保存，可沿用交易中已有的分类，不需要另建分类表。在首页选择月份后，可在“预算进度”面板新增预算、编辑金额或删除预算。录入或修改该月交易后，页面会重新读取月度数据并更新已用金额、剩余额度和进度；达到预算的 80% 后显示接近预算提示，超过预算时显示超支提示。
 
-命令行可设置预算，并查看指定月份或当前月份的预算进度。下面在独立账本中为餐饮设置 300 元预算、记录一笔 68.50 元支出，再查看余额：
+预算已用金额根据现有分类消费计算。普通支出按交易分类计入；拆分交易按每项分摊金额计入对应分类；关联退款抵扣原消费月份的分类实际支出，待退款不抵扣。收入和账户转账不计入预算。剩余额度等于预算金额减去已用金额，超支时可以为负数。
+
+命令行支持新增或保存、编辑、删除和按月查看预算。以下示例在独立账本中为餐饮设置 300 元预算并录入一笔 68.50 元支出：
+
+可用 `pocket-ledger budget list --month YYYY-MM` 单独查看预算，也可用 `pocket-ledger transaction summary --month YYYY-MM` 查看月度交易摘要与分类预算进度。
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本预算-XXXXXX.sqlite3")"
 pocket-ledger budget set --month 2026-12 --category 餐饮 --amount 300 --db "$demo_db"
 pocket-ledger transaction add --date 2026-12-08 --description "午餐" \
   --amount -68.50 --category 餐饮 --db "$demo_db"
-pocket-ledger budget --month 2026-12 --db "$demo_db"
+pocket-ledger budget list --month 2026-12 --db "$demo_db"
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000> 并选择 2026 年 12 月，首页“预算进度”会显示命令行创建的餐饮预算：已用 68.50 元、剩余 231.50 元和进度。网页与 CLI 使用同一账本文件，无需重复创建；也可通过表单为其他分类新建预算，或编辑、确认删除已有预算。网页保持运行时，可在另一个终端查看：
+命令行会显示餐饮预算 300 元、已用 68.50 元、剩余 231.50 元和进度。打开 <http://127.0.0.1:8000> 并选择 2026 年 12 月，首页“预算进度”面板会显示同一数据。网页与命令行共用 `$demo_db`；在网页录入交易后，月度概览会更新预算进度。命令行录入的交易也会计入预算，网页重新加载后即可查看。网页表单可编辑或删除预算，命令行也可执行相同操作：
 
 ```bash
-pocket-ledger budget --month 2026-12 --db "$demo_db"
+pocket-ledger budget edit --month 2026-12 --category 餐饮 --amount 100 --db "$demo_db"
+pocket-ledger transaction add --date 2026-12-09 --description "晚餐" \
+  --amount -50 --category 餐饮 --db "$demo_db"
+pocket-ledger budget list --month 2026-12 --db "$demo_db"
+pocket-ledger budget delete --month 2026-12 --category 餐饮 --db "$demo_db"
 ```
 
-省略 `--month` 时查看当前月。切换到其他月份会读取该月单独保存的预算和交易；在命令行查看时使用相同的 `--db`，即可核对网页中显示的结果。
+编辑并新增晚餐后，餐饮已用 118.50 元，预算 100 元，剩余额度为 -18.50 元，命令行会显示超支提醒。删除命令会移除该月该分类的预算，不会删除交易。省略 `--month` 时，新增、编辑、删除和查看操作都使用当前月份；切换首页月份或传入不同的 `--month YYYY-MM` 可查看其他月份各自保存的预算。`pocket-ledger budget --month YYYY-MM` 也可直接查看指定月份。
 
 ## 按月查看每日收支
 

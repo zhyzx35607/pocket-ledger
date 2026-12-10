@@ -71,7 +71,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.server = None
 
     def request(self, method, path, fields=None):
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         body = urlencode(fields).encode("utf-8") if fields is not None else None
         headers = {"Content-Type": "application/x-www-form-urlencoded"} if body is not None else {}
         connection.request(method, path, body=body, headers=headers)

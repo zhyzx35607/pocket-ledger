@@ -90,6 +90,7 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         try:
             page = urllib.request.urlopen(url, timeout=15).read().decode()
             self.assertIn("预算进度", page)
+            self.assertIn("超出", page)
 
             self._request(url, "/api/budgets", "POST", {
                 "month": month, "category": "餐饮", "amount": 100,
@@ -109,6 +110,8 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
             cli = self._cli("budget", "--month", month)
             for value in ("餐饮", "预算 100.00 元", "已用 45.50 元", "剩余 54.50 元", "进度 45.5%"):
                 self.assertIn(value, cli)
+            monthly_summary = self._cli("transaction", "summary", "--month", month)
+            self.assertIn("餐饮｜预算 100.00 元｜已用 45.50 元｜剩余 54.50 元", monthly_summary)
 
             expense = next(item for item in Ledger(self.db).transactions(month) if item["description"] == "午餐")
             refund = Ledger(self.db).add_transaction(
@@ -124,14 +127,44 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
             self.assertEqual(march["budgets"], [])
             self.assertIn("暂无分类预算", self._cli("budget", "--month", "2099-03"))
 
-            self._request(url, "/api/budgets", "POST", {
-                "month": month, "category": "餐饮", "amount": 80,
-            })
+            self._cli(
+                "budget", "edit", "--month", month,
+                "--category", "餐饮", "--amount", "80",
+            )
             updated = self._request(url, f"/api/dashboard?month={month}")["budgets"][0]
             self.assertEqual((updated["amount"], updated["spent"], updated["remaining"]), (80, 35.5, 44.5))
+
+            self._cli(
+                "transaction", "add", "--date", "2099-02-26", "--description", "晚餐",
+                "--amount", "-50", "--category", "餐饮",
+            )
+            over_budget = self._request(url, f"/api/dashboard?month={month}")["budgets"][0]
+            self.assertEqual(over_budget["spent"], 85.5)
+            self.assertEqual(over_budget["remaining"], -5.5)
+            self.assertEqual(over_budget["progress"], 1.06875)
+            cli = self._cli("budget", "--month", month)
+            self.assertIn("剩余 -5.50 元", cli)
+            self.assertIn("超支提醒", cli)
+
+            self._stop(process)
+            process, url = self._start_web(port)
+            persisted = self._request(url, f"/api/dashboard?month={month}")["budgets"][0]
+            self.assertEqual((persisted["amount"], persisted["spent"], persisted["remaining"]), (80, 85.5, -5.5))
+
             delete_path = "/api/budgets?" + urllib.parse.urlencode({"month": month, "category": "餐饮"})
             self._request(url, delete_path, "DELETE")
             self.assertEqual(self._request(url, f"/api/dashboard?month={month}")["budgets"], [])
+
+            self._cli(
+                "budget", "set", "--month", month,
+                "--category", "交通", "--amount", "30",
+            )
+            self.assertIn("交通", self._cli("budget", "list", "--month", month))
+            self._cli(
+                "budget", "delete", "--month", month,
+                "--category", "交通",
+            )
+            self.assertIn("暂无分类预算", self._cli("budget", "list", "--month", month))
         finally:
             self._stop(process)
 
