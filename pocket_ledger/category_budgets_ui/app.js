@@ -1,0 +1,136 @@
+const $ = (id) => document.getElementById(id);
+const month = $('month');
+const form = $('budget-form');
+const query = new URLSearchParams(location.search);
+let noticeTimer;
+let categories = [];
+
+function localMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+function money(value) {
+  return `¥${Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+}
+function notify(message) {
+  const box = $('message');
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { box.hidden = true; }, 2800);
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {headers:{'Content-Type':'application/json'}, ...options});
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || '请求失败');
+  return body;
+}
+function updateMonthUrl() {
+  const params = new URLSearchParams(location.search);
+  params.set('month', month.value);
+  history.replaceState(null, '', `${location.pathname}?${params}`);
+}
+function resetEdit() {
+  form.reset();
+  $('category').readOnly = false;
+  $('form-eyebrow').textContent = '新建预算';
+  $('form-title').textContent = '给分类设定月度额度';
+  $('save-budget').textContent = '保存预算';
+  $('cancel-edit').hidden = true;
+}
+function editBudget(category, amount) {
+  $('category').value = category;
+  $('category').readOnly = true;
+  form.elements.amount.value = amount;
+  $('form-eyebrow').textContent = '修改预算';
+  $('form-title').textContent = `调整「${category}」月预算`;
+  $('save-budget').textContent = '保存修改';
+  $('cancel-edit').hidden = false;
+  form.elements.amount.focus();
+}
+function chooseCategory(category) {
+  resetEdit();
+  $('category').value = category;
+  form.elements.amount.focus();
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function render(data) {
+  categories = data.categories;
+  const budgeted = categories.filter((item) => item.budgeted);
+  const totalBudget = budgeted.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const totalSpent = budgeted.reduce((sum, item) => sum + Number(item.spent || 0), 0);
+  const remaining = budgeted.reduce((sum, item) => sum + Number(item.remaining || 0), 0);
+  const overCount = budgeted.filter((item) => item.over_budget).length;
+  $('totalBudget').textContent = money(totalBudget);
+  $('totalSpent').textContent = money(totalSpent);
+  $('totalRemaining').textContent = `${remaining < 0 ? '−' : ''}${money(Math.abs(remaining))}`;
+  $('remainingMetric').classList.toggle('over', remaining < 0);
+  $('budgetCount').textContent = `${budgeted.length} 个分类`;
+  $('overCount').textContent = overCount ? `${overCount} 个分类已超支` : '尚无超支分类';
+  $('category-count').textContent = `${categories.length} 个分类`;
+  $('category-options').innerHTML = categories.map((item) => `<option value="${esc(item.category)}"></option>`).join('');
+
+  if (!categories.length) {
+    $('budgetList').innerHTML = '<p class="empty">还没有交易分类。先在账本中记录一笔收支，再为分类设置预算。</p>';
+    return;
+  }
+  $('budgetList').innerHTML = categories.map((item) => {
+    const hasBudget = item.budgeted;
+    const progress = hasBudget ? Number(item.progress || 0) : 0;
+    const over = Boolean(item.over_budget);
+    const near = Boolean(item.near_budget);
+    const left = Number(item.remaining || 0);
+    const status = over ? `超支 ${money(Math.abs(left))}` : near ? `接近预算 · 剩余 ${money(left)}` : `剩余 ${money(left)}`;
+    const progressText = over ? `${Math.round(progress * 100)}% 已用，${status}` : `${Math.round(progress * 100)}% 已用`;
+    const href = `/?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(item.category)}#transactions`;
+    const meter = hasBudget
+      ? `<div class="progress-track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, Math.round(progress * 100)))}" aria-valuetext="${esc(progressText)}"><i class="${over?'over':near?'near':''}" style="width:${Math.min(100, Math.max(0, progress * 100))}%"></i></div>`
+      : '<div class="progress-track empty-track"><i></i></div>';
+    const actions = hasBudget
+      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}">删除</button>`
+      : `<button class="text-button" type="button" data-set="${esc(item.category)}">设置预算</button>`;
+    return `<article class="category-card ${over?'over':near?'near':''}">
+      <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
+      ${meter}
+      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${hasBudget ? `<span>${over?'预算额度':'月预算'} <strong>${money(item.amount)}</strong></span>` : ''}<a data-category-drilldown href="${href}">查看分类交易 →</a></div>
+    </article>`;
+  }).join('');
+  $('budgetList').querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => editBudget(button.dataset.edit, button.dataset.amount)));
+  $('budgetList').querySelectorAll('[data-set]').forEach((button) => button.addEventListener('click', () => chooseCategory(button.dataset.set)));
+  $('budgetList').querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', async () => {
+    if (!confirm(`删除「${button.dataset.delete}」在 ${month.value} 的月预算？`)) return;
+    try {
+      await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(button.dataset.delete)}`, {method:'DELETE'});
+      notify('预算已删除');
+      if ($('category').value === button.dataset.delete) resetEdit();
+      await refresh();
+    } catch (error) { notify(error.message); }
+  }));
+}
+async function refresh() {
+  updateMonthUrl();
+  try {
+    render(await api(`/api/category-budgets?month=${encodeURIComponent(month.value)}`));
+  } catch (error) {
+    $('budgetList').innerHTML = `<p class="empty error">${esc(error.message)}</p>`;
+  }
+}
+
+month.value = query.get('month') || localMonth();
+month.addEventListener('change', () => { resetEdit(); refresh(); });
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const editing = $('category').readOnly;
+  const values = new FormData(form);
+  try {
+    await api('/api/budgets', {method:'POST', body:JSON.stringify({month:month.value, category:values.get('category'), amount:Number(values.get('amount'))})});
+    resetEdit();
+    notify(editing ? '预算已更新' : '预算已保存');
+    await refresh();
+  } catch (error) { notify(error.message); }
+});
+$('cancel-edit').addEventListener('click', resetEdit);
+refresh();
