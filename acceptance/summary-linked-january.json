@@ -9,6 +9,7 @@
   "consumption": {
     "gross_expense_cents": 150000,
     "refund_cents": 50000,
+    "pending_refund_cents": 0,
     "net_expense_cents": 100000
   },
   "categories": [
@@ -16,12 +17,14 @@
       "category": "家电",
       "gross_expense_cents": 120000,
       "refund_cents": 50000,
+      "pending_refund_cents": 0,
       "net_expense_cents": 70000
     },
     {
       "category": "食品",
       "gross_expense_cents": 30000,
       "refund_cents": 0,
+      "pending_refund_cents": 0,
       "net_expense_cents": 30000
     }
   ]

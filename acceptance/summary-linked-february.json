@@ -9,6 +9,7 @@
   "consumption": {
     "gross_expense_cents": 50000,
     "refund_cents": 0,
+    "pending_refund_cents": 0,
     "net_expense_cents": 50000
   },
   "categories": [
@@ -16,6 +17,7 @@
       "category": "餐饮",
       "gross_expense_cents": 50000,
       "refund_cents": 0,
+      "pending_refund_cents": 0,
       "net_expense_cents": 50000
     }
   ]

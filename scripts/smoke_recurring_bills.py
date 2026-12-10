@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""运行固定账单确认生成交易的真实 CLI 冒烟测试。"""
+"""运行固定账单 CLI 与网页入口的真实冒烟测试。"""
 
 from __future__ import annotations
 
@@ -9,13 +9,19 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from test_recurring_generation import RecurringGenerationSmokeTest
+from test_recurring_web_smoke import RecurringWebSmokeTest
 
 
 def main() -> int:
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(RecurringGenerationSmokeTest)
+    loader = unittest.defaultTestLoader
+    suite = unittest.TestSuite([
+        loader.loadTestsFromTestCase(RecurringGenerationSmokeTest),
+        loader.loadTestsFromTestCase(RecurringWebSmokeTest),
+    ])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1
 

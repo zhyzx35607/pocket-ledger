@@ -118,7 +118,8 @@ def main() -> None:
 
         before = json_request(base, "/api/summary?month=2026-01")
         check(before["consumption"] == {
-            "gross_expense_cents": 150000, "refund_cents": 0, "net_expense_cents": 150000,
+            "gross_expense_cents": 150000, "refund_cents": 0,
+            "pending_refund_cents": 0, "net_expense_cents": 150000,
         }, "关联前一月消费统计不正确")
         check(before["cashflow"] == {
             "income_cents": 500000, "refund_cents": 20000,
@@ -136,11 +137,14 @@ def main() -> None:
         jan = json_request(base, "/api/summary?month=2026-01")
         feb = json_request(base, "/api/summary?month=2026-02")
         check(jan["consumption"] == {
-            "gross_expense_cents": 150000, "refund_cents": 50000, "net_expense_cents": 100000,
+            "gross_expense_cents": 150000, "refund_cents": 50000,
+            "pending_refund_cents": 0, "net_expense_cents": 100000,
         }, "两次退款没有归回一月原消费")
         check(jan["categories"] == [
-            {"category": "家电", "gross_expense_cents": 120000, "refund_cents": 50000, "net_expense_cents": 70000},
-            {"category": "食品", "gross_expense_cents": 30000, "refund_cents": 0, "net_expense_cents": 30000},
+            {"category": "家电", "gross_expense_cents": 120000, "refund_cents": 50000,
+             "pending_refund_cents": 0, "net_expense_cents": 70000},
+            {"category": "食品", "gross_expense_cents": 30000, "refund_cents": 0,
+             "pending_refund_cents": 0, "net_expense_cents": 30000},
         ], "一月分类净支出不正确")
         check(jan["cashflow"] == before["cashflow"], "关联操作改变了实际到账月份现金流")
         check(feb["cashflow"] == {
@@ -148,7 +152,8 @@ def main() -> None:
             "expense_cents": 50000, "net_cents": 380000,
         }, "二月现金流未按退款到账日计算")
         check(feb["consumption"] == {
-            "gross_expense_cents": 50000, "refund_cents": 0, "net_expense_cents": 50000,
+            "gross_expense_cents": 50000, "refund_cents": 0,
+            "pending_refund_cents": 0, "net_expense_cents": 50000,
         }, "跨月退款被错误扣减二月消费")
         (ARTIFACTS / "summary-linked-january.json").write_text(
             json.dumps(jan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

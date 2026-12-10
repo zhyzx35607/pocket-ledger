@@ -602,6 +602,14 @@ class Ledger:
                    WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?""",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
+            paid_before_start: set[tuple[int, str]] = set()
+            for bill in bills:
+                due_text = bill["next_due_date"]
+                if due_text < start.isoformat() and db.execute(
+                    "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
+                    (bill["id"], due_text),
+                ).fetchone():
+                    paid_before_start.add((bill["id"], due_text))
         skipped_dates = {(row["bill_id"], row["occurrence_date"]) for row in skipped_rows}
         paid_dates = {(row["bill_id"], row["occurrence_date"]) for row in paid}
         newest_skipped_before_start: dict[int, str] = {}
@@ -613,8 +621,8 @@ class Ledger:
         for bill in bills:
             due = _date(bill["next_due_date"])
             occurrence_key = (bill["id"], due.isoformat())
-            if due < today:
-                if occurrence_key not in skipped_dates and occurrence_key not in paid_dates:
+            if due < start and due < today:
+                if occurrence_key not in skipped_dates and occurrence_key not in paid_before_start:
                     result.append({
                         "bill_id": bill["id"],
                         "name": bill["name"],
@@ -625,8 +633,7 @@ class Ledger:
                         "due_date": due.isoformat(),
                         "status": "overdue",
                     })
-                due = next_due_date(due, bill["cadence"], bill["anchor_day"])
-            due = _first_due_on_or_after(due, max(start, today), bill["cadence"], bill["anchor_day"])
+            due = _first_due_on_or_after(due, start, bill["cadence"], bill["anchor_day"])
             while due <= end:
                 occurrence_key = (bill["id"], due.isoformat())
                 if occurrence_key not in skipped_dates and occurrence_key not in paid_dates:
@@ -638,7 +645,7 @@ class Ledger:
                         "category": bill["category"],
                         "cadence": bill["cadence"],
                         "due_date": due.isoformat(),
-                        "status": "pending",
+                        "status": "overdue" if due < today else "pending",
                     })
                 due = next_due_date(due, bill["cadence"], bill["anchor_day"])
         latest_skipped: dict[int, dict] = {}
@@ -692,7 +699,11 @@ class Ledger:
         start = date(year, month, 1)
         end = date(year, month, calendar.monthrange(year, month)[1])
         schedule = self.occurrences(start, end)
-        projected = [item for item in schedule if item["status"] == "pending"]
+        projected = [
+            item for item in schedule
+            if item["status"] in {"pending", "overdue"}
+            and start <= _date(item["due_date"]) <= end
+        ]
         with self._connect() as db:
             payments = db.execute(
                 """SELECT p.*, b.name AS bill_name, t.date AS transaction_date,

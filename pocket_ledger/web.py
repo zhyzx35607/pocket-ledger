@@ -241,7 +241,7 @@ async function refresh() {
     $('income').textContent=money(data.summary.income); $('expenses').textContent=money(data.summary.expenses); $('net').textContent=money(data.summary.net);
     $('net').className=data.summary.net<0?'expense':'income';
     drawAccounts(accountData.accounts);
-    drawTrend(data.trend); drawCategories(data.summary.categories,data.budgets); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills);
+    drawTrend(data.trend); drawCategories(data.summary.categories,data.budgets); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts);
     drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions);
   } catch(error) { notice(error.message); }
 }
@@ -313,7 +313,7 @@ function drawBudgets(items) {
   }));
 }
 function drawRules(items) { $('rules').innerHTML=items.length?items.map(r=>`<div>${esc(r.keyword)} → ${esc(r.category)}</div>`).join(''):'<span>添加关键词后，导入时自动分类</span>'; }
-function drawRecurringBills(data) {
+function drawRecurringBills(data,accounts) {
   const summary=data.summary;
   $('billSummary').innerHTML=`<span>本月预计收入<b class="income">${money(summary.projected_income_cents/100)}</b></span><span>本月预计支出<b class="expense">${money(summary.projected_expense_cents/100)}</b></span><span>本月预计净额<b>${money(summary.projected_net_cents/100)}</b></span><span>已关联收入<b class="income">${money(summary.actual_income_cents/100)}</b></span><span>已关联支出<b class="expense">${money(summary.actual_expense_cents/100)}</b></span>`;
   $('upcomingBills').innerHTML=data.upcoming.length?data.upcoming.map(item=>{
@@ -321,7 +321,7 @@ function drawRecurringBills(data) {
     const amountCents=paid?Math.abs(Number(item.transaction_amount_cents)):Math.abs(Number(item.amount_cents));
     const sign=item.kind==='income'?'+':'−';
     const action=paid?'<span class="bill-state">已生成实际交易</span>':item.can_generate
-      ?`<form class="bill-confirm" method="post" action="/bills/generate/${encodeURIComponent(item.bill_id)}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>确认金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><button>确认生成</button></form>`
+      ?`<form class="bill-confirm" method="post" action="/bills/generate/${encodeURIComponent(item.bill_id)}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>确认金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value="">不指定账户</option>${accounts.map(account=>`<option value="${account.id}">${esc(account.name)}</option>`).join('')}</select></label><button>确认生成</button></form>`
       :'<span class="bill-state">待上一期确认</span>';
     return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
   }).join(''):'<p class="empty">未来三十天没有固定账单安排</p>';

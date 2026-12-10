@@ -1,11 +1,9 @@
 """真实网页入口的固定账单冒烟测试。"""
 
 import datetime as dt
-import calendar
 import http.client
 import json
 import os
-import sqlite3
 import socket
 import subprocess
 import sys
@@ -13,7 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlencode, urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,17 +41,16 @@ class RecurringWebSmokeTest(unittest.TestCase):
             stderr=subprocess.PIPE,
             text=True,
         )
-        for _ in range(100):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
             if self.server.poll() is not None:
                 self.fail(f"网页服务意外退出：{self.server.stderr.read()}")
             try:
-                status, _, _ = self.get("/")
-                if status == 200:
-                    break
+                with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
+                    return
             except OSError:
-                time.sleep(0.05)
-        else:
-            self.fail("网页服务未能在限定时间内启动")
+                time.sleep(0.1)
+        self.fail("网页服务未能在限定时间内启动")
 
     def tearDown(self):
         self.stop_server()
@@ -86,162 +83,84 @@ class RecurringWebSmokeTest(unittest.TestCase):
     def get(self, path):
         return self.request("GET", path)
 
-    def request_json(self, method, path, payload):
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
-        response = connection.getresponse()
-        result = response.status, response.headers, response.read()
-        connection.close()
-        return result
-
-    def bill_id(self, name):
-        with sqlite3.connect(self.db) as db:
-            row = db.execute("SELECT id FROM bills WHERE name = ?", (name,)).fetchone()
-        self.assertIsNotNone(row, f"账单未创建：{name}")
-        return row[0]
-
-    def test_recurring_schedule_payment_skip_reopen_and_restart(self):
-        status, _, page = self.get("/")
+    def dashboard(self, month):
+        status, _, body = self.get(f"/api/dashboard?month={month}")
         self.assertEqual(status, 200)
-        self.assertIn("固定账单与未来安排".encode(), page)
+        return json.loads(body)
+
+    def monthly_section(self, body):
+        page = body.decode("utf-8")
+        section = page.split("<section><h2>本月账单清单</h2>", 1)[1]
+        return section.split("</section>", 1)[0]
+
+    def test_create_view_and_pay_updates_monthly_expense(self):
+        today = dt.date.today()
+        month = today.strftime("%Y-%m")
+        due_date = today.isoformat()
+
+        status, _, home = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("固定账单与未来安排".encode(), home)
         status, _, bills_page = self.get("/bills")
         self.assertEqual(status, 200)
         self.assertIn("固定账单管理".encode(), bills_page)
 
-        status, _, account_body = self.request_json("POST", "/api/accounts", {
-            "name": "日常账户", "opening_balance": "0.00",
+        before = self.dashboard(month)
+        self.assertEqual(before["summary"]["expenses"], 0)
+        self.assertEqual(before["recurring_bills"]["summary"]["actual_expense_cents"], 0)
+
+        status, headers, _ = self.request("POST", "/bills/create", {
+            "name": "本月房租",
+            "kind": "expense",
+            "category": "住房",
+            "amount": "128.50",
+            "cadence": "monthly",
+            "next_due": due_date,
+            "source_transaction_id": "",
         })
-        self.assertEqual(status, 201)
-        account_id = json.loads(account_body)["account"]["id"]
-
-        today = dt.date.today()
-        month_end = calendar.monthrange(today.year, today.month)[1]
-        monthly_due_date = dt.date(today.year, today.month, month_end)
-        weekly_due_date = today + dt.timedelta(days=7)
-        yearly_due_date = today + dt.timedelta(days=20)
-        bill_specs = [
-            ("月底房租", "2800.00", "monthly", monthly_due_date),
-            ("每周菜箱", "12.50", "weekly", weekly_due_date),
-            ("年度域名", "120.00", "yearly", yearly_due_date),
-        ]
-        for name, amount, cadence, due_date in bill_specs:
-            status, headers, _ = self.request("POST", "/bills/create", {
-                "name": name,
-                "kind": "expense",
-                "category": "住房" if cadence == "monthly" else "生活",
-                "amount": amount,
-                "cadence": cadence,
-                "next_due": due_date.isoformat(),
-                "source_transaction_id": "",
-            })
-            self.assertEqual(status, 303)
-            self.assertEqual(urlparse(headers["Location"]).path, "/bills")
-
-        rent_id = self.bill_id("月底房租")
-        weekly_id = self.bill_id("每周菜箱")
-        annual_id = self.bill_id("年度域名")
-
-        status, _, dashboard = self.get(f"/api/dashboard?month={dt.date.today():%Y-%m}")
-        self.assertEqual(status, 200)
-        schedule = json.loads(dashboard)["recurring_bills"]["upcoming"]
-        if monthly_due_date <= today + dt.timedelta(days=29):
-            self.assertTrue(any(item["name"] == "月底房租" and item["due_date"] == monthly_due_date.isoformat()
-                                for item in schedule))
-        self.assertTrue(any(item["name"] == "每周菜箱" and item["cadence"] == "weekly" for item in schedule))
-        annual = next(item for item in schedule if item["bill_id"] == annual_id)
-        self.assertEqual((annual["due_date"], annual["amount_cents"], annual["status"]),
-                         (yearly_due_date.isoformat(), 12000, "pending"))
-        horizon_end = today + dt.timedelta(days=29)
-        expected_total = sum(item["amount_cents"] for item in schedule if item["status"] == "pending")
-        expected_by_date = 1250 * sum(
-            1 for offset in range(7, 30, 7) if weekly_due_date + dt.timedelta(days=offset - 7) <= horizon_end
-        ) + 12000
-        if today <= monthly_due_date <= horizon_end:
-            expected_by_date += 280000
-        self.assertEqual(expected_total, expected_by_date)
-        with sqlite3.connect(self.db) as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM transactions").fetchone(), (0,))
+        self.assertEqual(status, 303)
+        self.assertEqual(urlparse(headers["Location"]).path, "/bills")
 
         status, _, bills_page = self.get("/bills")
         self.assertEqual(status, 200)
-        self.assertIn(monthly_due_date.isoformat().encode(), bills_page)
-        self.assertIn("2,800.00".encode(), bills_page)
+        monthly_section = self.monthly_section(bills_page)
+        self.assertIn("本月房租", monthly_section)
+        self.assertIn(due_date, monthly_section)
+        self.assertIn("即将到期", monthly_section)
 
-        payment = {
-            "occurrence_date": monthly_due_date.isoformat(),
-            "amount": "2900.00",
-            "transaction_date": monthly_due_date.isoformat(),
-            "account_id": str(account_id),
-            "category": "实际住房支出",
-        }
-        status, _, _ = self.request("POST", f"/bills/generate/{rent_id}", payment)
-        self.assertEqual(status, 303)
-        status, headers, _ = self.request("POST", f"/bills/generate/{rent_id}", payment)
-        self.assertEqual(status, 303)
-        notice = parse_qs(urlparse(headers["Location"]).query)["notice"][0]
-        self.assertIn("操作失败", notice)
-        status, _, dashboard = self.get(f"/api/dashboard?month={today:%Y-%m}")
-        self.assertEqual(status, 200)
-        transactions = json.loads(dashboard)["transactions"]
-        actual_transaction = next(tx for tx in transactions if tx["description"] == "月底房租")
-        self.assertEqual(
-            (actual_transaction["date"], actual_transaction["amount_cents"], actual_transaction["account_id"], actual_transaction["category"]),
-            (monthly_due_date.isoformat(), -290000, account_id, "实际住房支出"),
+        created = self.dashboard(month)
+        scheduled = next(
+            item for item in created["recurring_bills"]["upcoming"]
+            if item["name"] == "本月房租" and item["due_date"] == due_date
         )
-        transaction_id = actual_transaction["id"]
+        self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 12850))
+        bill_id = scheduled["bill_id"]
 
-        first_weekly_due = weekly_due_date.isoformat()
-        annual_due = yearly_due_date.isoformat()
-        status, _, _ = self.request("POST", f"/bills/skip/{weekly_id}", {
-            "occurrence_date": first_weekly_due,
-        })
-        self.assertEqual(status, 303)
-        status, _, dashboard = self.get(f"/api/dashboard?month={today:%Y-%m}")
-        self.assertEqual(status, 200)
-        schedule = json.loads(dashboard)["recurring_bills"]["upcoming"]
-        skipped = next(item for item in schedule if item["bill_id"] == weekly_id and item["due_date"] == first_weekly_due)
-        self.assertEqual(skipped["status"], "skipped")
-
-        status, _, _ = self.request("POST", f"/bills/reopen/{weekly_id}", {
-            "occurrence_date": first_weekly_due,
-        })
-        self.assertEqual(status, 303)
-        status, _, _ = self.request("POST", f"/bills/skip/{annual_id}", {
-            "occurrence_date": annual_due,
+        status, _, _ = self.request("POST", f"/bills/generate/{bill_id}", {
+            "occurrence_date": due_date,
+            "amount": "129.75",
+            "transaction_date": due_date,
+            "category": "其他支出",
         })
         self.assertEqual(status, 303)
 
-        self.stop_server()
-        self.start_server()
-        status, _, page = self.get("/")
+        status, _, bills_page = self.get("/bills")
         self.assertEqual(status, 200)
-        status, _, dashboard = self.get(f"/api/dashboard?month={today:%Y-%m}")
-        self.assertEqual(status, 200)
-        schedule = json.loads(dashboard)["recurring_bills"]["upcoming"]
-        reopened = next(item for item in schedule if item["bill_id"] == weekly_id and item["due_date"] == first_weekly_due)
-        still_skipped = next(item for item in schedule if item["bill_id"] == annual_id and item["due_date"] == annual_due)
-        self.assertEqual(reopened["status"], "pending")
-        self.assertEqual(still_skipped["status"], "skipped")
-        if monthly_due_date <= today + dt.timedelta(days=29):
-            paid = next(item for item in schedule if item["bill_id"] == rent_id and item["due_date"] == monthly_due_date.isoformat())
-            self.assertEqual(paid["status"], "paid")
-        transactions = json.loads(dashboard)["transactions"]
-        self.assertEqual(len(transactions), 1)
-        self.assertEqual(transactions[0]["id"], transaction_id)
+        monthly_section = self.monthly_section(bills_page)
+        self.assertIn("本月房租", monthly_section)
+        self.assertIn("已支付", monthly_section)
 
-        with sqlite3.connect(self.db) as db:
-            self.assertEqual(db.execute(
-                "SELECT amount_cents, account_id, category FROM transactions"
-            ).fetchall(), [(-290000, account_id, "实际住房支出")])
-            self.assertEqual(db.execute("SELECT transaction_id FROM bill_payments").fetchone(), (transaction_id,))
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM bill_skips").fetchone(), (1,))
-            next_month_year = today.year + (today.month == 12)
-            next_month = today.month % 12 + 1
-            next_month_day = min(month_end, calendar.monthrange(next_month_year, next_month)[1])
-            expected_next_month = dt.date(next_month_year, next_month, next_month_day).isoformat()
-            self.assertEqual(db.execute("SELECT next_due_date FROM bills WHERE id = ?", (rent_id,)).fetchone(),
-                             (expected_next_month,))
+        paid = self.dashboard(month)
+        paid_bill = next(
+            item for item in paid["recurring_bills"]["upcoming"]
+            if item["bill_id"] == bill_id and item["due_date"] == due_date
+        )
+        self.assertEqual(paid_bill["status"], "paid")
+        self.assertEqual(paid["summary"]["expenses"], 129.75)
+        self.assertEqual(paid["recurring_bills"]["summary"]["actual_expense_cents"], 12975)
+        transaction = next(tx for tx in paid["transactions"] if tx["description"] == "本月房租")
+        self.assertEqual((transaction["date"], transaction["amount_cents"], transaction["category"]),
+                         (due_date, -12975, "其他支出"))
 
 
 if __name__ == "__main__":

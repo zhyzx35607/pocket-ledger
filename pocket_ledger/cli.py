@@ -1,6 +1,7 @@
 """固定账单、交易录入和退款的命令行注册与执行逻辑。"""
 
 import argparse
+import calendar
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -25,6 +26,16 @@ def _cents(value):
 
 def _money(amount_cents):
     return f"{amount_cents / 100:,.2f} 元"
+
+
+def _month_argument(value):
+    if len(value) != 7 or value[4] != "-" or not value[:4].isdigit() or not value[5:].isdigit():
+        raise argparse.ArgumentTypeError("月份须采用 YYYY-MM 格式")
+    try:
+        date(int(value[:4]), int(value[5:]), 1)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("月份须采用有效的 YYYY-MM 日期") from exc
+    return value
 
 
 def _db_option(parser):
@@ -84,7 +95,7 @@ def add_recurring_commands(commands):
     edit_refund.add_argument("--status", choices=("received", "pending"), help="received 已到账；pending 待退款")
     _db_option(edit_refund)
     summary_tx = actions.add_parser("summary", help="分别查看月度现金流、退款抵扣与实际消费")
-    summary_tx.add_argument("--month", help="月份 YYYY-MM，默认当前月；退款抵扣归原消费月份")
+    summary_tx.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月；退款抵扣归原消费月份")
     _db_option(summary_tx)
 
     bill = commands.add_parser("bill", help="管理固定账单")
@@ -108,8 +119,12 @@ def add_recurring_commands(commands):
     edit.add_argument("--cadence", choices=("weekly", "monthly", "yearly"))
     edit.add_argument("--next-due")
     _db_option(edit)
-    for action, help_text in (("pause", "暂停账单"), ("resume", "恢复账单"), ("delete", "删除账单")):
-        item = bill_actions.add_parser(action, help=help_text)
+    for action, aliases, help_text in (
+        ("pause", ["deactivate"], "停用账单"),
+        ("resume", ["activate"], "启用账单"),
+        ("delete", [], "删除账单"),
+    ):
+        item = bill_actions.add_parser(action, aliases=aliases, help=help_text)
         item.add_argument("id", type=int)
         _db_option(item)
     skip = bill_actions.add_parser("skip", help="跳过固定账单的一期，不生成真实交易")
@@ -123,12 +138,15 @@ def add_recurring_commands(commands):
     for action, help_text in (("list", "查看固定账单"), ("history", "查看已关联的真实付款记录")):
         item = bill_actions.add_parser(action, help=help_text)
         _db_option(item)
+    month = bill_actions.add_parser("month", help="查看指定月份账单及支付状态")
+    month.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
+    _db_option(month)
     link = bill_actions.add_parser("link", help="将真实交易关联为已支付")
     link.add_argument("id", type=int, help="账单编号")
     link.add_argument("transaction_id", type=int, help="真实交易编号")
     link.add_argument("--occurrence-date", help="对应账期；默认使用账单下次付款日")
     _db_option(link)
-    generate = bill_actions.add_parser("generate", help="确认下一期并生成真实交易")
+    generate = bill_actions.add_parser("generate", aliases=["pay"], help="确认支付并记入真实交易")
     generate.add_argument("id", type=int, help="账单编号")
     generate.add_argument("--date", help="交易日期；默认使用账期日期")
     generate.add_argument("--amount", type=_cents, help="实际金额（元）；默认使用预计金额")
@@ -143,7 +161,7 @@ def add_recurring_commands(commands):
     upcoming.add_argument("--from-date", help="起始日期；默认今天，可用于查看指定日期起的安排")
     _db_option(upcoming)
     overview = commands.add_parser("overview", help="查看月度固定支出概览")
-    overview.add_argument("--month", help="月份 YYYY-MM，默认当前月")
+    overview.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(overview)
 
 
@@ -423,7 +441,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             }.items() if value is not None}
             ledger.edit_bill(args.id, **changes)
             print(f"已更新固定账单 #{args.id}")
-        elif args.bill_action == "generate":
+        elif args.bill_action in ("generate", "pay"):
             payment = ledger.generate_payment(
                 args.id,
                 transaction_date=date.fromisoformat(args.date) if args.date else None,
@@ -434,9 +452,10 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 f"已生成账单 #{args.id} 的真实交易 #{payment['transaction_id']}："
                 f"{payment['transaction_date']}｜{payment['transaction_description']}｜{_money(amount)}"
             )
-        elif args.bill_action in ("pause", "resume"):
-            ledger.set_paused(args.id, args.bill_action == "pause")
-            print(f"已{'暂停' if args.bill_action == 'pause' else '恢复'}固定账单 #{args.id}")
+        elif args.bill_action in ("pause", "deactivate", "resume", "activate"):
+            paused = args.bill_action in ("pause", "deactivate")
+            ledger.set_paused(args.id, paused)
+            print(f"已{'停用' if paused else '启用'}固定账单 #{args.id}")
         elif args.bill_action == "skip":
             result = ledger.skip_occurrence(
                 args.id,
@@ -458,6 +477,30 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 cadence = _CADENCE_LABEL[item["cadence"]]
                 kind = "收入" if item.get("kind") == "income" else "支出"
                 print(f"#{item['id']} {item['name']}｜{kind} {_money(item['amount_cents'])}｜{cadence}｜下次 {item['next_due_date']}｜{state}")
+        elif args.bill_action == "month":
+            selected_month = args.month or date.today().strftime("%Y-%m")
+            year, month_number = map(int, selected_month.split("-"))
+            first_day = date(year, month_number, 1)
+            last_day = date(year, month_number, calendar.monthrange(year, month_number)[1])
+            summary = ledger.monthly_summary(year, month_number)
+            print(
+                f"{selected_month} 周期账单｜待支付预计支出 {_money(summary['projected_expense_cents'])}｜"
+                f"已支付实际支出 {_money(summary['actual_expense_cents'])}"
+            )
+            for item in ledger.occurrences(first_day, last_day):
+                status = item["status"]
+                if status == "pending":
+                    days_until_due = (date.fromisoformat(item["due_date"]) - date.today()).days
+                    state = "即将到期" if 0 <= days_until_due <= 7 else "待支付"
+                else:
+                    state = {"paid": "已支付", "overdue": "已逾期", "skipped": "已跳过"}[status]
+                cadence = _CADENCE_LABEL[item["cadence"]]
+                kind = "收入" if item.get("kind") == "income" else "支出"
+                amount = item.get("transaction_amount_cents", item["amount_cents"])
+                print(
+                    f"{item['due_date']}｜{item['name']}｜{item['category']}｜{cadence}｜"
+                    f"{kind} {_money(abs(amount))}｜{state}"
+                )
         elif args.bill_action == "history":
             for payment in ledger.list_payments():
                 print(f"{payment['transaction_date']}｜{payment['bill_name']}｜已支付 "

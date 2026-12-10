@@ -189,11 +189,14 @@ pocket-ledger bill add --kind expense --name "年度保险" --amount 1200 \
 
 ```bash
 pocket-ledger bill list --db "$demo_db"
+pocket-ledger bill month --month 2027-01 --db "$demo_db"
 pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
 pocket-ledger overview --month 2027-01 --db "$demo_db"
 ```
 
-可以修改名称、分类、金额、周期和下一账期，也可以暂停账单。暂停后该账单不再出现在未来安排中，也不能生成交易；恢复后会继续按保存的周期安排。一次性不需付款时可跳过下一期，这不会创建真实交易；若之后需要付款，可按账期日期重开。
+`bill month` 默认查看当前月份，也可用 `--month YYYY-MM` 指定月份。清单会逐期显示到期日、金额、分类和状态，包括待支付、即将到期、已逾期、已支付及已跳过；汇总区分待支付预计支出和已支付实际支出。
+
+可以修改名称、分类、金额、周期和下一账期，也可以停用账单（CLI 中称为暂停）。停用后该账单不再出现在未来安排中，也不能生成交易；重新启用后会继续按保存的周期安排。一次性不需付款时可跳过下一期，这不会创建真实交易；若之后需要付款，可按账期日期重开。
 
 ```bash
 pocket-ledger bill edit 1 --amount 3850 --db "$demo_db"
