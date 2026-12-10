@@ -131,6 +131,7 @@ def check_state(base: str, transaction_id: int, account_id: int,
             "月度现金流重复计算了拆分或退款")
     require(dashboard["summary"]["consumption"] == {
         "gross_expense_cents": TRANSACTION_CENTS, "refund_cents": refunded,
+        "pending_refund_cents": 0,
         "net_expense_cents": TRANSACTION_CENTS - refunded,
     }, "月度净消费未正确抵扣关联退款")
     transactions = dashboard["transactions"]

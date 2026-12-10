@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,10 +88,23 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         return json.loads(body)
 
-    def monthly_section(self, body):
+    def selected_month(self, body):
         page = body.decode("utf-8")
-        section = page.split("<section><h2>本月账单清单</h2>", 1)[1]
+        marker = '<input type="month" name="month" value="'
+        return page.split(marker, 1)[1].split('"', 1)[0]
+
+    def monthly_section(self, body, month):
+        page = body.decode("utf-8")
+        year, month_number = month.split("-")
+        heading = f"<section><h2>{year}年{int(month_number)}月账单清单</h2>"
+        section = page.split(heading, 1)[1]
         return section.split("</section>", 1)[0]
+
+    def assert_month_redirect(self, status, headers, month):
+        self.assertEqual(status, 303)
+        location = urlparse(headers["Location"])
+        self.assertEqual(location.path, "/bills")
+        self.assertEqual(parse_qs(location.query).get("month"), [month])
 
     def test_create_view_and_pay_updates_monthly_expense(self):
         today = dt.date.today()
@@ -104,12 +117,18 @@ class RecurringWebSmokeTest(unittest.TestCase):
         status, _, bills_page = self.get("/bills")
         self.assertEqual(status, 200)
         self.assertIn("固定账单管理".encode(), bills_page)
+        self.assertEqual(self.selected_month(bills_page), month)
+
+        status, _, bills_page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(bills_page), month)
+        self.assertIn(f"{today.year}年{today.month}月账单清单".encode(), bills_page)
 
         before = self.dashboard(month)
         self.assertEqual(before["summary"]["expenses"], 0)
         self.assertEqual(before["recurring_bills"]["summary"]["actual_expense_cents"], 0)
 
-        status, headers, _ = self.request("POST", "/bills/create", {
+        status, headers, _ = self.request("POST", f"/bills/create?month={month}", {
             "name": "本月房租",
             "kind": "expense",
             "category": "住房",
@@ -118,12 +137,12 @@ class RecurringWebSmokeTest(unittest.TestCase):
             "next_due": due_date,
             "source_transaction_id": "",
         })
-        self.assertEqual(status, 303)
-        self.assertEqual(urlparse(headers["Location"]).path, "/bills")
+        self.assert_month_redirect(status, headers, month)
 
-        status, _, bills_page = self.get("/bills")
+        status, _, bills_page = self.get(f"/bills?month={month}")
         self.assertEqual(status, 200)
-        monthly_section = self.monthly_section(bills_page)
+        self.assertEqual(self.selected_month(bills_page), month)
+        monthly_section = self.monthly_section(bills_page, month)
         self.assertIn("本月房租", monthly_section)
         self.assertIn(due_date, monthly_section)
         self.assertIn("即将到期", monthly_section)
@@ -136,17 +155,18 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 12850))
         bill_id = scheduled["bill_id"]
 
-        status, _, _ = self.request("POST", f"/bills/generate/{bill_id}", {
+        status, headers, _ = self.request("POST", f"/bills/generate/{bill_id}?month={month}", {
             "occurrence_date": due_date,
             "amount": "129.75",
             "transaction_date": due_date,
             "category": "其他支出",
         })
-        self.assertEqual(status, 303)
+        self.assert_month_redirect(status, headers, month)
 
-        status, _, bills_page = self.get("/bills")
+        status, _, bills_page = self.get(f"/bills?month={month}")
         self.assertEqual(status, 200)
-        monthly_section = self.monthly_section(bills_page)
+        self.assertEqual(self.selected_month(bills_page), month)
+        monthly_section = self.monthly_section(bills_page, month)
         self.assertIn("本月房租", monthly_section)
         self.assertIn("已支付", monthly_section)
 
