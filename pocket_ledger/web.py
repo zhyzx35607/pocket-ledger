@@ -27,6 +27,7 @@ from .server import csv_response as refund_csv_response, decode_csv as decode_re
 from .budget_envelopes import service as budget_service
 from .import_transactions import service as import_service
 from .shared_expenses.service import SharedExpenseStore
+from .savings_goals import SavingsGoalStore
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
@@ -34,6 +35,7 @@ _ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
 _SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
 _IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions_ui"
 _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
+_SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
 
 
 def _account_id(value: object) -> int:
@@ -204,7 +206,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article></section>
@@ -363,12 +365,28 @@ def _recent_months(month: str, count: int = 6) -> list[str]:
     return months
 
 
+def _savings_goal_payload(goal: dict[str, object]) -> dict[str, object]:
+    """把存储字段转换为储蓄目标页面使用的名称和百分比。"""
+    return {
+        **goal,
+        "target_amount_cents": goal["target_cents"],
+        "saved_amount_cents": goal["deposited_cents"],
+        "remaining_amount_cents": goal["remaining_cents"],
+        "progress_percent": round(float(goal["progress"]) * 100, 1),
+    }
+
+
+def _savings_deposit_payload(deposit: dict[str, object]) -> dict[str, object]:
+    return {**deposit, "date": deposit["deposited_on"]}
+
+
 def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
     """启动本地账本网页服务，并在进程结束前持续处理请求。"""
     ledger = Ledger(db_path)
     account_ledger = AccountLedger(db_path)
     recurring_ledger = RecurringLedger(db_path)
     shared_expenses = SharedExpenseStore(db_path)
+    savings_goals = SavingsGoalStore(db_path)
     BillsPageHandler = make_bill_handler(db_path, base_path="/bills")
 
     class Handler(BillsPageHandler):
@@ -447,6 +465,41 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/savings-goals":
+                self._send_html((_SAVINGS_GOALS_UI / "index.html").read_text(encoding="utf-8"))
+                return
+            if parsed.path.startswith("/savings-goals/assets/"):
+                name = parsed.path.removeprefix("/savings-goals/assets/")
+                resources = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_SAVINGS_GOALS_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/savings-goals":
+                include_archived = parse_qs(parsed.query).get("include_archived", [""])[0] in {"1", "true"}
+                self._send_json({
+                    "goals": [_savings_goal_payload(goal) for goal in savings_goals.list_goals(include_archived)]
+                })
+                return
+            deposits_match = re.fullmatch(r"/api/savings-goals/([^/]+)/deposits", parsed.path)
+            if deposits_match:
+                goal_id = unquote(deposits_match.group(1))
+                try:
+                    self._send_json({
+                        "deposits": [_savings_deposit_payload(item) for item in savings_goals.list_deposits(goal_id)],
+                        "monthly": savings_goals.monthly_summary(goal_id),
+                    })
+                except (TypeError, ValueError, OverflowError) as error:
+                    message = str(error)
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             if parsed.path == "/shared-expenses":
                 self._send_html((_SHARED_EXPENSES_UI / "index.html").read_text(encoding="utf-8"))
                 return
@@ -781,6 +834,34 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            archive_match = re.fullmatch(r"/api/savings-goals/([^/]+)/archive", path)
+            deposit_match = re.fullmatch(r"/api/savings-goals/([^/]+)/deposits", path)
+            if path == "/api/savings-goals" or archive_match or deposit_match:
+                try:
+                    payload = self._read_json()
+                    if path == "/api/savings-goals":
+                        goal = savings_goals.create_goal(
+                            payload.get("name"),
+                            payload.get("target_amount_cents"),
+                            payload.get("target_date"),
+                        )
+                        self._send_json({"goal": _savings_goal_payload(goal)}, 201)
+                    elif archive_match:
+                        goal = savings_goals.archive_goal(unquote(archive_match.group(1)))
+                        self._send_json({"goal": _savings_goal_payload(goal)})
+                    else:
+                        assert deposit_match is not None
+                        deposit = savings_goals.add_deposit(
+                            unquote(deposit_match.group(1)),
+                            payload.get("amount_cents"),
+                            payload.get("date"),
+                            payload.get("note", ""),
+                        )
+                        self._send_json({"deposit": _savings_deposit_payload(deposit)}, 201)
+                except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    message = str(error) or "请求内容格式错误"
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
+                return
             if path.startswith("/api/shared-expenses"):
                 try:
                     payload = self._read_json()
@@ -1064,12 +1145,24 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
+            goal_match = re.fullmatch(r"/api/savings-goals/([^/]+)", path)
             match = re.fullmatch(r"/api/transactions/(\d+)", path)
-            if not match:
+            if not match and not goal_match:
                 self._send_json({"error": "未找到该接口"}, 404)
                 return
             try:
                 payload = self._read_json()
+                if goal_match:
+                    clear_date = "target_date" in payload and payload["target_date"] in (None, "")
+                    goal = savings_goals.edit_goal(
+                        unquote(goal_match.group(1)),
+                        name=payload.get("name") if "name" in payload else None,
+                        target_cents=payload.get("target_amount_cents") if "target_amount_cents" in payload else None,
+                        target_date=payload.get("target_date") if "target_date" in payload and not clear_date else None,
+                        clear_target_date=clear_date,
+                    )
+                    self._send_json({"goal": _savings_goal_payload(goal)})
+                    return
                 fields = {}
                 if "amount" in payload:
                     fields["amount_cents"] = parse_money(payload["amount"])

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f5ef">
+  <title>储蓄目标 · 口袋账本</title>
+  <link rel="stylesheet" href="/savings-goals/assets/style.css">
+  <script src="/savings-goals/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">口袋账本</a>
+    <nav aria-label="主导航"><a href="/">账本概览</a><a class="active" href="/savings-goals">储蓄目标</a></nav>
+    <span class="local-tag">数据保存在本机</span>
+  </header>
+  <main>
+    <a class="back-link" href="/">← 返回个人账本</a>
+    <section class="intro">
+      <div><p class="eyebrow">计划储蓄 · 按月追踪</p><h1>把想要的生活，<br>一点点存出来。</h1>
+        <p>为储蓄设定目标金额和期限，每次存入后都能看到完成进度和每月变化。</p></div>
+      <div class="intro-note"><strong>每笔存入单独记录</strong><span>随时查看累计金额、还差多少，以及各月实际存入情况。</span></div>
+    </section>
+
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="panel create-panel">
+          <div class="panel-heading"><div><p class="eyebrow" id="form-eyebrow">新建目标</p><h2 id="form-title">为下一步设个目标</h2></div></div>
+          <form id="goal-form" class="stack-form">
+            <label>目标名称<input name="name" maxlength="80" placeholder="例如：旅行基金" required></label>
+            <label>目标金额（元）<input name="target_amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="12000.00" required></label>
+            <label>计划完成日期<input name="target_date" type="date" required></label>
+            <div class="form-actions"><button class="primary-button" id="save-goal">创建目标</button><button class="quiet-button" id="cancel-edit" type="button" hidden>取消编辑</button></div>
+          </form>
+        </section>
+        <section class="panel goal-panel">
+          <div class="panel-heading"><div><p class="eyebrow">我的计划</p><h2>储蓄目标</h2></div><span class="count" id="goal-count">0</span></div>
+          <label class="archived-toggle"><input id="show-archived" type="checkbox"> 显示已归档目标</label>
+          <div id="goal-list" class="goal-list"><p class="empty">正在读取目标…</p></div>
+        </section>
+      </aside>
+
+      <div id="empty-state" class="panel empty-state"><span class="empty-icon" aria-hidden="true">↗</span><h2>先为一件想做的事设个目标</h2><p>填写名称、计划金额和期限，之后每次存入都能在这里记下来。</p></div>
+
+      <div id="goal-content" class="goal-content" hidden>
+        <section class="panel goal-heading">
+          <div><p class="eyebrow">当前目标</p><h2 id="goal-name"></h2><p class="goal-meta" id="goal-meta"></p></div>
+          <div class="heading-actions"><button id="edit-goal" class="secondary-button" type="button">编辑目标</button><button id="archive-goal" class="quiet-button" type="button">归档</button></div>
+        </section>
+
+        <section class="panel progress-panel">
+          <div class="progress-summary"><div><span class="eyebrow">累计已存</span><strong id="saved-total" class="saved-total">¥0.00</strong></div><div class="remaining-total"><span>距离目标还差</span><strong id="remaining-total">¥0.00</strong></div></div>
+          <div id="progress-track" class="progress-track" role="progressbar" aria-label="储蓄目标完成进度" aria-valuemin="0" aria-valuemax="100"><div id="progress-fill" class="progress-fill"></div></div>
+          <div class="progress-caption"><span id="progress-percent">0%</span><span id="progress-detail">已完成目标金额的 0%</span></div>
+        </section>
+
+        <section class="panel deposit-panel">
+          <div class="panel-heading"><div><p class="eyebrow">记下一次进展</p><h2>记录存入</h2></div></div>
+          <form id="deposit-form" class="deposit-form">
+            <label>存入金额（元）<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="500.00" required></label>
+            <label>存入日期<input name="date" type="date" required></label>
+            <label>备注（选填）<input name="note" maxlength="200" placeholder="例如：本月工资结余"></label>
+            <button class="primary-button">保存存入记录</button>
+          </form>
+        </section>
+
+        <section class="panel monthly-panel">
+          <div class="panel-heading"><div><p class="eyebrow">储蓄变化</p><h2>按月存入</h2></div></div>
+          <div id="monthly-list" class="monthly-list"><p class="empty">还没有存入记录。</p></div>
+        </section>
+
+        <section class="panel history-panel">
+          <div class="panel-heading"><div><p class="eyebrow">每一次进展</p><h2>存入记录</h2></div><span class="count" id="deposit-count">0</span></div>
+          <div id="deposit-list" class="deposit-list"><p class="empty">还没有存入记录，添加第一笔存入吧。</p></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
