@@ -23,6 +23,11 @@ jobs:
           cd "${RUNNER_TEMP:-/tmp}"
           "${TMPDIR:-/tmp}/venv/bin/python" -c \
             'from pathlib import Path; import pocket_ledger.import_transactions_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装流水核对页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.statement_reconciliation_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
       - name: 已安装聚餐旅行结算页面资源检查
         run: |
           cd "${RUNNER_TEMP:-/tmp}"
@@ -51,6 +56,8 @@ jobs:
         run: python3 scripts/smoke_shared_expenses.py
       - name: 银行 CSV 导入与网页预览端到端冒烟
         run: python3 scripts/smoke_import_transactions.py
+      - name: 银行流水与账本核对及恢复端到端冒烟
+        run: python3 scripts/smoke_statement_reconciliation.py
       - name: 已安装 CLI 账户转账演示
         run: |
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \

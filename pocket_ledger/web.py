@@ -28,6 +28,7 @@ from .refund_links import calculate_summary, link_refund, search_candidates, unl
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
 from .category_budgets import service as category_budget_service
 from .import_transactions import service as import_service
+from .statement_reconciliation import service as reconciliation_service
 from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
 from .annual_tax_summary import build_annual_summary, export_annual_csv
@@ -38,6 +39,7 @@ _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
 _ACCOUNT_TRANSFER_UI = Path(__file__).resolve().parent / "account_transfers_ui"
 _SPENDING_CALENDAR_UI = Path(__file__).resolve().parent / "spending_calendar_ui"
 _IMPORT_TRANSACTIONS_UI = Path(__file__).resolve().parent / "import_transactions_ui"
+_STATEMENT_RECONCILIATION_UI = Path(__file__).resolve().parent / "statement_reconciliation_ui"
 _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 _SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
 _ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_ui"
