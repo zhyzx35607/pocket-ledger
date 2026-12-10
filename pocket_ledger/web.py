@@ -300,8 +300,9 @@ function drawTransactions(items) {
 }
 function drawBudgets(items) {
   $('budgets').innerHTML=items.length?items.map(b=>{
-    const progress=Number(b.progress)||0,remaining=Number(b.remaining??(Number(b.amount)-Number(b.spent)));
-    return `<div class="budget-item ${progress>1?'over':progress>=.8?'near':''}"><header><span>${esc(b.category)}</span><span class="budget-actions"><b>${money(b.spent)} / ${money(b.amount)}</b><button class="small" data-edit-budget="${esc(b.category)}" data-amount="${Number(b.amount)}" aria-label="编辑${esc(b.category)}预算">编辑</button><button class="small danger" data-delete-budget="${esc(b.category)}" aria-label="删除${esc(b.category)}预算">删除</button></span></header><div class="progress"><div class="fill" style="width:${Math.min(100,progress*100)}%"></div></div><small>${Math.round(progress*100)}% 已使用 · ${remaining>=0?'剩余':'超出'} ${money(Math.abs(remaining))}</small></div>`;
+    const progress=Number(b.progress)||0,remaining=Number(b.remaining??(Number(b.amount)-Number(b.spent))),over=progress>1,near=!over&&progress>=.8;
+    const status=over?`超支提醒：超出 ${money(Math.abs(remaining))}`:near?`接近预算：剩余 ${money(remaining)}`:`剩余 ${money(remaining)}`;
+    return `<div class="budget-item ${over?'over':near?'near':''}"><header><span>${esc(b.category)}</span><span class="budget-actions"><b>${money(b.spent)} / ${money(b.amount)}</b><button class="small" data-edit-budget="${esc(b.category)}" data-amount="${Number(b.amount)}" aria-label="编辑${esc(b.category)}预算">编辑</button><button class="small danger" data-delete-budget="${esc(b.category)}" aria-label="删除${esc(b.category)}预算">删除</button></span></header><div class="progress"><div class="fill" style="width:${Math.min(100,progress*100)}%"></div></div><small role="status" aria-live="polite">${Math.round(progress*100)}% 已使用 · ${status}</small></div>`;
   }).join(''):'<p class="empty">设置分类月预算，跟踪支出进度</p>';
   $('budgets').querySelectorAll('[data-edit-budget]').forEach(button=>button.addEventListener('click',()=>{
     const form=$('budgetForm');form.elements.category.value=button.dataset.editBudget;form.elements.amount.value=button.dataset.amount;

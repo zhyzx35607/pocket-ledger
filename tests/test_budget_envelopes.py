@@ -90,7 +90,12 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         try:
             page = urllib.request.urlopen(url, timeout=15).read().decode()
             self.assertIn("预算进度", page)
-            self.assertIn("超出", page)
+            self.assertIn('role="status" aria-live="polite"', page)
+            self.assertIn("over=progress>1", page)
+            self.assertIn("near=!over&&progress>=.8", page)
+            self.assertIn("超支提醒：超出", page)
+            self.assertIn("接近预算：剩余 ${money(remaining)}", page)
+            self.assertIn("剩余 ${money(remaining)}", page)
 
             self._request(url, "/api/budgets", "POST", {
                 "month": month, "category": "餐饮", "amount": 100,
@@ -142,6 +147,8 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
             self.assertEqual(over_budget["spent"], 85.5)
             self.assertEqual(over_budget["remaining"], -5.5)
             self.assertEqual(over_budget["progress"], 1.06875)
+            self.assertGreater(over_budget["progress"], 1)
+            self.assertLess(over_budget["remaining"], 0)
             cli = self._cli("budget", "--month", month)
             self.assertIn("剩余 -5.50 元", cli)
             self.assertIn("超支提醒", cli)
