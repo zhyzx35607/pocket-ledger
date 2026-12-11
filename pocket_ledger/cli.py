@@ -256,7 +256,7 @@ def add_recurring_commands(commands):
     upcoming.add_argument("--days", type=int, default=30, help="未来天数，默认 30")
     upcoming.add_argument("--from-date", help="起始日期；默认今天，可用于查看指定日期起的安排")
     _db_option(upcoming)
-    overview = commands.add_parser("overview", help="查看月度固定支出概览")
+    overview = commands.add_parser("overview", help="查看月度固定支出与分类预算概览")
     overview.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(overview)
     forecast = commands.add_parser("forecast", help="查看指定月份逐日现金流预测")
@@ -403,6 +403,7 @@ def run_budget_command(args, db_path: str | Path) -> int:
 
         item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
         print(f"已保存 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
+        _print_budget_progress([item], month)
         return 0
     if action == "edit":
         from pocket_ledger.category_budgets.service import save_budget
@@ -412,6 +413,7 @@ def run_budget_command(args, db_path: str | Path) -> int:
             raise ValueError(f"{month} 尚未设置 {args.category} 分类预算")
         item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
         print(f"已修改 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
+        _print_budget_progress([item], month)
         return 0
     if action in ("delete", "remove"):
         from pocket_ledger.category_budgets.service import delete_budget
@@ -694,8 +696,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             print(f"{item['due_date']}｜{item['name']}｜预计{kind} {_money(item['amount_cents'])}｜{state}")
         return 0
 
-    year, month = (map(int, args.month.split("-")) if args.month else
-                   (date.today().year, date.today().month))
+    selected_month = args.month or date.today().strftime("%Y-%m")
+    year, month = map(int, selected_month.split("-"))
     summary = ledger.monthly_summary(year, month)
     print(
         f"{year:04d}-{month:02d} 固定账单：预计支出 {_money(summary['projected_expense_cents'])}，"
@@ -703,4 +705,5 @@ def run_recurring_command(args, db_path: str | Path) -> int:
         f"预计净收支 {_money(summary['projected_net_cents'])}；"
         f"已关联实际收支 {_money(summary['actual_cents'])}"
     )
+    _print_budget_progress(monthly_progress(db_path, selected_month), selected_month)
     return 0

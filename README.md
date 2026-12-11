@@ -135,7 +135,7 @@ pocket-ledger serve --db "$merchant_db"
 
 命令行支持新增或保存、编辑、删除和按月查看预算。以下示例在独立账本中为餐饮设置 300 元预算并录入一笔 68.50 元支出：
 
-可用 `pocket-ledger budget list --month YYYY-MM` 单独查看预算，也可用 `pocket-ledger transaction summary --month YYYY-MM` 查看月度交易摘要与分类预算进度。
+可用 `pocket-ledger budget list --month YYYY-MM` 单独查看预算，也可用 `pocket-ledger transaction summary --month YYYY-MM` 查看月度交易摘要与分类预算进度。`pocket-ledger overview --month YYYY-MM` 的月度固定支出概览也会列出该月分类预算进度。
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本预算-XXXXXX.sqlite3")"

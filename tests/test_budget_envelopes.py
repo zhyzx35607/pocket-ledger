@@ -117,6 +117,8 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
                 self.assertIn(value, cli)
             monthly_summary = self._cli("transaction", "summary", "--month", month)
             self.assertIn("餐饮｜预算 100.00 元｜已用 45.50 元｜剩余 54.50 元", monthly_summary)
+            overview = self._cli("overview", "--month", month)
+            self.assertIn("餐饮｜预算 100.00 元｜已用 45.50 元｜剩余 54.50 元", overview)
 
             expense = next(item for item in Ledger(self.db).transactions(month) if item["description"] == "午餐")
             refund = Ledger(self.db).add_transaction(
@@ -152,6 +154,9 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
             cli = self._cli("budget", "--month", month)
             self.assertIn("剩余 -5.50 元", cli)
             self.assertIn("超支提醒", cli)
+            overview = self._cli("overview", "--month", month)
+            self.assertIn("餐饮｜预算 80.00 元｜已用 85.50 元｜剩余 -5.50 元", overview)
+            self.assertIn("超支提醒", overview)
 
             self._stop(process)
             process, url = self._start_web(port)
