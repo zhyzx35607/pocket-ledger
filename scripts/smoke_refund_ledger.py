@@ -36,6 +36,13 @@ def api(base: str, path: str, method: str = "GET", payload: object | None = None
     return result
 
 
+def webpage(base: str, path: str) -> str:
+    status, body = request(base, path)
+    if status != 200:
+        raise AssertionError(f"网页 {path} 返回 {status}")
+    return body.decode("utf-8")
+
+
 def check(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -95,8 +102,11 @@ def main() -> None:
         process = start_server(db_path, port)
         try:
             wait_ready(process, base)
-            status, page = request(base, "/")
-            check(status == 200 and "口袋账本" in page.decode("utf-8"), "真实账本首页没有加载")
+            home_page = webpage(base, "/")
+            check("口袋账本" in home_page, "真实账本首页没有加载")
+            check(all(label in home_page for label in (
+                "实际消费（归原消费月）", "本月到账退款", "原消费关联待退款", "待退款不计入已到账现金",
+            )), "首页没有展示净消费、到账退款和待退款说明")
 
             expense = api(base, "/api/transactions", "POST", {
                 "date": "2026-11-30", "description": "跨月消费示例", "category": "家电", "amount": "-300.00",
@@ -138,6 +148,21 @@ def main() -> None:
                   "原消费详情没有回显两笔到账退款和一笔待退款")
             check(refund_detail["refund_detail"]["linked_expense"]["id"] == expense["id"],
                   "退款详情没有链接回原消费")
+
+            expense_page = webpage(base, f"/transactions/{expense['id']}")
+            check(all(label in expense_page for label in (
+                "退款与实际支出", "原消费</dt><dd>¥300.00", "已到账退款</dt><dd>¥120.00",
+                "实际支出</dt><dd>¥180.00", "待退款</dt><dd>¥25.00", "登记退款",
+            )), "消费详情没有展示退款金额、净支出或登记入口")
+            check(f'href="/transactions/{first["id"]}">到账日期：2026-12-02 · 第一次到账退款 · ¥80.00</a>' in expense_page
+                  and f'href="/transactions/{second["id"]}">到账日期：2026-12-05 · 第二次到账退款 · ¥40.00</a>' in expense_page,
+                  "消费详情没有提供逐笔到账记录回看链接")
+            check(f'href="/transactions/{pending["id"]}">登记日期：2026-12-07 · 商家承诺退款 · ¥25.00</a>' in expense_page,
+                  "消费详情没有提供待退款登记日期和回看链接")
+            refund_page = webpage(base, f"/transactions/{first['id']}")
+            check(f'href="/transactions/{expense["id"]}"' in refund_page
+                  and "跨月消费示例" in refund_page and "¥300.00" in refund_page,
+                  "到账退款页面没有显示返回原消费的链接")
         finally:
             stop_server(process)
 

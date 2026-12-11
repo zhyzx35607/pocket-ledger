@@ -92,14 +92,38 @@ def render_transaction_detail(transaction, splits, refund_detail=None, attachmen
     )
     refund_detail = refund_detail or {}
     linked_refunds = refund_detail.get("linked_refunds", [])
-    refund_notice = ""
-    if linked_refunds:
-        refund_amount = int(refund_detail.get("linked_refund_cents", 0))
-        refund_notice = (
-            f'<p class="refund-notice">已关联 {len(linked_refunds)} 笔退款，共 '
-            f'¥{refund_amount / 100:.2f}。退款按原消费分类归属，'
-            '已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>'
+    refund_transaction = refund_detail.get("transaction", {})
+    refund_section = ""
+    if raw_amount < 0 and refund_transaction.get("kind") == "expense":
+        pending_refunds = refund_detail.get("pending_refunds", [])
+        original_cents = int(refund_detail.get("original_expense_cents", amount))
+        refunded_cents = int(refund_detail.get("linked_refund_cents", 0))
+        pending_cents = int(refund_detail.get("pending_refund_cents", 0))
+        net_expense_cents = int(
+            refund_detail.get("remaining_net_expense_cents", max(0, original_cents - refunded_cents))
         )
+
+        def render_refund_rows(refunds, date_label, status_label):
+            if not refunds:
+                return '<li class="refund-empty">暂无记录</li>'
+            return "".join(
+                '<li class="refund-row"><a href="/transactions/{}">{}：{} · {} · ¥{:.2f}</a><span>{}</span></li>'.format(
+                    int(refund["id"]), date_label, escape(str(refund.get("date", ""))),
+                    escape(str(refund.get("description", "退款"))),
+                    int(refund.get("amount_cents", 0)) / 100, status_label,
+                )
+                for refund in refunds
+            )
+
+        refund_section = f'''<section class="panel" id="refunds"><h2>退款与实际支出</h2>
+<dl class="details"><dt>原消费</dt><dd>¥{original_cents / 100:.2f}</dd><dt>已到账退款</dt><dd>¥{refunded_cents / 100:.2f}</dd><dt>实际支出</dt><dd>¥{net_expense_cents / 100:.2f}</dd><dt>待退款</dt><dd>¥{pending_cents / 100:.2f}</dd></dl>
+<h3>已到账记录</h3><ul class="refund-list">{render_refund_rows(linked_refunds, "到账日期", "已到账")}</ul>
+<h3>待退款记录</h3><ul class="refund-list">{render_refund_rows(pending_refunds, "登记日期", "待到账")}</ul>
+<p>退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>
+<form id="refund-form" class="refund-form"><label>退款金额（元）<input name="amount" type="number" min="0.01" max="{max(0, original_cents - refunded_cents - pending_cents) / 100:.2f}" step="0.01" required></label>
+<label>退款状态<select name="status"><option value="received">已到账</option><option value="pending">待退款</option></select></label>
+<label><span id="refund-date-label">到账日期</span><input name="date" type="date"></label><label>说明<input name="description" maxlength="200"></label>
+<div class="refund-actions"><button type="submit">登记退款</button><span id="refund-message" role="status" aria-live="polite"></span></div></form></section>'''
     rows = "".join(
         '<div class="split-row"><label>分类<input class="split-category" value="{}" required></label>'
         '<label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" value="{:.2f}" required></label>'
@@ -119,7 +143,8 @@ def render_transaction_detail(transaction, splits, refund_detail=None, attachmen
 <main><p><a href="/">← 返回收支概览</a></p>{bill_link}
 <section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>原始分类</dt><dd>{escape(str(category))}</dd><dt>原始金额</dt><dd id="original" data-cents="{amount}">¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
 {attachment_section}
-<section class="panel"><h2>分类明细</h2>{refund_notice}<p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
+{refund_section}
+<section class="panel"><h2>分类明细</h2><p class="summary"><span>拆分金额之和需与原交易相等</span><span>剩余待分配 <strong id="remaining" data-cents="{amount}">¥{amount / 100:.2f}</strong></span></p>
 <form id="split-form"><div id="rows">{rows}</div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
 <script>
 const txId={tx_id}, original=Number(document.getElementById('original').dataset.cents), list=document.getElementById('rows');
@@ -129,4 +154,5 @@ list.addEventListener('input',update);list.addEventListener('click',event=>{{if(
 document.getElementById('add').addEventListener('click',()=>{{const row=document.createElement('div');row.className='split-row';row.innerHTML='<label>分类<input class="split-category" required></label><label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" required></label><label>备注<input class="split-note"></label><button type="button" class="remove">移除</button>';list.appendChild(row);}});
 document.getElementById('split-form').addEventListener('submit',async event=>{{event.preventDefault();const message=document.getElementById('message');try{{const splits=Array.from(document.querySelectorAll('.split-row')).map(row=>({{category:row.querySelector('.split-category').value.trim(),amount_cents:cents(row.querySelector('.split-amount')),note:row.querySelector('.split-note').value.trim()}}));if(splits.length<2)throw new Error('至少填写两个分类');if(splits.some(row=>!row.category))throw new Error('请填写每项分类');if(splits.reduce((sum,row)=>sum+row.amount_cents,0)!==original)throw new Error('拆分金额之和必须与原始金额相等');const response=await fetch(`/api/transactions/${{txId}}/splits`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{splits}})}});const data=await response.json();if(!response.ok)throw new Error(data.error||'保存失败');message.textContent='拆分已保存，分类统计和预算已更新';message.className='';}}catch(error){{message.textContent=error.message;message.className='error';}}}});
 document.getElementById('undo').addEventListener('click',async()=>{{if(!confirm('撤销拆分并恢复原始分类统计？'))return;const response=await fetch(`/api/transactions/${{txId}}/splits`,{{method:'DELETE'}});const data=await response.json();if(!response.ok){{alert(data.error||'撤销失败');return}}location.reload();}});update();
+const refundForm=document.getElementById('refund-form');if(refundForm){{const status=refundForm.elements.status,dateLabel=document.getElementById('refund-date-label');status.addEventListener('change',()=>{{dateLabel.textContent=status.value==='pending'?'登记日期':'到账日期';}});refundForm.addEventListener('submit',async event=>{{event.preventDefault();const message=document.getElementById('refund-message'),form=event.currentTarget;try{{const response=await fetch(`/api/transactions/${{txId}}/refunds`,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{amount:form.elements.amount.value,status:form.elements.status.value,date:form.elements.date.value||undefined,description:form.elements.description.value.trim()}})}});const data=await response.json();if(!response.ok)throw new Error(data.error||'退款登记失败');location.reload();}}catch(error){{message.textContent=error.message;message.className='error';}}}});}}
 </script></body></html>'''
