@@ -184,7 +184,10 @@ def add_recurring_commands(commands):
     edit_refund.add_argument("--status", choices=("received", "pending"), help="received 已到账；pending 待退款")
     _db_option(edit_refund)
     summary_tx = actions.add_parser("summary", help="分别查看月度现金流、退款抵扣与实际消费")
-    summary_tx.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月；退款抵扣归原消费月份")
+    summary_tx.add_argument(
+        "--month", type=_month_argument,
+        help="月份 YYYY-MM，默认当前月；现金流按发生日期，退款抵扣归原消费月份",
+    )
     _db_option(summary_tx)
 
     bill = commands.add_parser("bill", help="管理固定账单")
