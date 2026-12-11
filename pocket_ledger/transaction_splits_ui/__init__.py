@@ -117,6 +117,7 @@ def render_transaction_detail(transaction, splits, refund_detail=None, attachmen
 
         refund_section = f'''<section class="panel" id="refunds"><h2>退款与实际支出</h2>
 <dl class="details"><dt>原消费</dt><dd>¥{original_cents / 100:.2f}</dd><dt>已到账退款</dt><dd>¥{refunded_cents / 100:.2f}</dd><dt>实际支出</dt><dd>¥{net_expense_cents / 100:.2f}</dd><dt>待退款</dt><dd>¥{pending_cents / 100:.2f}</dd></dl>
+{f'<p>已关联 {len(linked_refunds)} 笔退款，共 ¥{refunded_cents / 100:.2f}。</p>' if linked_refunds else ''}
 <h3>已到账记录</h3><ul class="refund-list">{render_refund_rows(linked_refunds, "到账日期", "已到账")}</ul>
 <h3>待退款记录</h3><ul class="refund-list">{render_refund_rows(pending_refunds, "登记日期", "待到账")}</ul>
 <p>退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>
