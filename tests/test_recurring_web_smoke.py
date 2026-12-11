@@ -80,6 +80,15 @@ class RecurringWebSmokeTest(unittest.TestCase):
         connection.close()
         return result
 
+    def post_json(self, path, payload):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        body = json.dumps(payload).encode("utf-8")
+        connection.request("POST", path, body=body, headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        result = response.status, response.headers, response.read()
+        connection.close()
+        return result
+
     def get(self, path):
         return self.request("GET", path)
 
@@ -87,6 +96,11 @@ class RecurringWebSmokeTest(unittest.TestCase):
         status, _, body = self.get(f"/api/dashboard?month={month}")
         self.assertEqual(status, 200)
         return json.loads(body)
+
+    def accounts(self):
+        status, _, body = self.get("/api/accounts")
+        self.assertEqual(status, 200)
+        return json.loads(body)["accounts"]
 
     def selected_month(self, body):
         page = body.decode("utf-8")
@@ -110,6 +124,13 @@ class RecurringWebSmokeTest(unittest.TestCase):
         today = dt.date.today()
         month = today.strftime("%Y-%m")
         due_date = today.isoformat()
+
+        status, _, body = self.post_json("/api/accounts", {
+            "name": "临时工资卡", "opening_balance": "1000.00",
+        })
+        self.assertEqual(status, 201)
+        account_id = json.loads(body)["account"]["id"]
+        self.assertEqual(self.accounts()[0]["current_balance_cents"], 100000)
 
         status, _, home = self.get("/")
         self.assertEqual(status, 200)
@@ -135,6 +156,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
             "amount": "128.50",
             "cadence": "monthly",
             "next_due": due_date,
+            "account_id": str(account_id),
             "source_transaction_id": "",
         })
         self.assert_month_redirect(status, headers, month)
@@ -153,6 +175,15 @@ class RecurringWebSmokeTest(unittest.TestCase):
             if item["name"] == "本月房租" and item["due_date"] == due_date
         )
         self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 12850))
+        self.assertEqual(scheduled["account_id"], account_id)
+        status, _, bills_page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertIn(b'list="ledger-categories"', bills_page)
+        self.assertIn('value="住房"'.encode(), bills_page)
+        status, _, home = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'list="recurringCategoryChoices"', home)
+        self.assertIn(b"/bills/preview/${encodeURIComponent(item.bill_id)}", home)
         bill_id = scheduled["bill_id"]
 
         status, headers, _ = self.request("POST", f"/bills/edit/{bill_id}?month={month}", {
@@ -194,12 +225,30 @@ class RecurringWebSmokeTest(unittest.TestCase):
             for item in next_dashboard["recurring_bills"]["month_occurrences"]
         ))
 
-        status, headers, _ = self.request("POST", f"/bills/generate/{bill_id}?month={month}", {
+        generation_fields = {
             "occurrence_date": due_date,
             "amount": "129.75",
             "transaction_date": due_date,
             "category": "其他支出",
-        })
+            "account_id": str(account_id),
+        }
+        status, _, preview = self.request(
+            "POST", f"/bills/preview/{bill_id}?month={month}", generation_fields,
+        )
+        self.assertEqual(status, 200)
+        preview_page = preview.decode("utf-8")
+        self.assertIn("生成前核对", preview_page)
+        self.assertIn(f'action="/bills/generate/{bill_id}', preview_page)
+
+        previewed = self.dashboard(month)
+        self.assertEqual(previewed["transactions"], [])
+        self.assertEqual(previewed["summary"]["expenses"], 0)
+        self.assertEqual(previewed["recurring_bills"]["summary"]["actual_expense_cents"], 0)
+        self.assertEqual(self.accounts()[0]["current_balance_cents"], 100000)
+
+        status, headers, _ = self.request(
+            "POST", f"/bills/generate/{bill_id}?month={month}", generation_fields,
+        )
         self.assert_month_redirect(status, headers, month)
 
         status, _, bills_page = self.get(f"/bills?month={month}")
@@ -220,6 +269,40 @@ class RecurringWebSmokeTest(unittest.TestCase):
         transaction = next(tx for tx in paid["transactions"] if tx["description"] == "本月房租（已调整）")
         self.assertEqual((transaction["date"], transaction["amount_cents"], transaction["category"]),
                          (due_date, -12975, "其他支出"))
+        self.assertEqual(transaction["account_id"], account_id)
+        self.assertEqual(self.accounts()[0]["current_balance_cents"], 87025)
+
+    def test_paused_bill_is_excluded_from_due_lists(self):
+        today = dt.date.today()
+        month = today.strftime("%Y-%m")
+        due_date = today.isoformat()
+        status, headers, _ = self.request("POST", f"/bills/create?month={month}", {
+            "name": "暂停的订阅",
+            "kind": "expense",
+            "category": "订阅",
+            "amount": "29.00",
+            "cadence": "monthly",
+            "next_due": due_date,
+            "source_transaction_id": "",
+        })
+        self.assert_month_redirect(status, headers, month)
+        bill = next(
+            item for item in self.dashboard(month)["recurring_bills"]["month_occurrences"]
+            if item["name"] == "暂停的订阅"
+        )
+
+        status, headers, _ = self.request("POST", f"/bills/pause/{bill['bill_id']}?month={month}", {
+            "paused": "1",
+        })
+        self.assert_month_redirect(status, headers, month)
+
+        dashboard = self.dashboard(month)
+        self.assertNotIn("暂停的订阅", {item["name"] for item in dashboard["recurring_bills"]["month_occurrences"]})
+        self.assertNotIn("暂停的订阅", {item["name"] for item in dashboard["recurring_bills"]["upcoming"]})
+        status, _, page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertIn("暂停的订阅".encode(), page)
+        self.assertIn("已暂停".encode(), page)
 
 
 if __name__ == "__main__":

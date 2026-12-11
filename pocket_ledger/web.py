@@ -388,7 +388,7 @@ async function refresh() {
     $('refundStatus').textContent=`本月到账退款 ${money(cashflow.refund_cents/100)} · 原消费关联待退款 ${money(consumption.pending_refund_cents/100)}（待退款不计入已到账现金）`;
     drawAccounts(accountData.accounts);
     drawCashflowForecast(forecastData);
-    drawTrend(data.trend); drawCategories(data.summary.categories,data.budgets); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts);
+    drawTrend(data.trend); drawCategories(data.summary.categories,data.budgets); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts,data.summary.categories);
     drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions); requestedCategory='';
   } catch(error) { notice(error.message); }
 }
@@ -489,9 +489,12 @@ function drawBudgets(items) {
   }));
 }
 function drawRules(items) { $('rules').innerHTML=items.length?items.map(r=>`<div>${esc(r.keyword)} → ${esc(r.category)}</div>`).join(''):'<span>添加关键词后，导入时自动分类</span>'; }
-function drawRecurringBills(data,accounts) {
+function drawRecurringBills(data,accounts,categories) {
   const summary=data.summary;
   const [year,monthNumber]=summary.month.split('-').map(Number);
+  const monthQuery=`?month=${encodeURIComponent(summary.month)}`;
+  const categoryNames=[...new Set([...(categories||[]).map(item=>item.category),...(data.month_occurrences||[]).map(item=>item.category)].filter(Boolean))];
+  const categoryOptions=categoryNames.map(category=>`<option value="${esc(category)}"></option>`).join('');
   $('billMonthLabel').textContent=`${year}年${monthNumber}月`;
   $('billSummary').innerHTML=`<span>本月预计收入<b class="income">${money(summary.projected_income_cents/100)}</b></span><span>本月预计支出<b class="expense">${money(summary.projected_expense_cents/100)}</b></span><span>本月预计净额<b>${money(summary.projected_net_cents/100)}</b></span><span>已关联收入<b class="income">${money(summary.actual_income_cents/100)}</b></span><span>已关联支出<b class="expense">${money(summary.actual_expense_cents/100)}</b></span>`;
   const items=data.month_occurrences||data.upcoming;
@@ -501,10 +504,11 @@ function drawRecurringBills(data,accounts) {
     const sign=item.kind==='income'?'+':'−';
     const statusLabel={paid:'已支付',overdue:'已逾期',pending:'待支付',skipped:'已跳过'}[item.status]||'待处理';
     const action=paid?'<span class="bill-state">已生成实际交易</span>':item.can_generate
-      ?`<form class="bill-confirm" method="post" action="/bills/generate/${encodeURIComponent(item.bill_id)}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>确认金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value="">不指定账户</option>${accounts.map(account=>`<option value="${account.id}">${esc(account.name)}</option>`).join('')}</select></label><button>确认生成</button></form>`
+      ?`<form class="bill-confirm" method="post" action="/bills/preview/${encodeURIComponent(item.bill_id)}${monthQuery}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>核对金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" list="recurringCategoryChoices" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value=""${item.account_id==null?' selected':''}>不指定账户</option>${accounts.map(account=>`<option value="${account.id}"${String(item.account_id)===String(account.id)?' selected':''}>${esc(account.name)}</option>`).join('')}</select></label><button>预览并确认</button></form>`
       :`<span class="bill-state">${item.status==='skipped'?'本期已跳过':statusLabel+' · 待上一期确认'}</span>`;
     return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${statusLabel} · ${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
   }).join(''):'<p class="empty">所选月份没有固定账单安排</p>';
+  $('upcomingBills').insertAdjacentHTML('beforeend',`<datalist id="recurringCategoryChoices">${categoryOptions}</datalist>`);
 }
 function drawCategoryFilter(categories,transactions) {
   const select=$('categoryFilter'), current=select.value;
@@ -1280,6 +1284,12 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 month_end = date(year, month_number, calendar.monthrange(year, month_number)[1])
                 month_occurrences = recurring_ledger.occurrences(month_start, month_end)
                 upcoming = recurring_ledger.upcoming(days=30)
+                bill_accounts = {
+                    item["id"]: item.get("account_id")
+                    for item in recurring_ledger.list_bills()
+                }
+                for item in [*upcoming, *month_occurrences]:
+                    item["account_id"] = bill_accounts.get(item["bill_id"])
                 next_due_dates = {
                     item["id"]: item["next_due_date"]
                     for item in recurring_ledger.list_bills(include_paused=False)

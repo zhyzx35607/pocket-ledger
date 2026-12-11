@@ -17,6 +17,7 @@ from pocket_ledger.store import Ledger as TransactionLedger
 
 CADENCES = {"weekly", "monthly", "yearly"}
 MONTH_END_RULE = "月度和年度账单保留原定日；目标月份没有该日期时，该期安排在当月最后一天，后续月份恢复原定日。"
+_UNSET = object()
 
 
 def _date(value: str | date) -> date:
@@ -136,6 +137,7 @@ class Ledger:
                 cadence TEXT NOT NULL CHECK(cadence IN ('weekly', 'monthly', 'yearly')),
                 next_due_date TEXT NOT NULL,
                 anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
+                account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
                 source_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
                 paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0, 1)),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -164,6 +166,8 @@ class Ledger:
             db.execute("ALTER TABLE bills ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
         if "category" not in columns:
             db.execute("ALTER TABLE bills ADD COLUMN category TEXT NOT NULL DEFAULT '固定支出'")
+        if "account_id" not in columns:
+            db.execute("ALTER TABLE bills ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
 
     @staticmethod
     def _dict(row: sqlite3.Row | None) -> dict | None:
@@ -222,6 +226,7 @@ class Ledger:
         source_transaction_id: int | None = None,
         kind: str = "expense",
         category: str | None = None,
+        account_id: int | None = None,
     ) -> dict:
         name = name.strip()
         due = _date(next_due)
@@ -235,6 +240,14 @@ class Ledger:
         if not category:
             raise ValueError("账单分类不能为空")
         with self._connect() as db:
+            if account_id is not None and (
+                isinstance(account_id, bool) or not isinstance(account_id, int) or account_id <= 0
+            ):
+                raise ValueError("账户编号须为正整数")
+            if account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone():
+                raise ValueError(f"找不到账户：{account_id}")
             if source_transaction_id is not None:
                 if isinstance(source_transaction_id, bool) or not isinstance(source_transaction_id, int):
                     raise ValueError("来源交易编号须为整数")
@@ -247,9 +260,10 @@ class Ledger:
                     raise ValueError("来源交易的收支类型与固定账单不一致")
             cursor = db.execute(
                 """INSERT INTO bills(name, amount_cents, kind, category, cadence, next_due_date, anchor_day,
-                                      source_transaction_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (name, amount_cents, kind, category, cadence, due.isoformat(), due.day, source_transaction_id),
+                                      account_id, source_transaction_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, amount_cents, kind, category, cadence, due.isoformat(), due.day, account_id,
+                 source_transaction_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -275,6 +289,7 @@ class Ledger:
         next_due: str | date | None = None,
         kind: str | None = None,
         category: str | None = None,
+        account_id: int | None | object = _UNSET,
     ) -> dict:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -286,6 +301,7 @@ class Ledger:
             new_cadence = bill["cadence"] if cadence is None else cadence
             new_kind = bill["kind"] if kind is None else kind
             new_category = bill["category"] if category is None else category.strip()
+            new_account_id = bill["account_id"] if account_id is _UNSET else account_id
             if category is None and new_kind != bill["kind"] and bill["category"] in {"固定支出", "固定收入"}:
                 new_category = "固定支出" if new_kind == "expense" else "固定收入"
             due = _date(bill["next_due_date"] if next_due is None else next_due)
@@ -297,14 +313,23 @@ class Ledger:
                 raise ValueError("收支类型须为 expense 或 income")
             if not new_category:
                 raise ValueError("账单分类不能为空")
+            if new_account_id is not None and (
+                isinstance(new_account_id, bool) or not isinstance(new_account_id, int) or new_account_id <= 0
+            ):
+                raise ValueError("账户编号须为正整数")
+            if new_account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (new_account_id,)
+            ).fetchone():
+                raise ValueError(f"找不到账户：{new_account_id}")
             anchor_day = bill["anchor_day"]
             if next_due is not None:
                 month_end = calendar.monthrange(due.year, due.month)[1]
                 anchor_day = anchor_day if due.day == month_end and due.day < anchor_day else due.day
             db.execute(
                 "UPDATE bills SET name = ?, amount_cents = ?, kind = ?, category = ?, cadence = ?, "
-                "next_due_date = ?, anchor_day = ? WHERE id = ?",
-                (new_name, new_amount, new_kind, new_category, new_cadence, due.isoformat(), anchor_day, bill_id),
+                "next_due_date = ?, anchor_day = ?, account_id = ? WHERE id = ?",
+                (new_name, new_amount, new_kind, new_category, new_cadence, due.isoformat(), anchor_day,
+                 new_account_id, bill_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone())
 
@@ -448,13 +473,13 @@ class Ledger:
         occurrence_date: str | date | None = None,
         amount_cents: int | None = None,
         transaction_date: str | date | None = None,
-        account_id: int | None = None,
+        account_id: int | None | object = _UNSET,
         category: str | None = None,
     ) -> dict:
         """确认下一期账单，原子创建真实交易并推进周期。"""
         if amount_cents is not None:
             self._valid_amount(amount_cents)
-        if account_id is not None and (
+        if account_id is not _UNSET and account_id is not None and (
             isinstance(account_id, bool) or not isinstance(account_id, int) or account_id <= 0
         ):
             raise ValueError("账户编号须为正整数")
@@ -469,6 +494,7 @@ class Ledger:
                 raise ValueError("找不到固定账单")
             if bill["paused"]:
                 raise ValueError("固定账单已暂停，无法生成交易")
+            selected_account_id = bill["account_id"] if account_id is _UNSET else account_id
             due = _date(bill["next_due_date"])
             occurrence = due if occurrence_date is None else _date(occurrence_date)
             if occurrence != due:
@@ -489,16 +515,16 @@ class Ledger:
             transaction_category = bill["category"] if category is None else category.strip()
             if not transaction_category:
                 raise ValueError("交易分类不能为空")
-            if account_id is not None and not db.execute(
-                "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+            if selected_account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (selected_account_id,)
             ).fetchone():
-                raise ValueError(f"找不到账户：{account_id}")
+                raise ValueError(f"找不到账户：{selected_account_id}")
             cursor = db.execute(
                 """INSERT INTO transactions(date, description, amount_cents, category, source_hash,
                                              account_id, kind)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (transaction_day.isoformat(), bill["name"], signed_amount, transaction_category,
-                 uuid.uuid4().hex, account_id, bill["kind"]),
+                 uuid.uuid4().hex, selected_account_id, bill["kind"]),
             )
             transaction_id = cursor.lastrowid
             db.execute(
