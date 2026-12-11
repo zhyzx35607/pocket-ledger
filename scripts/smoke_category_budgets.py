@@ -37,12 +37,53 @@ def _cli(db: Path, *args: str) -> str:
     result = subprocess.run(
         [sys.executable, "-m", "pocket_ledger", *args, "--db", str(db)],
         cwd=ROOT,
-        env={**os.environ, "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")},
+        env={
+            **os.environ,
+            "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
         text=True,
         capture_output=True,
         check=True,
     )
     return result.stdout
+
+
+def _start_server(db: Path, port: int, log_path: Path) -> subprocess.Popen:
+    with log_path.open("a", encoding="utf-8") as log:
+        return subprocess.Popen(
+            [sys.executable, "-m", "pocket_ledger", "serve", "--db", str(db), "--port", str(port)],
+            cwd=ROOT,
+            env={
+                **os.environ,
+                "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            },
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+
+
+def _wait_for_server(process: subprocess.Popen, url: str, log_path: Path) -> None:
+    for _ in range(200):
+        if process.poll() is not None:
+            raise RuntimeError(f"网页进程提前退出：{log_path.read_text(encoding='utf-8')}")
+        try:
+            with urllib.request.urlopen(url + "/", timeout=0.5) as response:
+                assert response.status == 200
+            return
+        except (urllib.error.URLError, TimeoutError):
+            time.sleep(0.1)
+    raise RuntimeError(f"网页未能启动：{log_path.read_text(encoding='utf-8')}")
+
+
+def _stop_server(process: subprocess.Popen) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
 
 
 def main() -> None:
@@ -51,27 +92,10 @@ def main() -> None:
         db = work / "ledger.sqlite3"
         log_path = work / "web.log"
         port = _port()
-        with log_path.open("w", encoding="utf-8") as log:
-            process = subprocess.Popen(
-                [sys.executable, "-m", "pocket_ledger", "serve", "--db", str(db), "--port", str(port)],
-                cwd=ROOT,
-                env={**os.environ, "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")},
-                stdout=log,
-                stderr=subprocess.STDOUT,
-            )
+        process = _start_server(db, port, log_path)
         url = f"http://127.0.0.1:{port}"
         try:
-            for _ in range(200):
-                if process.poll() is not None:
-                    raise RuntimeError(f"网页进程提前退出：{log_path.read_text(encoding='utf-8')}")
-                try:
-                    with urllib.request.urlopen(url + "/", timeout=0.5) as response:
-                        assert response.status == 200
-                    break
-                except (urllib.error.URLError, TimeoutError):
-                    time.sleep(0.1)
-            else:
-                raise RuntimeError(f"网页未能启动：{log_path.read_text(encoding='utf-8')}")
+            _wait_for_server(process, url, log_path)
 
             overview = urllib.request.urlopen(url + "/", timeout=10).read().decode("utf-8")
             assert "data-category-drilldown" in overview
@@ -83,14 +107,16 @@ def main() -> None:
                 ("2099-03", "餐饮", 200),
             ):
                 _json(url, "/api/budgets", "POST", {"month": month, "category": category, "amount": amount})
-            for args in (
-                ("transaction", "add", "--date", "2099-02-03", "--description", "午餐", "--amount", "-70", "--category", "餐饮"),
-                ("transaction", "add", "--date", "2099-02-15", "--description", "晚餐", "--amount", "-45", "--category", "餐饮"),
-                ("transaction", "add", "--date", "2099-02-10", "--description", "打车", "--amount", "-25", "--category", "交通"),
-                ("transaction", "add", "--date", "2099-02-20", "--description", "公交", "--amount", "-10", "--category", "交通"),
-                ("transaction", "add", "--date", "2099-03-04", "--description", "三月早餐", "--amount", "-30", "--category", "餐饮"),
+            for day, description, amount, category in (
+                ("2099-02-03", "午餐", -70, "餐饮"),
+                ("2099-02-15", "晚餐", -45, "餐饮"),
+                ("2099-02-10", "打车", -25, "交通"),
+                ("2099-02-20", "公交", -10, "交通"),
+                ("2099-03-04", "三月早餐", -30, "餐饮"),
             ):
-                _cli(db, *args)
+                _json(url, "/api/transactions", "POST", {
+                    "date": day, "description": description, "amount": amount, "category": category,
+                })
 
             budget_page = urllib.request.urlopen(
                 url + "/category-budgets?month=2099-02", timeout=10
@@ -108,6 +134,8 @@ def main() -> None:
                     body = response.read()
                     assert response.status == 200 and body
                     assert content_type in response.headers.get("Content-Type", "")
+                    if asset == "app.js":
+                        assert b"data-category-drilldown" in body and b"#transactions" in body
 
             # The existing POST endpoint creates and updates; DELETE removes the
             # same month/category pair through the real web application.
@@ -151,14 +179,24 @@ def main() -> None:
             assert [(item["category"], item["spent"], item["remaining"]) for item in march_budget_page["budgets"]] == [
                 ("餐饮", 30, 170)
             ]
-            print("预算冒烟通过：多分类预算、真实交易进度、超支、分类明细筛选与跨月切换均正确。")
+
+            # Updating the same month/category pair edits its persisted amount.
+            _json(url, "/api/budgets", "POST", {"month": "2099-02", "category": "交通", "amount": 90})
+            edited = _json(url, "/api/category-budgets?month=2099-02")["budgets"]
+            edited_by_category = {item["category"]: item for item in edited}
+            assert (edited_by_category["交通"]["amount"], edited_by_category["交通"]["remaining"]) == (90, 55)
+
+            _stop_server(process)
+            process = _start_server(db, port, log_path)
+            _wait_for_server(process, url, log_path)
+            persisted = _json(url, "/api/category-budgets?month=2099-02")["budgets"]
+            persisted_by_category = {item["category"]: item for item in persisted}
+            assert (persisted_by_category["餐饮"]["amount"], persisted_by_category["餐饮"]["spent"]) == (100, 115)
+            assert (persisted_by_category["交通"]["amount"], persisted_by_category["交通"]["spent"]) == (90, 35)
+            assert {item["description"] for item in _json(url, "/api/dashboard?month=2099-03")["transactions"]} == {"三月早餐"}
+            print("预算冒烟通过：新增与编辑、删除、真实交易进度、超支、分类明细、跨月切换及重启持久化均正确。")
         finally:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            _stop_server(process)
 
 
 if __name__ == "__main__":

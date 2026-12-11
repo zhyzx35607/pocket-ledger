@@ -3,6 +3,7 @@ const month = $('month');
 const form = $('budget-form');
 const query = new URLSearchParams(location.search);
 let noticeTimer;
+let refreshVersion = 0;
 let categories = [];
 
 function localMonth() {
@@ -94,7 +95,7 @@ function render(data) {
       ? `<div class="progress-track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, Math.round(progress * 100)))}" aria-valuetext="${esc(progressText)}"><i class="${over?'over':near?'near':''}" style="width:${Math.min(100, Math.max(0, progress * 100))}%"></i></div>`
       : '<div class="progress-track empty-track"><i></i></div>';
     const actions = hasBudget
-      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}">取消预算</button>`
+      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}" aria-label="删除${esc(item.category)}预算">取消预算</button>`
       : `<button class="text-button" type="button" data-set="${esc(item.category)}">设置预算</button>`;
     return `<article class="category-card ${over?'over':near?'near':''}">
       <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
@@ -115,10 +116,15 @@ function render(data) {
   }));
 }
 async function refresh() {
+  const version = ++refreshVersion;
+  const selectedMonth = month.value;
   updateMonthUrl();
   try {
-    render(await api(`/api/category-budgets?month=${encodeURIComponent(month.value)}`));
+    const data = await api(`/api/category-budgets?month=${encodeURIComponent(selectedMonth)}`);
+    if (version !== refreshVersion || selectedMonth !== month.value) return;
+    render(data);
   } catch (error) {
+    if (version !== refreshVersion || selectedMonth !== month.value) return;
     $('budgetList').innerHTML = `<p class="empty error">${esc(error.message)}</p>`;
   }
 }

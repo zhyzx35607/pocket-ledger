@@ -96,14 +96,16 @@ def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
         rows = db.execute(
             "SELECT category, MAX(has_expense) AS has_expense FROM ("
             "SELECT category, 1 AS has_expense FROM transactions "
-            "WHERE kind = 'expense' AND category <> '' "
+            "WHERE kind = 'expense' AND category <> '' AND date LIKE ? "
             "UNION ALL "
             "SELECT s.category, 1 AS has_expense FROM splits s "
             "JOIN transactions t ON t.id = s.transaction_id "
-            "WHERE t.kind = 'expense' AND s.category <> '' "
+            "WHERE t.kind = 'expense' AND s.category <> '' AND t.date LIKE ? "
             "UNION ALL "
-            "SELECT category, 0 AS has_expense FROM budgets WHERE category <> ''"
-            ") GROUP BY category ORDER BY category"
+            "SELECT category, 0 AS has_expense FROM budgets "
+            "WHERE category <> '' AND month = ?"
+            ") GROUP BY category ORDER BY category",
+            (f"{month}-%", f"{month}-%", month),
         ).fetchall()
     categories = []
     for row in rows:
