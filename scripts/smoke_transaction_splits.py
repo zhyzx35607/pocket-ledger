@@ -130,6 +130,18 @@ def check_state(base: str, transaction_id: int, account_id: int,
             "分类统计未按当前拆分金额计算")
     require(sum(monthly_report["category_totals"].values()) == TRANSACTION_CENTS,
             "分类合计与原始交易金额不一致")
+    with urlopen(f"{base}/transactions/{transaction_id}", timeout=5) as response:
+        detail_page = response.read().decode("utf-8")
+    require("分类明细" in detail_page and "¥120.00" in detail_page,
+            "交易详情页未显示分类明细和原始金额")
+    for split in splits:
+        expected_row = (
+            f'class="split-category" value="{split["category"]}" required></label>'
+            f'<label>金额（元）<input class="split-amount" type="number" min="0.01" '
+            f'step="0.01" value="{split["amount_cents"] / 100:.2f}" required>'
+        )
+        require(expected_row in detail_page,
+                f"交易详情页未正确展示{split['category']}的拆分金额")
     expected_balance = OPENING_BALANCE_CENTS - TRANSACTION_CENTS + refunded
     require(account["current_balance_cents"] == expected_balance,
             "账户余额出现拆分或退款重复计数")
@@ -158,10 +170,8 @@ def check_state(base: str, transaction_id: int, account_id: int,
     require(linked_ids == ([refund_id] if refund_id is not None else []),
             "原有退款关联未保留")
     if refund_id is not None:
-        with urlopen(f"{base}/transactions/{transaction_id}", timeout=5) as response:
-            page = response.read().decode("utf-8")
-        require("已关联 1 笔退款" in page and "¥15.00" in page
-                and "按拆分金额比例" in page and "现金流一次" in page,
+        require("已关联 1 笔退款" in detail_page and "¥15.00" in detail_page
+                and "按拆分金额比例" in detail_page and "现金流一次" in detail_page,
                 "详情页未说明当前关联退款的分类与现金流口径")
     return {
         "原交易金额_分": original["amount_cents"],
