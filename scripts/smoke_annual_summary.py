@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -103,6 +104,16 @@ def main() -> None:
                 "--amount", "-120.00", "--category", "办公")
         run_cli(db, "transaction", "add", "--date", "2026-01-08", "--description", "新年收入",
                 "--amount", "300.00", "--category", "薪资")
+        split_output = run_cli(
+            db, "transaction", "add", "--date", "2024-12-20", "--description", "跨年拆分支出",
+            "--amount", "-0.03", "--category", "原分类",
+        )
+        match = re.search(r"#(\d+)", split_output)
+        assert match, split_output
+        expense_id = match.group(1)
+        run_cli(db, "split-set", expense_id, "--item", "办公=0.01", "--item", "餐饮=0.02")
+        run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-03")
+        run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-04", "--pending")
 
         summary = run_cli(db, "annual-summary", "--year", "2025")
         assert "收入合计 5,800.00 元｜支出合计 132.50 元" in summary, summary
@@ -120,6 +131,18 @@ def main() -> None:
             and "餐饮" in rows[0].values()
             and any("-12.50" in value for value in rows[0].values())
         ), rows
+
+        split_csv_path = work / "拆分明细.csv"
+        split_summary = run_cli(db, "annual-summary", "--year", "2024", "--export", str(split_csv_path))
+        assert "收入合计 0.00 元｜支出合计 0.03 元" in split_summary, split_summary
+        assert "已退款 0.01 元｜待退款 0.01 元｜实际消费 0.02 元" in split_summary, split_summary
+        assert "办公｜收入 0.00 元｜支出 0.01 元" in split_summary, split_summary
+        assert "餐饮｜收入 0.00 元｜支出 0.02 元" in split_summary, split_summary
+        split_rows = read_csv(split_csv_path.read_text(encoding="utf-8-sig"))
+        assert {row["分类"]: row["金额（元）"] for row in split_rows} == {"办公": "-0.01", "餐饮": "-0.02"}, split_rows
+        assert all(row["交易编号"] == expense_id and row["来源金额（元）"] == "-0.03" for row in split_rows), split_rows
+        refund_summary = run_cli(db, "annual-summary", "--year", "2027")
+        assert "到账退款 0.01 元｜净现金流 0.01 元" in refund_summary, refund_summary
 
         process, base = start_server(db)
         try:
@@ -154,10 +177,26 @@ def main() -> None:
                 "巷口咖啡" in web_rows[0].values() and "餐饮" in web_rows[0].values()
                 and any("-12.50" in value for value in web_rows[0].values())
             ), web_rows
+
+            _, body = request(base, "/api/annual-tax-summary?year=2024")
+            split_annual = json.loads(body)
+            assert (
+                split_annual["expense_cents"], split_annual["linked_refund_cents"],
+                split_annual["pending_refund_cents"], split_annual["net_expense_cents"],
+            ) == (3, 1, 1, 2), split_annual
+            assert {item["category"]: item["expense_cents"] for item in split_annual["categories"]} == {"办公": 1, "餐饮": 2}
+            assert {item["category"]: item["amount_cents"] for item in split_annual["transactions"]} == {"办公": -1, "餐饮": -2}
+            assert all(item["id"] == int(expense_id) and item["source_amount_cents"] == -3 for item in split_annual["transactions"])
+            _, split_web_csv = request(base, "/annual-tax-summary.csv?year=2024")
+            assert read_csv(split_web_csv) == split_rows
+            _, body = request(base, "/api/annual-tax-summary?year=2027")
+            refund_annual = json.loads(body)
+            assert refund_annual["refund_cents"] == refund_annual["net_cents"] == 1, refund_annual
+            assert {item["kind"] for item in refund_annual["transactions"]} == {"refund", "refund_pending"}
         finally:
             stop_server(process)
 
-    print("年度汇总冒烟通过：2025 年收入 5,800.00 元、支出 132.50 元；餐饮筛选与 CLI/网页 CSV 导出均一致。")
+    print("年度汇总冒烟通过：年度收支、餐饮筛选、拆分来源金额与 CLI/网页 CSV 一致；跨年到账及待退款归属正确。")
 
 
 if __name__ == "__main__":

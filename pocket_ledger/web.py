@@ -763,10 +763,13 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def _annual_summary(self, query: dict[str, list[str]]) -> dict:
             raw_year = query.get("year", [str(date.today().year)])[0]
-            if not re.fullmatch(r"\d{4}", raw_year):
+            if not re.fullmatch(r"[0-9]{4}", raw_year):
                 raise ValueError("年份须采用 YYYY 格式")
             year = int(raw_year)
-            date(year, 1, 1)
+            try:
+                date(year, 1, 1)
+            except ValueError as error:
+                raise ValueError("年份须为有效的 YYYY 日期") from error
             category = query.get("category", [""])[0].strip() or None
             kind = query.get("kind", [""])[0]
             if kind not in ("", "income", "expense"):

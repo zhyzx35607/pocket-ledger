@@ -25,7 +25,11 @@ def _cents(value):
 
 
 def _money(amount_cents):
-    return f"{amount_cents / 100:,.2f} 元"
+    """以整数分格式化金额，避免浮点除法造成精度误差。"""
+    cents = int(amount_cents)
+    sign = "-" if cents < 0 else ""
+    cents = abs(cents)
+    return f"{sign}{cents // 100:,}.{cents % 100:02d} 元"
 
 
 def _month_argument(value):

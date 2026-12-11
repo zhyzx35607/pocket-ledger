@@ -22,6 +22,15 @@ function emptyRow(body, columns, text) {
   const td = cell(row, text, 'empty');
   td.colSpan = columns;
 }
+function updateCategoryOptions(categories) {
+  const available = categories.map(item => item.category);
+  // 换年度后，原分类可能不存在。自动回到全部分类，避免筛选器显示一个
+  // 实际不会返回结果的旧值。
+  if (selectedCategory && !available.includes(selectedCategory)) selectedCategory = '';
+  const options = [new Option('全部分类', ''), ...available.map(category => new Option(category, category))];
+  $('category').replaceChildren(...options);
+  $('category').value = selectedCategory;
+}
 async function fetchSummary(params) {
   const response = await fetch('/api/annual-tax-summary?' + params);
   const data = await response.json();
@@ -72,7 +81,6 @@ async function refresh() {
   if (!$('filters').reportValidity()) return;
   const currentRequest = ++requestNumber;
   const year = String($('year').value).padStart(4, '0');
-  const category = selectedCategory;
   $('status').className = 'status';
   $('status').textContent = '正在读取年度账本…';
   $('downloadCsv').setAttribute('aria-disabled', 'true');
@@ -80,10 +88,7 @@ async function refresh() {
     if (categoryYear !== year) {
       const full = await fetchSummary(new URLSearchParams({year}));
       if (currentRequest !== requestNumber) return;
-      const options = [new Option('全部分类', ''), ...full.categories.map(item => new Option(item.category, item.category))];
-      if (category && !full.categories.some(item => item.category === category)) options.push(new Option(category, category));
-      $('category').replaceChildren(...options);
-      $('category').value = category;
+      updateCategoryOptions(full.categories);
       categoryYear = year;
     }
     const params = new URLSearchParams({year});

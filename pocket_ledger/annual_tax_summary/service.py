@@ -41,16 +41,19 @@ def build_annual_summary(
             "WHERE t.date>=? AND t.date<=? ORDER BY t.date,t.id",
             (first, last),
         ).fetchall()
-        split_rows = db.execute(
-            "SELECT s.transaction_id,s.category,s.amount_cents,s.note "
-            "FROM splits s JOIN transactions t ON t.id=s.transaction_id "
-            "WHERE t.kind='expense' ORDER BY s.position,s.id"
-        ).fetchall()
+        split_rows = [
+            dict(row)
+            for row in db.execute(
+                "SELECT s.transaction_id,s.category,s.amount_cents,s.note "
+                "FROM splits s JOIN transactions t ON t.id=s.transaction_id "
+                "WHERE t.kind='expense' ORDER BY s.position,s.id"
+            ).fetchall()
+        ]
         refund_transactions, refund_links = ledger._refund_state(db)
 
     splits_by_id: dict[int, list[dict[str, object]]] = {}
     for split in split_rows:
-        splits_by_id.setdefault(int(split["transaction_id"]), []).append(dict(split))
+        splits_by_id.setdefault(int(split["transaction_id"]), []).append(split)
 
     transactions: list[dict[str, object]] = []
     for row in rows:
