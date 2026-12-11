@@ -106,7 +106,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual(location.path, "/bills")
         self.assertEqual(parse_qs(location.query).get("month"), [month])
 
-    def test_create_view_and_pay_updates_monthly_expense(self):
+    def test_create_edit_view_and_pay_updates_monthly_expense(self):
         today = dt.date.today()
         month = today.strftime("%Y-%m")
         due_date = today.isoformat()
@@ -155,6 +155,29 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 12850))
         bill_id = scheduled["bill_id"]
 
+        status, headers, _ = self.request("POST", f"/bills/edit/{bill_id}?month={month}", {
+            "name": "本月房租（已调整）",
+            "kind": "expense",
+            "category": "住房",
+            "amount": "130.00",
+            "cadence": "monthly",
+            "next_due": due_date,
+        })
+        self.assert_month_redirect(status, headers, month)
+
+        status, _, bills_page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(bills_page), month)
+        monthly_section = self.monthly_section(bills_page, month)
+        self.assertIn("本月房租（已调整）", monthly_section)
+        self.assertIn("即将到期", monthly_section)
+        edited = self.dashboard(month)
+        scheduled = next(
+            item for item in edited["recurring_bills"]["month_occurrences"]
+            if item["bill_id"] == bill_id and item["due_date"] == due_date
+        )
+        self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 13000))
+
         month_start = dt.date(today.year, today.month, 1)
         previous_month = (month_start - dt.timedelta(days=1)).strftime("%Y-%m")
         next_month = (month_start + dt.timedelta(days=32)).replace(day=1).strftime("%Y-%m")
@@ -183,7 +206,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.selected_month(bills_page), month)
         monthly_section = self.monthly_section(bills_page, month)
-        self.assertIn("本月房租", monthly_section)
+        self.assertIn("本月房租（已调整）", monthly_section)
         self.assertIn("已支付", monthly_section)
 
         paid = self.dashboard(month)
@@ -194,7 +217,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual(paid_bill["status"], "paid")
         self.assertEqual(paid["summary"]["expenses"], 129.75)
         self.assertEqual(paid["recurring_bills"]["summary"]["actual_expense_cents"], 12975)
-        transaction = next(tx for tx in paid["transactions"] if tx["description"] == "本月房租")
+        transaction = next(tx for tx in paid["transactions"] if tx["description"] == "本月房租（已调整）")
         self.assertEqual((transaction["date"], transaction["amount_cents"], transaction["category"]),
                          (due_date, -12975, "其他支出"))
 
