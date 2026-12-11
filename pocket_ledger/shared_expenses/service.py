@@ -169,6 +169,15 @@ class SharedExpenseStore:
 
     def __init__(self, db_path: str | Path | None = None):
         self.db_path = Path(db_path or default_db_path()).expanduser()
+        # ``sqlite3.connect(":memory:")`` only keeps data for the lifetime of
+        # that one connection.  The store opens a connection per operation for
+        # file-backed databases, so retain one connection for an in-memory
+        # store as well.  This keeps the same API useful for short-lived CLI
+        # commands and smoke tests without changing file-backed behaviour.
+        self._memory_db: sqlite3.Connection | None = None
+        if str(self.db_path) == ":memory:":
+            self._memory_db = sqlite3.connect(":memory:")
+            self._memory_db.row_factory = sqlite3.Row
         if str(self.db_path) != ":memory:":
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connection() as db:
@@ -185,8 +194,9 @@ class SharedExpenseStore:
 
     @contextmanager
     def _connection(self):
-        db = sqlite3.connect(str(self.db_path))
-        db.row_factory = sqlite3.Row
+        db = self._memory_db or sqlite3.connect(str(self.db_path))
+        if self._memory_db is None:
+            db.row_factory = sqlite3.Row
         try:
             yield db
             db.commit()
@@ -194,7 +204,8 @@ class SharedExpenseStore:
             db.rollback()
             raise
         finally:
-            db.close()
+            if self._memory_db is None:
+                db.close()
 
     def _read(self, activity_id: str) -> dict[str, object]:
         with self._connection() as db:

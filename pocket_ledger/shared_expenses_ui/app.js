@@ -133,7 +133,10 @@ function drawExpenses() {
   box.querySelectorAll('[data-delete-expense]').forEach((button) => button.addEventListener('click', async () => {
     const expense = current.expenses.find((item) => item.id === button.dataset.deleteExpense);
     if (!expense || !confirm(`确定删除“${expense.title}”这笔垫付吗？删除后需要重新结算。`)) return;
-    await mutate(`/api/shared-expenses/${encodeURIComponent(current.id)}/expenses/${encodeURIComponent(expense.id)}`, {method:'DELETE'});
+    if (await mutate(`/api/shared-expenses/${encodeURIComponent(current.id)}/expenses/${encodeURIComponent(expense.id)}`, {method:'DELETE'})) {
+      // 删除当前正在编辑的记录后，避免表单继续携带已失效的开销编号。
+      if (editingExpense?.id === expense.id) resetExpenseForm();
+    }
   }));
 }
 function drawBalances() {
