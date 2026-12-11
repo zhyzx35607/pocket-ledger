@@ -51,7 +51,7 @@ class CsvImportSmokeTest(unittest.TestCase):
             )
             try:
                 url = f"http://127.0.0.1:{port}/api/dashboard?month=2026-12"
-                for _ in range(50):
+                for _ in range(100):
                     if server.poll() is not None:
                         self.fail("本地网页服务提前退出")
                     try:

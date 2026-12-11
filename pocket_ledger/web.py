@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import csv
+import calendar
 import io
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -313,7 +314,7 @@ _PAGE = r'''<!doctype html>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
     <p class="refund-status" id="refundStatus" aria-live="polite">本月到账退款 ¥0.00 · 原消费关联待退款 ¥0.00（待退款不计入已到账现金）</p>
     <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div></article><article class="panel"><h3>本月分类净消费</h3><p class="category-note">按各分类支出扣除关联退款后展示；达到预算 80% 或超额时会标记。</p><div class="category-list" id="categories"></div></article></section>
-    <section class="panel"><div class="section-head"><h3>固定账单与未来安排</h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
+    <section class="panel"><div class="section-head"><h3>固定账单与未来安排 <span class="bill-state" id="billMonthLabel"></span></h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
     <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
     <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
     <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
@@ -490,16 +491,20 @@ function drawBudgets(items) {
 function drawRules(items) { $('rules').innerHTML=items.length?items.map(r=>`<div>${esc(r.keyword)} → ${esc(r.category)}</div>`).join(''):'<span>添加关键词后，导入时自动分类</span>'; }
 function drawRecurringBills(data,accounts) {
   const summary=data.summary;
+  const [year,monthNumber]=summary.month.split('-').map(Number);
+  $('billMonthLabel').textContent=`${year}年${monthNumber}月`;
   $('billSummary').innerHTML=`<span>本月预计收入<b class="income">${money(summary.projected_income_cents/100)}</b></span><span>本月预计支出<b class="expense">${money(summary.projected_expense_cents/100)}</b></span><span>本月预计净额<b>${money(summary.projected_net_cents/100)}</b></span><span>已关联收入<b class="income">${money(summary.actual_income_cents/100)}</b></span><span>已关联支出<b class="expense">${money(summary.actual_expense_cents/100)}</b></span>`;
-  $('upcomingBills').innerHTML=data.upcoming.length?data.upcoming.map(item=>{
+  const items=data.month_occurrences||data.upcoming;
+  $('upcomingBills').innerHTML=items.length?items.map(item=>{
     const paid=item.status==='paid';
     const amountCents=paid?Math.abs(Number(item.transaction_amount_cents)):Math.abs(Number(item.amount_cents));
     const sign=item.kind==='income'?'+':'−';
+    const statusLabel={paid:'已支付',overdue:'已逾期',pending:'待支付',skipped:'已跳过'}[item.status]||'待处理';
     const action=paid?'<span class="bill-state">已生成实际交易</span>':item.can_generate
       ?`<form class="bill-confirm" method="post" action="/bills/generate/${encodeURIComponent(item.bill_id)}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>确认金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value="">不指定账户</option>${accounts.map(account=>`<option value="${account.id}">${esc(account.name)}</option>`).join('')}</select></label><button>确认生成</button></form>`
-      :'<span class="bill-state">待上一期确认</span>';
-    return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
-  }).join(''):'<p class="empty">未来三十天没有固定账单安排</p>';
+      :`<span class="bill-state">${item.status==='skipped'?'本期已跳过':statusLabel+' · 待上一期确认'}</span>`;
+    return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${statusLabel} · ${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
+  }).join(''):'<p class="empty">所选月份没有固定账单安排</p>';
 }
 function drawCategoryFilter(categories,transactions) {
   const select=$('categoryFilter'), current=select.value;
@@ -1259,12 +1264,15 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 category = query.get("category", [""])[0] or None
                 search = query.get("q", [""])[0] or None
                 summaries = [{"month": item, **ledger.summary(item)} for item in _recent_months(month)]
+                month_start = date(year, month_number, 1)
+                month_end = date(year, month_number, calendar.monthrange(year, month_number)[1])
+                month_occurrences = recurring_ledger.occurrences(month_start, month_end)
                 upcoming = recurring_ledger.upcoming(days=30)
                 next_due_dates = {
                     item["id"]: item["next_due_date"]
                     for item in recurring_ledger.list_bills(include_paused=False)
                 }
-                for item in upcoming:
+                for item in [*upcoming, *month_occurrences]:
                     item["can_generate"] = (
                         item["status"] == "pending"
                         and item["due_date"] == next_due_dates.get(item["bill_id"])
@@ -1288,6 +1296,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     "recurring_bills": {
                         "summary": recurring_ledger.monthly_summary(year, month_number),
                         "upcoming": upcoming,
+                        "month_occurrences": month_occurrences,
                     },
                 })
             except (ValueError, OverflowError) as error:

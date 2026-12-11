@@ -301,8 +301,24 @@ python3 scripts/smoke_shared_expenses.py
 
 周期账单适合记录房租、订阅、保险等固定支出，也可安排工资等固定收入。预计金额不会计入真实收支，只有确认付款后才会创建交易。命令行和网页使用同一份账本数据。以下示例用独立数据库创建月底月付、周付、年付和月薪账单，编号从 1 开始。
 
+快速记录本月房租并查看支付前后的变化：新建账单后，`bill month` 会显示本月到期项目及状态；确认付款会生成一笔真实支出，随后月度交易摘要会反映该金额。以下命令在单独的临时账本中运行：
+
 ```bash
-demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本周期账单-XXXXXX.sqlite3")"
+bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本本月账单-XXXXXX")"
+today="$(date +%F)"
+month="$(date +%Y-%m)"
+pocket-ledger bill add --kind expense --name "房租" --amount 2500 \
+  --category 房租 --cadence monthly --next-due "$today" --db "$bill_db"
+pocket-ledger bill month --month "$month" --db "$bill_db"
+pocket-ledger bill generate 1 --date "$today" --db "$bill_db"
+pocket-ledger bill month --month "$month" --db "$bill_db"
+pocket-ledger transaction summary --month "$month" --db "$bill_db"
+```
+
+账单详情可用 `bill edit` 修改名称、金额、周期、到期日或分类；`bill pause` 停用，`bill resume` 恢复。网页也可在“固定账单”（`/bills`）完成这些操作，并从本月清单确认付款。
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本周期账单-XXXXXX")"
 pocket-ledger bill add --kind expense --name "每月房租" --amount 3800 \
   --category 房租 --cadence monthly --next-due 2027-01-31 --db "$demo_db"
 pocket-ledger bill add --kind income --name "每月工资" --amount 12000 \

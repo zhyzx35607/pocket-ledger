@@ -149,11 +149,27 @@ class RecurringWebSmokeTest(unittest.TestCase):
 
         created = self.dashboard(month)
         scheduled = next(
-            item for item in created["recurring_bills"]["upcoming"]
+            item for item in created["recurring_bills"]["month_occurrences"]
             if item["name"] == "本月房租" and item["due_date"] == due_date
         )
         self.assertEqual((scheduled["status"], scheduled["amount_cents"]), ("pending", 12850))
         bill_id = scheduled["bill_id"]
+
+        month_start = dt.date(today.year, today.month, 1)
+        previous_month = (month_start - dt.timedelta(days=1)).strftime("%Y-%m")
+        next_month = (month_start + dt.timedelta(days=32)).replace(day=1).strftime("%Y-%m")
+        previous_dashboard = self.dashboard(previous_month)
+        self.assertEqual(previous_dashboard["recurring_bills"]["month_occurrences"], [])
+        next_dashboard = self.dashboard(next_month)
+        next_scheduled = next(
+            item for item in next_dashboard["recurring_bills"]["month_occurrences"]
+            if item["bill_id"] == bill_id
+        )
+        self.assertEqual(next_scheduled["status"], "pending")
+        self.assertTrue(all(
+            item["due_date"].startswith(next_month)
+            for item in next_dashboard["recurring_bills"]["month_occurrences"]
+        ))
 
         status, headers, _ = self.request("POST", f"/bills/generate/{bill_id}?month={month}", {
             "occurrence_date": due_date,
@@ -172,7 +188,7 @@ class RecurringWebSmokeTest(unittest.TestCase):
 
         paid = self.dashboard(month)
         paid_bill = next(
-            item for item in paid["recurring_bills"]["upcoming"]
+            item for item in paid["recurring_bills"]["month_occurrences"]
             if item["bill_id"] == bill_id and item["due_date"] == due_date
         )
         self.assertEqual(paid_bill["status"], "paid")
