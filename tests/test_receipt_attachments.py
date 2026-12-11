@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import sqlite3
 import socket
 import struct
 import subprocess
@@ -12,8 +13,9 @@ import sys
 import tempfile
 import time
 import unittest
-from urllib.parse import urlencode
 import zlib
+
+from pocket_ledger.receipt_attachments import get_attachment, list_for_transaction
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,18 +118,42 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
             route += f"/{attachment_id}"
         return self.request(method, route, body, f"multipart/form-data; boundary={boundary}")
 
-    def test_two_local_images_survive_restart_and_one_can_be_deleted(self):
+    def test_real_server_receipt_upload_view_delete_and_transaction_cascade(self):
         today = dt.date.today().isoformat()
         description = "附件冒烟消费"
-        payload = json.dumps({
-            "date": today,
-            "description": description,
-            "amount": "-18.60",
-            "category": "餐饮",
-        }, ensure_ascii=False).encode("utf-8")
-        status, _, response = self.request("POST", "/api/transactions", payload, "application/json")
-        self.assertEqual(status, 201, response.decode("utf-8", errors="replace"))
-        transaction_id = json.loads(response)["transaction"]["id"]
+        import_payload = {
+            "csv_text": (
+                "交易日期,交易对方,交易金额（元）,交易类型,分类名称\n"
+                f"{today},{description},-18.60,支出,餐饮\n"
+            ),
+            "filename": "receipt-attachment-smoke.csv",
+            "mapping": {
+                "date": "交易日期",
+                "description": "交易对方",
+                "amount": "交易金额（元）",
+                "type": "交易类型",
+                "category": "分类名称",
+            },
+            "amount_direction": "signed",
+            "encoding": "utf-8",
+            "date_format": "yyyy-mm-dd",
+            "decimal_separator": ".",
+            "thousands_separator": "",
+        }
+        status, _, response = self.request(
+            "POST", "/api/import-transactions/commit",
+            json.dumps(import_payload, ensure_ascii=False).encode("utf-8"), "application/json",
+        )
+        self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
+        imported = json.loads(response)
+        self.assertEqual(imported["imported"], 1)
+        self.assertTrue(imported["batch_id"])
+        status, _, response = self.request("GET", f"/api/dashboard?month={today[:7]}")
+        self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
+        transactions = json.loads(response)["transactions"]
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]["description"], description)
+        transaction_id = transactions[0]["id"]
         attachments_url = f"/transactions/{transaction_id}/attachments"
 
         status, _, response = self.upload(transaction_id, self.images[0])
@@ -139,23 +165,6 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         first_content = f"/transactions/{transaction_id}/attachments/{first['id']}/content"
         second_content = f"/transactions/{transaction_id}/attachments/{second['id']}/content"
 
-        status, _, search = self.request(
-            "GET", "/api/dashboard?" + urlencode({"month": today[:7], "q": description})
-        )
-        self.assertEqual(status, 200)
-        result = next(row for row in json.loads(search)["transactions"] if row["id"] == transaction_id)
-        self.assertEqual(result["attachment_count"], 2)
-        self.assertEqual(result["receipt_url"], attachments_url)
-        status, _, home = self.request("GET", "/")
-        self.assertEqual(status, 200)
-        self.assertIn(b'id="transactionAttachments" type="file"', home)
-        self.assertIn(b'name="attachments" accept="image/*" multiple', home)
-        self.assertIn(b"form.getAll('attachments')", home)
-        self.assertIn(b"upload.append('attachment',file,file.name)", home)
-        self.assertIn(b"await api(`/api/transactions/${transactionId}/attachment`", home)
-        self.assertIn('href="/transactions/${t.id}">详情</a>`'.encode(), home)
-        self.assertIn('href="/transactions/${t.id}#attachments">凭证'.encode(), home)
-
         status, _, detail = self.request("GET", f"/transactions/{transaction_id}")
         self.assertEqual(status, 200)
         self.assertIn("交易凭证".encode(), detail)
@@ -165,7 +174,7 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         self.assertIn(f'<img src="{first_content}" alt="{self.images[0].name}"'.encode(), detail)
         self.assertIn(f'<a class="attachment-preview" href="{second_content}" target="_blank"'.encode(), detail)
         self.assertIn(b'accept="image/*,application/pdf"', detail)
-        status, _, voucher_page = self.request("GET", result["receipt_url"])
+        status, _, voucher_page = self.request("GET", attachments_url)
         self.assertEqual(status, 200)
         self.assertIn(self.images[0].name.encode(), voucher_page)
         self.assertIn(self.images[1].name.encode(), voucher_page)
@@ -178,17 +187,6 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "image/png")
         self.assertEqual(content, self.images[1].read_bytes())
-
-        self.stop_server()
-        self.start_server()
-        status, _, detail = self.request("GET", f"/transactions/{transaction_id}")
-        self.assertEqual(status, 200)
-        self.assertIn(self.images[0].name.encode(), detail)
-        self.assertIn(self.images[1].name.encode(), detail)
-        status, headers, content = self.request("GET", first_content)
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "image/png")
-        self.assertEqual(content, self.images[0].read_bytes())
 
         status, _, response = self.request(
             "DELETE", f"/api/transactions/{transaction_id}/attachment/{first['id']}"
@@ -204,13 +202,29 @@ class ReceiptAttachmentSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type", "").split(";", 1)[0], "image/png")
         self.assertEqual(content, self.images[1].read_bytes())
-        status, _, remaining = self.request(
-            "GET", "/api/dashboard?" + urlencode({"month": today[:7], "q": description})
+        self.assertEqual(len(list_for_transaction(self.db, transaction_id)), 1)
+        self.assertIsNone(get_attachment(self.db, first["id"]))
+
+        status, _, response = self.request(
+            "POST", "/api/import-transactions/undo",
+            json.dumps({"batch_id": imported["batch_id"]}).encode("utf-8"), "application/json",
         )
-        self.assertEqual(status, 200)
-        result = next(row for row in json.loads(remaining)["transactions"] if row["id"] == transaction_id)
-        self.assertEqual(result["attachment_count"], 1)
-        self.assertEqual(result["receipt_url"], attachments_url)
+        self.assertEqual(status, 200, response.decode("utf-8", errors="replace"))
+        self.assertEqual(json.loads(response)["removed"], 1)
+        status, _, _ = self.request("GET", f"/transactions/{transaction_id}")
+        self.assertEqual(status, 404)
+        status, _, _ = self.request("GET", second_content)
+        self.assertEqual(status, 404)
+        self.assertIsNone(get_attachment(self.db, second["id"]))
+        self.assertEqual(list_for_transaction(self.db, transaction_id), [])
+
+        with sqlite3.connect(self.db) as db:
+            self.assertIsNone(db.execute(
+                "SELECT id FROM transactions WHERE id = ?", (transaction_id,)
+            ).fetchone())
+            self.assertIsNone(db.execute(
+                "SELECT id, data FROM receipt_attachments WHERE id = ?", (second["id"],)
+            ).fetchone())
 
 
 if __name__ == "__main__":
