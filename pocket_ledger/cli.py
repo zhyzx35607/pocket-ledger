@@ -126,7 +126,11 @@ def _db_option(parser):
 
 def add_import_command(commands, db_option):
     """注册带预览和字段映射的 CSV 交易导入命令。"""
-    command = commands.add_parser("import", help="预览并导入银行或支付平台 CSV 交易")
+    command = commands.add_parser(
+        "import", help="预览并导入银行或支付平台 CSV 交易",
+        description="先检查字段映射、金额、分类和重复行，确认后批量写入账本。",
+        epilog="先预览：pocket-ledger import 账单.csv --preview-only；确认写入时改用 --yes。网页导入页可逐行修改分类和备注。",
+    )
     command.add_argument("path", type=Path, nargs="?", help="CSV 文件路径（只读，不会修改原文件）")
     command.add_argument("--undo", metavar="批次编号", help="撤销指定 CSV 导入批次")
     db_option(command)
@@ -134,6 +138,7 @@ def add_import_command(commands, db_option):
     command.add_argument("--map-amount", help="金额列名；默认按常见表头自动识别")
     command.add_argument("--map-description", help="商户或摘要列名；默认按常见表头自动识别")
     command.add_argument("--map-category", help="分类列名；默认按常见表头自动识别")
+    command.add_argument("--map-note", help="备注列名；可选，与商户或摘要分别保存")
     command.add_argument("--map-account", help="账户列名；单一账户可改用 --account 指定")
     command.add_argument("--mapping", metavar="名称", help="使用已保存的字段映射名称")
     command.add_argument("--save-mapping", metavar="名称", help="导入确认后保存本次字段映射")
@@ -151,9 +156,9 @@ def add_import_command(commands, db_option):
         "--thousands-separator", metavar="千位符号", choices=(",", ".", "none"), default=",",
         help="千位分隔符：逗号 ,、句点 . 或 none（无）；默认逗号",
     )
-    command.add_argument("--account", type=int, help="将 CSV 未提供账户的交易归入此账户编号")
-    command.add_argument("--yes", action="store_true", help="确认导入；脚本或管道运行时必须指定")
-    command.add_argument("--preview-only", action="store_true", help="仅显示预览，不写入账本")
+    command.add_argument("--account", type=int, help="将 CSV 未提供账户的交易归入此账户编号；可先用 account list 查看")
+    command.add_argument("--yes", action="store_true", help="确认写入有效且非重复的交易；脚本或管道运行时必须指定")
+    command.add_argument("--preview-only", action="store_true", help="仅显示预览，不新增交易；此选项优先于 --yes")
     command.add_argument("--failed-rows", metavar="文件路径", type=Path, help="将失败行及错误说明写入指定 CSV 文件")
 
 
@@ -294,7 +299,7 @@ def add_budget_commands(commands):
 
 def run_import_command(args, db_path: str | Path) -> int:
     """显示字段映射与逐行预览，确认后将有效记录写入交易表。"""
-    from pocket_ledger.import_transactions.service import (
+    from pocket_ledger.csv_import.service import (
         auto_mapping,
         commit_import,
         failed_rows_csv,
@@ -327,6 +332,7 @@ def run_import_command(args, db_path: str | Path) -> int:
         ("amount", args.map_amount),
         ("description", args.map_description),
         ("category", args.map_category),
+        ("note", args.map_note),
         ("account", args.map_account),
     ):
         if value is not None:
@@ -345,7 +351,7 @@ def run_import_command(args, db_path: str | Path) -> int:
     print("字段映射：" + "｜".join(
         f"{label}={preview['mapping'].get(field) or '未映射'}"
         for field, label in (("date", "日期"), ("amount", "金额"),
-                             ("description", "商户/摘要"), ("category", "分类"),
+                             ("description", "商户/摘要"), ("category", "分类"), ("note", "备注"),
                              ("account", "账户"))
     ))
     for row in preview["rows"][:10]:
@@ -354,9 +360,10 @@ def run_import_command(args, db_path: str | Path) -> int:
             print(f"第 {line} 行｜失败：{row['error']}")
         else:
             duplicate = "｜疑似重复" if row.get("status") == "duplicate" else ""
+            note = f"｜备注：{row['note']}" if row.get("note") else ""
             print(
                 f"第 {line} 行｜{row['date']}｜{row['description']}｜"
-                f"{_money(row['amount_cents'])}｜{row['category']}{duplicate}"
+                f"{_money(row['amount_cents'])}｜{row['category']}{note}{duplicate}"
             )
     if len(preview["rows"]) > 10:
         print(f"……其余 {len(preview['rows']) - 10} 行已省略")
@@ -374,6 +381,7 @@ def run_import_command(args, db_path: str | Path) -> int:
         else:
             print("未写入账本。脚本运行时请添加 --yes 确认导入。")
     if args.preview_only or not confirmed:
+        print("预览结束，未新增交易。" if args.preview_only else "已取消导入，未新增交易。")
         if args.failed_rows:
             args.failed_rows.write_text(failed_rows_csv(preview), encoding="utf-8-sig")
             print(f"失败行已保存：{args.failed_rows}")

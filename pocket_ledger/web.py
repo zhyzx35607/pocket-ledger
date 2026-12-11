@@ -28,7 +28,7 @@ from .spending_calendar import export_month_csv, month_data, transactions_for_da
 from .refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from .server import csv_response as refund_csv_response, decode_csv as decode_refund_csv
 from .category_budgets import service as category_budget_service
-from .import_transactions import service as import_service
+from .csv_import import service as import_service
 from .statement_reconciliation import service as reconciliation_service
 from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
@@ -942,9 +942,18 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 return
             if parsed.path == "/api/import-transactions/meta":
                 accounts = account_ledger.list_accounts()
+                with ledger._connection() as db:
+                    rows = db.execute(
+                        "SELECT category FROM transactions WHERE category <> '' "
+                        "UNION SELECT category FROM splits WHERE category <> '' "
+                        "UNION SELECT category FROM budgets WHERE category <> '' "
+                        "UNION SELECT category FROM rules WHERE category <> '' "
+                        "ORDER BY category"
+                    ).fetchall()
                 self._send_json({
                     "saved_mappings": import_service.list_mappings(db_path),
                     "accounts": [{"id": item["id"], "name": item["name"]} for item in accounts],
+                    "categories": [str(row["category"]) for row in rows],
                 })
                 return
             if parsed.path == "/api/statement-reconciliation/meta":
@@ -1477,7 +1486,22 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         saved_mapping = import_service.save_mapping(
                             db_path, name, preview["mapping"], preview["amount_direction"]
                         )
-                    result = import_service.commit_import(db_path, preview, preview["source_name"])
+                    result = import_service.commit_import(
+                        db_path,
+                        preview,
+                        preview["source_name"],
+                        row_overrides=payload.get("row_overrides"),
+                    )
+                    for error in result["errors"]:
+                        match = re.match(r"第 (\d+) 行：(.*)", error)
+                        if match:
+                            line_number = int(match.group(1))
+                            row = next(
+                                (item for item in preview["rows"] if item.get("line_number") == line_number),
+                                None,
+                            )
+                            if row is not None:
+                                row.update(status="error", error=match.group(2))
                     result.update(
                         failed=len(result["errors"]),
                         failed_csv=self._import_failures_csv(preview),

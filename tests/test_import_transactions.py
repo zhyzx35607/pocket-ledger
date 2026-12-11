@@ -1,6 +1,9 @@
+import sqlite3
+import tempfile
+import unittest
 from pathlib import Path
 
-from pocket_ledger.import_transactions import (
+from pocket_ledger.csv_import import (
     auto_mapping,
     commit_import,
     list_mappings,
@@ -98,3 +101,114 @@ def test_negative_refund_and_chinese_merchant_reach_monthly_ledger(tmp_path: Pat
     assert summary["refunds"] == 3.2
     dining = next(item for item in summary["categories"] if item["category"] == "餐饮")
     assert dining["expenses"] == 12.3
+
+
+class TestImportSafetyAndOverrides(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.temp_dir.name)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_cancelled_preview_preserves_existing_transactions_and_account_balance(self) -> None:
+        from pocket_ledger.account_transfers.service import Ledger as AccountLedger
+
+        db_path = self.tmp_path / "ledger.sqlite3"
+        ledger = AccountLedger(db_path)
+        account = ledger.create_account("日常账户", 10000)
+        ledger.add_transaction("2026-12-01", "已有账本记录", -2500, "餐饮", account["id"])
+        before_transactions = ledger.transactions()
+        before_balance = ledger.list_accounts()[0]["balance_cents"]
+        source = self.tmp_path / "待取消.csv"
+        source.write_text(
+            "日期,商户,金额,分类\n"
+            "2026-12-02,待导入咖啡,18.50,餐饮\n"
+            "坏日期,无效记录,1.00,其他\n",
+            encoding="utf-8",
+        )
+
+        preview = preview_csv(db_path, source, {
+            "date": "日期", "description": "商户", "amount": "金额", "category": "分类",
+        }, default_account_id=account["id"])
+        self.assertEqual(preview["summary"], {"total": 2, "ready": 1, "duplicates": 0, "errors": 1})
+        # 取消会离开预览，不调用 commit_import。
+        self.assertEqual(ledger.transactions(), before_transactions)
+        self.assertEqual(ledger.list_accounts()[0]["balance_cents"], before_balance)
+
+    def test_failed_batch_write_rolls_back_every_new_transaction(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        ledger = Ledger(db_path)
+        original = ledger.add_transaction("2026-12-01", "既有交易", -500, "餐饮")
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,分类\n"
+            "2026-12-02,先写入的记录,10.00,餐饮\n"
+            "2026-12-03,触发数据库错误,12.00,交通\n",
+            encoding="utf-8",
+        )
+        preview = preview_csv(db_path, source, {
+            "date": "日期", "description": "商户", "amount": "金额", "category": "分类",
+        })
+        with sqlite3.connect(db_path) as db:
+            db.execute(
+                "CREATE TRIGGER reject_csv_row BEFORE INSERT ON transactions "
+                "WHEN NEW.description = '触发数据库错误' "
+                "BEGIN SELECT RAISE(ABORT, '测试数据库约束'); END"
+            )
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            commit_import(db_path, preview)
+
+        self.assertEqual([tx["id"] for tx in ledger.transactions()], [original["id"]])
+        with sqlite3.connect(db_path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch_transactions").fetchone()[0], 0)
+
+    def test_old_ledger_schema_migrates_without_losing_transactions(self) -> None:
+        db_path = self.tmp_path / "legacy.sqlite3"
+        with sqlite3.connect(db_path) as db:
+            db.execute(
+                "CREATE TABLE transactions ("
+                "id INTEGER PRIMARY KEY, date TEXT NOT NULL, description TEXT NOT NULL, "
+                "amount_cents INTEGER NOT NULL, category TEXT NOT NULL, source_hash TEXT NOT NULL UNIQUE)"
+            )
+            db.execute(
+                "INSERT INTO transactions(date, description, amount_cents, category, source_hash) "
+                "VALUES ('2026-12-01', '旧账单交易', -4200, '住房', 'legacy-hash')"
+            )
+
+        ledger = Ledger(db_path)
+        saved = ledger.transactions(month="2026-12")
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["description"], "旧账单交易")
+        self.assertEqual(saved[0]["amount_cents"], -4200)
+        self.assertEqual(saved[0]["kind"], "expense")
+        self.assertIsNone(saved[0]["account_id"])
+        self.assertEqual(saved[0]["note"], "")
+        self.assertEqual(ledger.summary("2026-12")["expenses"], 42.0)
+
+    def test_row_overrides_save_preview_category_and_note(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,分类\n"
+            "2026-12-02,街角咖啡,-18.50,未分类\n"
+            "2026-12-03,书店,-42.00,未分类\n",
+            encoding="utf-8",
+        )
+        preview = preview_csv(db_path, source, {
+            "date": "日期", "description": "商户", "amount": "金额", "category": "分类",
+        })
+        result = commit_import(db_path, preview, row_overrides=[
+            {"line_number": 2, "category": "餐饮", "note": "工作日早餐"},
+            {"line_number": 3, "category": "教育", "note": "购入工具书"},
+        ])
+
+        self.assertEqual(result["imported"], 2)
+        saved = {row["description"]: row for row in Ledger(db_path).transactions(month="2026-12")}
+        self.assertEqual((saved["街角咖啡"]["category"], saved["街角咖啡"]["note"]), ("餐饮", "工作日早餐"))
+        self.assertEqual((saved["书店"]["category"], saved["书店"]["note"]), ("教育", "购入工具书"))
+        summary = Ledger(db_path).summary("2026-12")
+        self.assertEqual(next(row for row in summary["categories"] if row["category"] == "餐饮")["expenses"], 18.5)
+        self.assertEqual(next(row for row in summary["categories"] if row["category"] == "教育")["expenses"], 42.0)

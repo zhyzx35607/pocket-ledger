@@ -118,6 +118,7 @@ class Ledger:
                 description TEXT NOT NULL,
                 amount_cents INTEGER NOT NULL,
                 category TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
                 source_hash TEXT NOT NULL UNIQUE
             );
             CREATE INDEX IF NOT EXISTS transactions_date_idx ON transactions(date);
@@ -138,6 +139,8 @@ class Ledger:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
         if "source_name" not in columns:
             db.execute("ALTER TABLE transactions ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
+        if "note" not in columns:
+            db.execute("ALTER TABLE transactions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
         if "account_id" not in columns:
             db.execute("ALTER TABLE transactions ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
         if "kind" not in columns:
@@ -215,6 +218,7 @@ class Ledger:
             "id": row["id"],
             "date": row["date"],
             "description": row["description"],
+            "note": row["note"],
             "amount": _money(amount_cents),
             "amount_cents": amount_cents,
             "category": row["category"],
@@ -492,7 +496,7 @@ class Ledger:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, t.account_id, r.expense_id "
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, t.account_id, r.expense_id "
                 "FROM transactions t LEFT JOIN refund_links r ON r.refund_id = t.id WHERE t.id = ?",
                 (refund_id,),
             ).fetchone()
@@ -584,7 +588,7 @@ class Ledger:
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._connection() as db:
             rows = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, t.account_id, "
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, t.account_id, "
                 "a.name AS account_name, r.expense_id AS linked_expense_id "
                 "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
                 "LEFT JOIN refund_links r ON r.refund_id = t.id"
@@ -645,7 +649,7 @@ class Ledger:
         transaction_id = self._id(transaction_id)
         with self._connection() as db:
             transaction_rows = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.kind, "
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, "
                 "t.account_id, a.name AS account_name, r.expense_id AS linked_expense_id "
                 "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
                 "LEFT JOIN refund_links r ON r.refund_id = t.id"

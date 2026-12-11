@@ -22,6 +22,7 @@ _DEFAULT_METAVARS = {
     "map_category": "列名",
     "map_date": "列名",
     "map_description": "列名",
+    "map_note": "列名",
     "month": "月份",
     "name": "名称",
     "next_due": "下次付款日",

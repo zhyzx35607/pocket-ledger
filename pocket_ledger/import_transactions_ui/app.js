@@ -1,6 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { file: null, csvText: '', headers: [], preview: null, lastResult: null, accounts: [] };
+  const state = { file: null, csvText: '', headers: [], preview: null, previewPayload: null, lastResult: null, accounts: [], categories: [] };
   const selectors = {
     date: $('map-date'), amount: $('map-amount'), description: $('map-description'),
     account: $('map-account'), category: $('map-category'),
@@ -97,6 +97,8 @@
     state.file = file;
     state.csvText = text.replace(/^\uFEFF/, '');
     state.headers = parseFirstRow(state.csvText);
+    state.preview = null;
+    state.previewPayload = null;
     if (!state.headers.length || state.headers.every((header) => !header)) {
       throw new Error('没有读取到 CSV 表头，请检查文件和编码设置。');
     }
@@ -182,6 +184,7 @@
   function renderPreview(data) {
     state.preview = data;
     const rows = Array.isArray(data.rows) ? data.rows : (Array.isArray(data.preview) ? data.preview : []);
+    fillCategories([...state.categories, ...rows.map((row) => row.category).filter(Boolean)]);
     const summary = data.summary || {};
     const counts = [
       ['总行数', summary.total ?? data.total ?? rows.length, ''],
@@ -205,21 +208,46 @@
     body.replaceChildren();
     if (!rows.length) {
       const row = document.createElement('tr'); const cell = document.createElement('td');
-      cell.colSpan = 8; cell.className = 'empty'; cell.textContent = '没有可预览的交易行。'; row.append(cell); body.append(row);
+      cell.colSpan = 9; cell.className = 'empty'; cell.textContent = '没有可预览的交易行。'; row.append(cell); body.append(row);
     }
-    rows.slice(0, 100).forEach((item) => {
+    rows.forEach((item) => {
       const row = document.createElement('tr');
       const status = item.status || (item.error ? 'error' : 'ready');
       row.className = status === 'duplicate' ? 'row-duplicate' : status === 'error' ? 'row-error' : '';
-      const values = [
-        item.line_number ?? item.line ?? '—', item.date || '—', item.description || '—',
-        item.account_name || '未指定', item.category || '未分类', kindName(item.kind),
-      ];
+      row.dataset.lineNumber = String(item.line_number ?? item.line ?? '');
+      row.dataset.status = status;
+      const values = [item.line_number ?? item.line ?? '—', item.date || '—', item.description || '—', item.account_name || '未指定'];
       values.forEach((value) => {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.append(cell);
       });
+      const categoryCell = document.createElement('td');
+      const category = document.createElement('input');
+      category.className = 'preview-edit';
+      category.type = 'text';
+      category.setAttribute('list', 'category-options');
+      category.setAttribute('aria-label', `第 ${item.line_number ?? '未知'} 行分类`);
+      category.value = item.category || '未分类';
+      category.dataset.override = 'category';
+      category.disabled = status !== 'ready';
+      categoryCell.append(category);
+      row.append(categoryCell);
+      const noteCell = document.createElement('td');
+      const note = document.createElement('input');
+      note.className = 'preview-edit';
+      note.type = 'text';
+      note.maxLength = 500;
+      note.placeholder = '添加备注';
+      note.setAttribute('aria-label', `第 ${item.line_number ?? '未知'} 行备注`);
+      note.value = item.note || '';
+      note.dataset.override = 'note';
+      note.disabled = status !== 'ready';
+      noteCell.append(note);
+      row.append(noteCell);
+      const kindCell = document.createElement('td');
+      kindCell.textContent = kindName(item.kind);
+      row.append(kindCell);
       const amount = document.createElement('td'); amount.className = 'amount';
       amount.textContent = Number.isFinite(Number(item.amount_cents)) ? money(item.amount_cents) : (item.amount || '—');
       const result = document.createElement('td');
@@ -230,9 +258,9 @@
       }
       row.append(amount, result); body.append(row);
     });
-    if (rows.length > 100) $('preview-note').textContent = `共 ${rows.length} 行，页面仅展示前 100 行；导入统计包含全部记录。`;
-    else $('preview-note').textContent = '请检查重复提示和分类后再导入。';
+    $('preview-note').textContent = '可直接修改每行分类或备注；重复行和错误行不会写入账本。';
     $('import-button').disabled = Number(summary.ready ?? rows.filter((row) => row.status === 'ready').length) < 1;
+    $('mapping-panel').hidden = true;
     $('preview-panel').hidden = false;
     $('preview-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -277,11 +305,38 @@
     state.accounts.forEach((account) => fallback.add(new Option(account.name, String(account.id))));
   }
 
+  function fillCategories(items) {
+    state.categories = Array.isArray(items) ? [...new Set(items.map(String).filter(Boolean))] : [];
+    $('category-options').replaceChildren(...state.categories.map((category) => new Option(category, category)));
+  }
+
+  function rowOverrides() {
+    return [...$('preview-rows').querySelectorAll('tr[data-status="ready"]')].map((row) => ({
+      line_number: Number(row.dataset.lineNumber),
+      category: row.querySelector('[data-override="category"]').value.trim() || '未分类',
+      note: row.querySelector('[data-override="note"]').value.trim(),
+    })).filter((item) => Number.isInteger(item.line_number));
+  }
+
+  function cancelImport() {
+    state.file = null;
+    state.csvText = '';
+    state.headers = [];
+    state.preview = null;
+    state.previewPayload = null;
+    $('csv-file').value = '';
+    $('file-label').textContent = '点击选择账单 CSV 文件';
+    ['file-meta', 'mapping-toolbar', 'mapping-panel', 'preview-panel'].forEach((id) => { $(id).hidden = true; });
+    notice('已取消导入，账本未发生变化。');
+    $('drop-zone').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   async function loadMeta() {
     try {
       const meta = await api('/api/import-transactions/meta');
       fillSavedMappings(meta.saved_mappings || meta.mappings || []);
       fillAccounts(meta.accounts || []);
+      fillCategories(meta.categories || []);
     } catch (error) { console.warn('导入映射暂不可用：', error.message); }
   }
 
@@ -322,19 +377,26 @@
   $('preview-button').addEventListener('click', async () => {
     const button = $('preview-button'); button.disabled = true; button.textContent = '正在分析账单…';
     try {
-      const data = await api('/api/import-transactions/preview', requestPayload());
+      const payload = requestPayload();
+      const data = await api('/api/import-transactions/preview', payload);
+      state.previewPayload = payload;
       renderPreview(data);
     } catch (error) { notice(error.message, true); }
     finally { button.disabled = false; button.textContent = '检查导入预览 →'; }
   });
-  $('edit-button').addEventListener('click', () => { $('preview-panel').hidden = true; $('mapping-panel').scrollIntoView({ behavior: 'smooth' }); });
+  $('edit-button').addEventListener('click', () => { $('preview-panel').hidden = true; $('mapping-panel').hidden = false; $('mapping-panel').scrollIntoView({ behavior: 'smooth' }); });
+  $('cancel-button').addEventListener('click', cancelImport);
+  $('cancel-mapping-button').addEventListener('click', cancelImport);
   $('import-button').addEventListener('click', async () => {
-    if (!state.preview) return;
+    if (!state.preview || !state.previewPayload) return;
     if ($('save-mapping').checked && !$('mapping-name').value.trim()) { notice('请填写这组映射的名称。', true); $('mapping-name').focus(); return; }
     const button = $('import-button'); button.disabled = true; button.textContent = '正在写入账本…';
+    $('cancel-button').disabled = true;
+    $('cancel-mapping-button').disabled = true;
     try {
       const payload = {
-        ...requestPayload(),
+        ...state.previewPayload,
+        row_overrides: rowOverrides(),
         save_mapping: $('save-mapping').checked,
         mapping_name: $('mapping-name').value.trim(),
       };
@@ -346,6 +408,9 @@
       $('result-heading').textContent = imported ? '账单已导入' : '导入已完成';
       $('result-copy').textContent = `成功导入 ${imported} 条，跳过重复 ${duplicates} 条，失败 ${failures} 条。${result.batch_id ? `本次批次编号：${result.batch_id}` : ''}`;
       $('undo-button').hidden = !result.batch_id || imported < 1;
+      $('undo-button').disabled = false;
+      $('undo-button').textContent = '撤销本次导入';
+      $('undo-message').hidden = true;
       $('download-failures').hidden = failures < 1 && duplicates < 1;
       $('download-failures').dataset.csv = result.failed_csv || '';
       $('result-panel').hidden = false;
@@ -358,7 +423,11 @@
         $('saved-mappings').add(option);
       }
     } catch (error) { notice(error.message, true); }
-    finally { button.disabled = false; button.textContent = '确认导入账本'; }
+    finally {
+      button.disabled = false; button.textContent = '确认导入账本';
+      $('cancel-button').disabled = false;
+      $('cancel-mapping-button').disabled = false;
+    }
   });
   $('download-failures').addEventListener('click', () => downloadFailures($('download-failures').dataset.csv));
   $('undo-button').addEventListener('click', async () => {

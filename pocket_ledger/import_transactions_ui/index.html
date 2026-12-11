@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="/import-static/style.css">
 </head>
 <body>
-  <header>
+  <header class="topbar">
     <a class="brand" href="/">口袋账本</a>
-    <nav><a href="/">账本概览</a><a class="active" href="/import-transactions">导入账单</a></nav>
+    <nav aria-label="主导航"><a href="/">账本概览</a><a class="active" aria-current="page" href="/import-transactions">导入账单</a></nav>
     <span class="local">数据保存在本机</span>
   </header>
   <main>
@@ -50,15 +50,16 @@
         <label>千位分隔符<select id="thousands-separator"><option value=",">逗号（1,234）</option><option value=".">点号（1.234）</option><option value=" ">空格（1 234）</option><option value="">无</option></select></label>
       </div>
       <div class="save-mapping"><label class="check"><input id="save-mapping" type="checkbox"> 保存这组字段映射</label><input id="mapping-name" type="text" maxlength="60" placeholder="例如：招商银行信用卡" aria-label="映射名称" disabled></div>
-      <div class="action-row"><span class="hint">预览不会写入账本，也不会更改原始 CSV。</span><button id="preview-button" type="button">检查导入预览 →</button></div>
+      <div class="action-row"><span class="hint">预览不会写入账本，也不会更改原始 CSV。</span><div class="action-buttons"><button id="cancel-mapping-button" class="quiet-button" type="button">取消导入</button><button id="preview-button" type="button">检查导入预览 →</button></div></div>
     </section>
 
     <section class="panel preview-panel" id="preview-panel" hidden aria-labelledby="preview-heading">
       <div class="panel-heading"><div><p class="eyebrow">第三步</p><h2 id="preview-heading">导入预览</h2></div><button id="edit-button" class="quiet-button" type="button">返回调整字段</button></div>
       <div class="summary-grid" id="preview-summary"></div>
       <div class="duplicate-note" id="duplicate-note" hidden></div>
-      <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>账户</th><th>分类预览</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
-      <div class="action-row preview-actions"><span class="hint" id="preview-note">请检查重复提示和分类后再导入。</span><button id="import-button" type="button">确认导入账本</button></div>
+      <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>账户</th><th>导入分类</th><th>备注</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
+      <datalist id="category-options"></datalist>
+      <div class="action-row preview-actions"><span class="hint" id="preview-note">请检查重复提示和分类后再导入。</span><div class="action-buttons"><button id="cancel-button" class="quiet-button" type="button">取消导入</button><button id="import-button" type="button">确认导入账本</button></div></div>
     </section>
 
     <section class="panel result-panel" id="result-panel" hidden aria-live="polite">

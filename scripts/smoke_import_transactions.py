@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用真实 CSV 样例检查网页导入、统计刷新、重复提示和撤销。"""
+"""用真实 HTTP 服务检查 CSV 预览、编辑、导入、重启和撤销。"""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ MAPPING = {
     "type": "交易类型",
     "account": "账户名称",
 }
+MONTH_URL = "/api/dashboard?month=2026-12"
 
 
 def _request(url: str, payload: dict | None = None):
@@ -46,65 +47,97 @@ def _post_json(url: str, payload: dict):
         raise AssertionError(f"{url} 返回 HTTP {error.code}: {detail}") from error
 
 
+def _start_server(db_path: Path, env: dict[str, str]) -> tuple[subprocess.Popen, str]:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = subprocess.Popen(
+        [sys.executable, "-m", "pocket_ledger", "serve", "--db", str(db_path), "--port", str(port)],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(150):
+            if server.poll() is not None:
+                raise AssertionError(f"本地网页服务提前退出：{server.stderr.read().strip()}")
+            try:
+                page = _request(base + "/import-transactions")
+                assert "导入银行账单" in page and "检查导入预览" in page
+                return server, base
+            except (OSError, URLError):
+                time.sleep(0.2)
+    except Exception:
+        _stop_server(server)
+        raise
+    _stop_server(server)
+    raise AssertionError("本地网页导入向导未能启动")
+
+
+def _stop_server(server: subprocess.Popen) -> None:
+    if server.poll() is not None:
+        return
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+
+
+def _accounts(base: str) -> list[dict]:
+    return _request(base + "/api/accounts")["accounts"]
+
+
 def main() -> int:
     original = SOURCE.read_bytes()
     csv_text = original.decode("utf-8")
-    # 附加一行同格式的坏日期，验证提交统计和失败行下载，不改动样例文件。
     failed_csv_text = csv_text.rstrip("\r\n") + "\n" + (
         "无效日期,2026-12-15,扫码支付,示例错误行,-12.34,演示银行卡,支出,其他,"
         "20261215120000006\n"
     )
+    payload = {
+        "csv_text": failed_csv_text,
+        "filename": SOURCE.name,
+        "mapping": MAPPING,
+        "amount_direction": "signed",
+        "encoding": "utf-8",
+        "date_format": "yyyy-mm-dd",
+        "decimal_separator": ".",
+        "thousands_separator": "",
+    }
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+
     with tempfile.TemporaryDirectory(prefix=".smoke-import-", dir=ROOT) as folder:
         db_path = Path(folder) / "ledger.sqlite3"
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        server = subprocess.Popen(
-            [sys.executable, "-m", "pocket_ledger", "serve", "--db", str(db_path), "--port", str(port)],
-            cwd=ROOT,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        base = f"http://127.0.0.1:{port}"
+        server, base = _start_server(db_path, env)
         try:
-            for _ in range(150):
-                if server.poll() is not None:
-                    raise AssertionError(f"本地网页服务提前退出：{server.stderr.read().strip()}")
-                try:
-                    page = _request(base + "/import-transactions")
-                    break
-                except (OSError, URLError):
-                    time.sleep(0.2)
-            else:
-                raise AssertionError("本地网页导入向导未能启动")
-
-            assert "导入银行账单" in page and "检查导入预览" in page
+            page = _request(base + "/import-transactions")
             assert "保存这组字段映射" in page and "确认导入账本" in page
             app = _request(base + "/import-static/app.js")
             assert "/api/import-transactions/preview" in app
+            assert "rowOverrides" in app and "downloadFailures" in app
             meta = _request(base + "/api/import-transactions/meta")
             assert meta["saved_mappings"] == []
+
             account_response = _post_json(base + "/api/accounts", {
                 "name": "演示银行卡", "opening_balance": "0",
             })
             account_id = account_response["account"]["id"]
-            assert next(item["id"] for item in _request(base + "/api/accounts")["accounts"]
-                        if item["name"] == "演示银行卡") == account_id
+            assert next(item["id"] for item in _accounts(base) if item["name"] == "演示银行卡") == account_id
+            seeded = _post_json(base + "/api/transactions", {
+                "date": "2026-12-01", "description": "既有账本记录", "amount": "-5.00",
+                "category": "既有分类", "account_id": account_id,
+            })["transaction"]
+            assert seeded["id"]
 
-            payload = {
-                "csv_text": failed_csv_text,
-                "filename": SOURCE.name,
-                "mapping": MAPPING,
-                "amount_direction": "signed",
-                "encoding": "utf-8",
-                "date_format": "yyyy-mm-dd",
-                "decimal_separator": ".",
-                "thousands_separator": "",
-            }
+            before_preview = _request(base + MONTH_URL)
+            balance_before = next(item["current_balance_cents"] for item in _accounts(base)
+                                  if item["id"] == account_id)
             preview = _post_json(base + "/api/import-transactions/preview", payload)
             assert preview["summary"] == {"total": 6, "ready": 5, "duplicates": 0, "errors": 1}
             rows = preview["rows"]
@@ -116,49 +149,82 @@ def main() -> int:
             assert rows[4]["amount_cents"] == 1800 and rows[4]["kind"] == "refund"
             assert rows[-1]["status"] == "error" and "日期" in rows[-1]["error"]
 
+            # 放弃这次预览时无需回滚：服务端尚未收到提交请求，原账本应逐项不变。
+            assert _request(base + MONTH_URL) == before_preview
+            assert next(item["current_balance_cents"] for item in _accounts(base)
+                        if item["id"] == account_id) == balance_before
+
+            override = {"line_number": 5, "category": "家庭用品", "note": "冒烟分类备注"}
             commit = _post_json(base + "/api/import-transactions/commit", {
-                **payload, "save_mapping": True, "mapping_name": "银行账单冒烟样例",
+                **payload,
+                "row_overrides": [override],
+                "save_mapping": True,
+                "mapping_name": "银行账单冒烟样例",
             })
             assert commit["imported"] == 5 and commit["duplicates"] == 0
-            assert commit["failed"] == 1 and "示例错误行" in commit["failed_csv"]
-            assert commit["batch_id"]
+            assert commit["failed"] == 1 and commit["batch_id"]
+            assert "示例错误行" in commit["failed_csv"] and "导入失败" in commit["failed_csv"]
+            # 服务端返回的失败行内容即页面下载按钮保存的 CSV 内容。
+            failure_path = Path(folder) / "导入失败与重复行.csv"
+            failure_path.write_text(commit["failed_csv"], encoding="utf-8-sig")
+            assert "示例错误行" in failure_path.read_text(encoding="utf-8-sig")
+
             saved = _request(base + "/api/import-transactions/meta")["saved_mappings"]
             saved_mapping = next(item["mapping"] for item in saved if item["name"] == "银行账单冒烟样例")
             assert all(saved_mapping[field] == header for field, header in MAPPING.items())
-
             duplicate_preview = _post_json(base + "/api/import-transactions/preview", payload)
             assert duplicate_preview["summary"] == {"total": 6, "ready": 0, "duplicates": 5, "errors": 1}
-            dashboard = _request(base + "/api/dashboard?month=2026-12")
+
+            dashboard = _request(base + MONTH_URL)
             summary = dashboard["summary"]
-            assert summary["income"] == 8600.0 and summary["expenses"] == 162.9
-            assert summary["refunds"] == 18.0 and summary["net"] == 8455.1
-            assert len(dashboard["transactions"]) == 5
-            refund = next(item for item in dashboard["transactions"] if item["kind"] == "refund")
-            assert refund["description"] == "网购平台" and refund["amount_cents"] == 1800
-            assert refund["account_id"] == account_id and refund["category"] == "购物"
-            categories = {item["category"] for item in summary["categories"]}
-            assert {"餐饮", "交通", "购物", "工资"}.issubset(categories)
+            assert summary["income"] == 8600.0 and summary["expenses"] == 167.9
+            assert summary["refunds"] == 18.0 and summary["net"] == 8450.1
+            assert len(dashboard["transactions"]) == 6
+            imported = next(item for item in dashboard["transactions"] if item["description"] == "邻里超市")
+            assert imported["category"] == "家庭用品" and imported["note"] == override["note"]
+            categories = {item["category"]: item for item in summary["categories"]}
+            assert categories["家庭用品"]["net_expense_cents"] == 12840
+            assert categories["既有分类"]["net_expense_cents"] == 500
+            assert balance_before + sum(row["amount_cents"] for row in rows if row["status"] == "ready") == next(
+                item["current_balance_cents"] for item in _accounts(base) if item["id"] == account_id
+            )
+
             search = _request(base + "/api/dashboard?month=2026-12&q=%E5%B7%B7%E5%8F%A3%E5%92%96%E5%95%A1")
             assert len(search["transactions"]) == 1
-            assert search["transactions"][0]["description"] == "巷口咖啡"
             assert search["transactions"][0]["account_name"] == "演示银行卡"
+        finally:
+            _stop_server(server)
+
+        # 使用同一 SQLite 文件重启服务，检查导入记录、备注、月汇總和账户余额均已持久化。
+        server, base = _start_server(db_path, env)
+        try:
+            after_restart = _request(base + MONTH_URL)
+            assert len(after_restart["transactions"]) == 6
+            persisted = next(item for item in after_restart["transactions"]
+                             if item["description"] == "邻里超市")
+            assert persisted["category"] == "家庭用品" and persisted["note"] == "冒烟分类备注"
+            assert after_restart["summary"]["income"] == 8600.0
+            assert after_restart["summary"]["expenses"] == 167.9
+            assert after_restart["summary"]["refunds"] == 18.0
+            persisted_balance = next(item["current_balance_cents"] for item in _accounts(base)
+                                     if item["id"] == account_id)
+            assert persisted_balance == balance_before + 845510
 
             undo = _post_json(base + "/api/import-transactions/undo", {"batch_id": commit["batch_id"]})
             assert undo["removed"] == 5
-            after_undo = _request(base + "/api/dashboard?month=2026-12")
-            assert after_undo["transactions"] == []
-            assert after_undo["summary"]["income"] == 0 and after_undo["summary"]["expenses"] == 0
+            after_undo = _request(base + MONTH_URL)
+            assert len(after_undo["transactions"]) == 1
+            assert after_undo["transactions"][0]["id"] == seeded["id"]
+            assert after_undo["transactions"][0]["description"] == "既有账本记录"
+            assert after_undo["summary"]["income"] == 0 and after_undo["summary"]["expenses"] == 5
             assert after_undo["summary"]["refunds"] == 0
+            assert next(item["current_balance_cents"] for item in _accounts(base)
+                        if item["id"] == account_id) == balance_before
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+            _stop_server(server)
 
     assert SOURCE.read_bytes() == original, "网页导入不能修改原始 CSV"
-    print("网页 CSV 导入冒烟通过：银行账单预览 5 笔可导入、1 行需修正；成功导入 5 笔并关联演示银行卡，月度收入 8600.00 元、支出 162.90 元、退款 18.00 元；中文商户搜索有效，重导提示 5 笔重复；撤销移除 5 笔；原始 CSV 未变。")
+    print("网页 CSV 导入冒烟通过：预览与取消未改动账本；修改分类和备注后导入 5 笔，失败行 CSV 可下载；同库重启后月度汇总与账户余额一致；撤销仅移除本批次，保留既有交易；原始 CSV 未变。")
     return 0
 
 
