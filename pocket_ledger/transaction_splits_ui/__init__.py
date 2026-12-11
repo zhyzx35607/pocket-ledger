@@ -9,10 +9,16 @@ def _render_attachments(transaction_id, attachments):
     for attachment in attachments or []:
         attachment_id = int(attachment["id"])
         filename = escape(str(attachment.get("filename", "凭证")), quote=True)
-        view_url = f"/transactions/{transaction_id}/attachments/{attachment_id}"
+        content_url = f"/transactions/{transaction_id}/attachments/{attachment_id}/content"
+        content_type = str(attachment.get("content_type", ""))
+        preview = (
+            f'<img src="{content_url}" alt="{filename}" loading="lazy">'
+            if content_type.startswith("image/")
+            else '<span class="attachment-file">PDF</span>'
+        )
         size_bytes = int(attachment.get("size_bytes", 0))
         attachment_rows.append(
-            f'''<article class="attachment-row"><div><a href="{view_url}">{filename}</a>
+            f'''<article class="attachment-row"><a class="attachment-preview" href="{content_url}" target="_blank" rel="noopener">{preview}</a><div><a href="{content_url}" target="_blank" rel="noopener">{filename}</a>
 <small>{size_bytes:,} 字节</small></div>
 <form class="attachment-upload" action="/api/transactions/{transaction_id}/attachment/{attachment_id}" data-method="PUT">
 <label>替换文件<input type="file" name="attachment" accept="image/*,application/pdf" required></label><button type="submit" class="secondary">替换</button><span class="attachment-message" role="status"></span></form>
@@ -74,7 +80,7 @@ def render_transaction_detail(transaction, splits, refund_detail=None, attachmen
             relationship = ""
         return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{kind_label}详情 · 口袋账本</title>
-<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}.attachment-row{{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #e5e9e2}}.attachment-row small{{display:block;color:#718078}}.attachment-upload{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}}.attachment-upload label{{display:grid;gap:5px;color:#718078;font-size:13px}}.attachment-upload button,.attachment-delete{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:#226c4b;color:white;cursor:pointer}}.attachment-upload button.secondary,.attachment-delete{{background:#fff;color:#47584d}}.attachment-message.error{{color:#c45c4d}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}.attachment-row{{grid-template-columns:1fr auto}}.attachment-row .attachment-upload{{grid-column:1/-1}}}}</style></head>
+<style>body{{margin:0;background:#f5f6f1;color:#192923;font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}main{{max-width:760px;margin:30px auto;padding:0 18px}}section{{background:#fff;border:1px solid #e5e9e2;border-radius:12px;padding:20px;margin:16px 0}}dl{{display:grid;grid-template-columns:90px 1fr;gap:8px}}dt{{color:#718078}}dd{{margin:0}}a{{color:#226c4b}}.attachment-row{{display:grid;grid-template-columns:88px minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #e5e9e2}}.attachment-preview{{display:block;width:88px;height:72px;border:1px solid #e5e9e2;border-radius:8px;overflow:hidden;background:#f5f6f1}}.attachment-preview img{{display:block;width:100%;height:100%;object-fit:cover}}.attachment-file{{display:grid;place-items:center;width:100%;height:100%;color:#718078;font-size:12px;font-weight:700}}.attachment-row small{{display:block;color:#718078}}.attachment-upload{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}}.attachment-upload label{{display:grid;gap:5px;color:#718078;font-size:13px}}.attachment-upload button,.attachment-delete{{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:#226c4b;color:white;cursor:pointer}}.attachment-upload button.secondary,.attachment-delete{{background:#fff;color:#47584d}}.attachment-message.error{{color:#c45c4d}}@media(max-width:680px){{main{{margin-top:18px}}section{{padding:16px}}.attachment-row{{grid-template-columns:72px minmax(0,1fr) auto}}.attachment-preview{{width:72px;height:64px}}.attachment-row .attachment-upload{{grid-column:1/-1}}}}</style></head>
 <body><main><p><a href="/spending-calendar">← 返回收支日历</a> · <a href="/">返回账本</a></p>
 <section><h1>{kind_label}详情</h1><dl><dt>摘要</dt><dd>{escape(str(merchant))}</dd><dt>日期</dt><dd>{escape(str(tx_date))}</dd><dt>分类</dt><dd>{escape(str(category))}</dd><dt>金额</dt><dd>¥{amount / 100:.2f}</dd><dt>导入来源</dt><dd>{escape(str(source))}</dd></dl></section>
 {f'<section><h2>退款关联</h2>{relationship}</section>' if kind in {"refund", "refund_pending"} else ''}

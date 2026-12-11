@@ -364,7 +364,7 @@
   $('undo-button').addEventListener('click', async () => {
     const button = $('undo-button');
     if (!state.lastResult?.batch_id) return;
-    if (!window.confirm('确定撤销本次导入吗？本批次新增的交易会从账本中移除。')) return;
+    if (!window.confirm('确定撤销本次导入吗？本批次新增的交易及其关联的小票等附件都会从账本中移除。')) return;
     button.disabled = true; button.textContent = '正在撤销…';
     try {
       const result = await api('/api/import-transactions/undo', { batch_id: state.lastResult.batch_id });

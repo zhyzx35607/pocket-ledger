@@ -313,7 +313,7 @@ _PAGE = r'''<!doctype html>
     <section class="panel"><div class="section-head"><h3>固定账单与未来安排</h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
     <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
     <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
-    <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
+    <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
     <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
       <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
       <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
@@ -361,9 +361,11 @@ updateSplitAvailability();
 let timer;
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function money(value) { return '¥' + Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
-function notice(text) { const box=$('message'); box.textContent=text; box.style.display='block'; clearTimeout(timer); timer=setTimeout(()=>box.style.display='none',2800); }
+function notice(text, link=null, duration=2800) { const box=$('message'); box.replaceChildren(document.createTextNode(text)); if(link){const anchor=document.createElement('a');anchor.href=link.href;anchor.textContent=link.text;anchor.style.color='white';anchor.style.textDecoration='underline';box.append(' ',anchor);} box.style.display='block'; clearTimeout(timer); timer=setTimeout(()=>box.style.display='none',duration); }
 async function api(path, options={}) {
-  const response=await fetch(path,{headers:{'Content-Type':'application/json'},...options});
+  const headers={...options.headers};
+  if(!(options.body instanceof FormData)&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  const response=await fetch(path,{...options,headers});
   const body=await response.json();
   if(!response.ok) throw new Error(body.error || '请求失败');
   return body;
@@ -430,10 +432,11 @@ function drawCategories(items,budgets) {
 }
 function drawTransactions(items) {
   $('transactions').innerHTML=items.length?items.map(t=>{
-    const splitControls=t.amount<0?`<a class="transaction-detail" href="/transactions/${t.id}">编辑拆分</a><button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
-    const receiptLink=t.receipt_url?`<a class="transaction-detail" href="${esc(t.receipt_url)}">凭证${t.attachment_count>1?` (${t.attachment_count})`:''}</a>`:'';
+    const detailLink=`<a class="transaction-detail" href="/transactions/${t.id}">详情</a>`;
+    const splitControls=t.amount<0?`<button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
+    const receiptLink=t.receipt_url?`<a class="transaction-detail" href="/transactions/${t.id}#attachments">凭证${t.attachment_count>1?` (${t.attachment_count})`:''}</a>`:'';
     const detailRow=t.amount<0?`<tr id="split-detail-row-${t.id}" hidden><td colspan="6"><div id="split-detail-${t.id}"></div></td></tr>`:'';
-    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${splitControls}${receiptLink}</td></tr>${detailRow}`;
+    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${detailLink}${splitControls}${receiptLink}</td></tr>${detailRow}`;
   }).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
   document.querySelectorAll('[data-expand-splits]').forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.expandSplits, row=$(`split-detail-row-${id}`), content=$(`split-detail-${id}`);
@@ -501,7 +504,10 @@ month.addEventListener('change',()=>{resetBudgetEdit();refresh();}); $('category
 $('search').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(refresh,250);});
 transactionForm.addEventListener('submit',async event=>{
   event.preventDefault();
+  const submitButton=transactionForm.querySelector('button[type="submit"],button:not([type])');
+  submitButton.disabled=true;
   const form=new FormData(transactionForm),direction=form.get('direction'),amount=String(form.get('amount'));
+  const attachments=Array.from(form.getAll('attachments')).filter(file=>file instanceof File&&file.size>0);
   const payload={date:form.get('date'),description:form.get('description'),amount:direction==='expense'?'-'+amount:amount,category:form.get('category'),account_id:form.get('account_id')||null};
   if(!transactionSplits.hidden){
     payload.splits=Array.from(transactionSplitRows.children,row=>({
@@ -511,12 +517,24 @@ transactionForm.addEventListener('submit',async event=>{
     }));
   }
   try{
-    await api('/api/transactions',{method:'POST',body:JSON.stringify(payload)});
+    const saved=await api('/api/transactions',{method:'POST',body:JSON.stringify(payload)});
+    const transactionId=saved.transaction.id,failed=[];
+    for(const file of attachments){
+      const upload=new FormData();upload.append('attachment',file,file.name);
+      try{await api(`/api/transactions/${transactionId}/attachment`,{method:'POST',body:upload});}
+      catch(error){failed.push(`${file.name}（${error.message}）`);}
+    }
     transactionForm.reset();transactionForm.elements.date.value=new Date().toISOString().slice(0,10);
     updateSplitAvailability();
     transactionSplits.hidden=true;transactionSplitRows.replaceChildren();
-    notice('收支已保存');await refresh();
+    if(failed.length){
+      const detail=`/transactions/${transactionId}`;
+      notice(`收支已保存；${failed.length} 张图片未保存，请在详情中重试：${failed.join('、')}`,{href:detail,text:'打开交易详情'},10000);
+    }else if(attachments.length){notice(`收支和 ${attachments.length} 张小票图片已保存`);}
+    else{notice('收支已保存');}
+    await refresh();
   }catch(error){notice(error.message);}
+  finally{submitButton.disabled=false;}
 });
 $('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const editing=event.target.elements.category.readOnly,form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});resetBudgetEdit();notice(editing?'预算已更新':'预算已保存');refresh();}catch(error){notice(error.message);}});
 $('cancelBudgetEdit').addEventListener('click',resetBudgetEdit);
