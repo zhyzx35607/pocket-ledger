@@ -68,8 +68,8 @@ async function refresh() {
 $('transferForm').elements.date.value=localDate();
 if(accountFilter)$('clearFilter').textContent='清除账户筛选';
 $('accountForm').addEventListener('submit',async event=>{
-  event.preventDefault();const form=new FormData(event.currentTarget);
-  try{await api('/api/accounts',{method:'POST',body:JSON.stringify({name:form.get('name'),opening_balance:form.get('opening_balance')})});event.currentTarget.reset();event.currentTarget.elements.opening_balance.value='0.00';say('账户已创建');await refresh();}
+  event.preventDefault();const accountForm=event.currentTarget,form=new FormData(accountForm);
+  try{await api('/api/accounts',{method:'POST',body:JSON.stringify({name:form.get('name'),opening_balance:form.get('opening_balance')})});accountForm.reset();accountForm.elements.opening_balance.value='0.00';say('账户已创建');await refresh();}
   catch(error){say(error.message);}
 });
 $('transferForm').addEventListener('submit',async event=>{

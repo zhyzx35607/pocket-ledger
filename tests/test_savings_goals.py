@@ -76,6 +76,40 @@ class SavingsGoalsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "已归档"):
                 store.add_deposit(goal_id, 100)
 
+    def test_explicit_completion_is_persisted_without_changing_saved_amount(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "账本.sqlite3"
+            store = SavingsGoalStore(path)
+            goal = store.create_goal("应急备用金", 100_000)
+            goal_id = goal["id"]
+            store.add_deposit(goal_id, 20_000, "2027-01-15")
+
+            completed = store.complete_goal(goal_id)
+            self.assertTrue(completed["completed"])
+            self.assertEqual(completed["deposited_cents"], 20_000)
+            self.assertEqual(completed["remaining_cents"], 80_000)
+            self.assertEqual(completed["progress"], 0.2)
+
+            reopened = SavingsGoalStore(path)
+            persisted = reopened.get_goal(goal_id)
+            self.assertTrue(persisted["completed"])
+            self.assertEqual(persisted["deposited_cents"], 20_000)
+            self.assertEqual(len(reopened.list_deposits(goal_id)), 1)
+
+    def test_delete_goal_removes_goal_and_its_deposit_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SavingsGoalStore(Path(directory) / "账本.sqlite3")
+            goal = store.create_goal("已取消计划", 100_000)
+            goal_id = goal["id"]
+            store.add_deposit(goal_id, 20_000, "2027-01-15")
+
+            store.delete_goal(goal_id)
+
+            self.assertIsNone(store.get_goal(goal_id))
+            self.assertNotIn(goal_id, [item["id"] for item in store.list_goals()])
+            with self.assertRaisesRegex(ValueError, "找不到"):
+                store.list_deposits(goal_id)
+
 
 if __name__ == "__main__":
     unittest.main()

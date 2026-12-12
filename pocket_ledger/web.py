@@ -305,6 +305,7 @@ _PAGE = r'''<!doctype html>
     .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}.account-balances{display:flex;gap:12px;flex-wrap:wrap}.account-balance{display:grid;gap:5px;min-width:155px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}.account-balance span{color:var(--muted);font-size:13px}.account-balance strong{font-size:20px;font-variant-numeric:tabular-nums}.transaction-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}.transaction-form label{display:grid;gap:5px;color:var(--muted);font-size:13px}.transaction-form button{min-height:42px}.transaction-splits{grid-column:1/-1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px}.transaction-splits legend{padding:0 6px;color:var(--ink);font-weight:600}.transaction-split-rows{display:grid;gap:9px}.transaction-split-row{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:9px}.transaction-split-row label{display:grid;gap:4px;color:var(--muted);font-size:12px}.transaction-split-row button{min-height:38px}.transaction-splits p{margin:0 0 10px;color:var(--muted);font-size:12px}.transaction-split-total{color:var(--ink)!important}.transaction-split-total output{font-weight:700;font-variant-numeric:tabular-nums}.split-actions{display:flex;gap:8px;margin-top:10px}.transaction-form button.secondary{background:#fff;border-color:var(--line);color:var(--ink)}
     .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.form-row input[readonly]{background:#f5f6f1;color:var(--muted)}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.near .fill{background:#d8a544}.budget-item.over .fill{background:var(--red)}.budget-item .budget-actions{display:flex;align-items:center;gap:5px}.budget-item .budget-actions b{font-variant-numeric:tabular-nums;white-space:nowrap}.budget-item button{padding:4px 7px;font-size:11px}.budget-item button.danger{background:#fff;border-color:#e6b9b2;color:var(--red)}.budget-item button.danger:hover{background:#fff0ed}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
     .forecast-note{margin:-8px 0 14px;color:var(--muted);font-size:12px}.forecast-metrics{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted);font-size:13px}.forecast-metrics b{display:block;color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}.forecast-table{min-width:680px}.forecast-table td:first-child{white-space:nowrap;font-weight:600}.forecast-events{display:grid;gap:5px;min-width:200px}.forecast-event{display:flex;align-items:center;gap:7px}.forecast-event .tag{border-radius:99px;padding:2px 7px;font-size:11px;white-space:nowrap}.forecast-event .tag.actual{background:#e7f2eb;color:var(--green)}.forecast-event .tag.planned{background:#fff5dc;color:#96670c}.forecast-event .event-amount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change,.forecast-close{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change{font-weight:600}.forecast-change.neutral{color:var(--muted)}.forecast-close{font-weight:700}
+    .savings-goal-list{display:grid;gap:14px}.savings-goal{display:grid;gap:7px}.savings-goal-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.savings-goal-heading strong{overflow-wrap:anywhere}.savings-goal-heading span,.savings-goal small{color:var(--muted);font-size:12px}.savings-goal-track{height:9px;background:#edf0eb;border-radius:99px;overflow:hidden}.savings-goal-fill{height:100%;background:#5c9b72;border-radius:99px}.savings-goal.completed .savings-goal-fill{background:var(--gold)}
     @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-row{grid-template-columns:85px minmax(100px,1fr) auto}.bill-confirm{grid-column:2/4;width:100%}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form{grid-template-columns:1fr}.transaction-split-row{grid-template-columns:1fr 1fr}.transaction-split-row label:nth-child(3){grid-column:1/3}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}.bill-row{grid-template-columns:72px 1fr auto}.bill-confirm{grid-column:1/4;grid-template-columns:1fr 1fr}.bill-confirm button{grid-column:1/3}}
   </style>
 </head>
@@ -317,6 +318,7 @@ _PAGE = r'''<!doctype html>
     <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div></article><article class="panel"><h3>本月分类净消费</h3><p class="category-note">按各分类支出扣除关联退款后展示；达到预算 80% 或超额时会标记。</p><div class="category-list" id="categories"></div></article></section>
     <section class="panel"><div class="section-head"><h3>固定账单与未来安排 <span class="bill-state" id="billMonthLabel"></span></h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
     <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
+    <section class="panel" aria-label="储蓄目标进度"><div class="section-head"><h3>储蓄目标</h3><a class="bill-link" href="/savings-goals">管理储蓄目标</a></div><div class="savings-goal-list" id="savingsGoals" aria-live="polite"><p class="empty">正在加载储蓄目标…</p></div></section>
     <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
     <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><p class="transaction-split-total">已拆分金额：<output id="transactionSplitTotal">¥0.00</output></p><p id="transactionSplitStatus" role="status" aria-live="polite">输入交易金额和各分类金额后自动核对。</p><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
     <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
@@ -403,6 +405,31 @@ async function api(path, options={}) {
   const body=await response.json();
   if(!response.ok) throw new Error(body.error || '请求失败');
   return body;
+}
+function drawSavingsGoals(goals) {
+  const box = $('savingsGoals');
+  if (!Array.isArray(goals) || !goals.length) {
+    box.innerHTML = '<p class="empty">还没有储蓄目标。</p>';
+    return;
+  }
+  box.innerHTML = goals.map(goal => {
+    const saved = Number(goal.saved_amount_cents || 0);
+    const target = Number(goal.target_amount_cents || 0);
+    const remaining = Number(goal.remaining_amount_cents ?? Math.max(0, target - saved));
+    const percent = Math.max(0, Math.min(100, Number(goal.progress_percent || 0)));
+    const completed = Boolean(goal.completed);
+    const status = completed ? '已完成' : `还差 ${money(remaining / 100)}`;
+    const targetDate = goal.target_date ? `目标日期 ${esc(goal.target_date)}` : '未设置期限';
+    return `<article class="savings-goal${completed ? ' completed' : ''}"><div class="savings-goal-heading"><strong>${esc(goal.name)}</strong><span>${status}</span></div><div class="savings-goal-track" role="progressbar" aria-label="${esc(goal.name)}进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><div class="savings-goal-fill" style="width:${percent}%"></div></div><small>${money(saved / 100)} / ${money(target / 100)} · ${percent.toFixed(1)}% · ${targetDate}</small></article>`;
+  }).join('');
+}
+async function refreshSavingsGoals() {
+  try {
+    const data = await api('/api/savings-goals');
+    drawSavingsGoals(data.goals);
+  } catch (error) {
+    $('savingsGoals').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+  }
 }
 async function refresh() {
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
@@ -591,6 +618,7 @@ transactionForm.addEventListener('submit',async event=>{
 $('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const editing=event.target.elements.category.readOnly,form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});resetBudgetEdit();notice(editing?'预算已更新':'预算已保存');refresh();}catch(error){notice(error.message);}});
 $('cancelBudgetEdit').addEventListener('click',resetBudgetEdit);
 $('ruleForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/rules',{method:'POST',body:JSON.stringify({keyword:form.get('keyword'),category:form.get('category')})});event.target.reset();notice('分类规则已保存');refresh();}catch(error){notice(error.message);}});
+refreshSavingsGoals();
 refresh();
 </script>
 </body>
@@ -817,6 +845,10 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
             if parsed.path == "/category-budgets":
                 self._send_html((_CATEGORY_BUDGETS_UI / "index.html").read_text(encoding="utf-8"))
                 return
@@ -1378,8 +1410,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     self._send_json({"error": message}, 404 if "找不到" in message else 400)
                 return
             archive_match = re.fullmatch(r"/api/savings-goals/([^/]+)/archive", path)
+            complete_match = re.fullmatch(r"/api/savings-goals/([^/]+)/complete", path)
             deposit_match = re.fullmatch(r"/api/savings-goals/([^/]+)/deposits", path)
-            if path == "/api/savings-goals" or archive_match or deposit_match:
+            if path == "/api/savings-goals" or archive_match or complete_match or deposit_match:
                 try:
                     payload = self._read_json()
                     if path == "/api/savings-goals":
@@ -1396,6 +1429,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         self._send_json({"goal": _savings_goal_payload(goal)}, 201)
                     elif archive_match:
                         goal = savings_goals.archive_goal(unquote(archive_match.group(1)))
+                        self._send_json({"goal": _savings_goal_payload(goal)})
+                    elif complete_match:
+                        goal = savings_goals.complete_goal(unquote(complete_match.group(1)))
                         self._send_json({"goal": _savings_goal_payload(goal)})
                     else:
                         assert deposit_match is not None
@@ -1836,6 +1872,15 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     self._send_json({"ok": True})
                 else:
                     self._send_json({"error": "找不到凭证"}, 404)
+                return
+            goal_match = re.fullmatch(r"/api/savings-goals/([^/]+)", parsed.path)
+            if goal_match:
+                try:
+                    savings_goals.delete_goal(unquote(goal_match.group(1)))
+                    self._send_json({"ok": True})
+                except (TypeError, ValueError, OverflowError) as error:
+                    message = str(error)
+                    self._send_json({"error": message}, 404 if "找不到" in message else 400)
                 return
             member_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/members/([^/]+)", parsed.path)
             expense_match = re.fullmatch(r"/api/shared-expenses/([^/]+)/expenses/([^/]+)", parsed.path)

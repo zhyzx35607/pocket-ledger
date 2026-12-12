@@ -18,10 +18,16 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def request(base: str, path: str, payload: dict | None = None) -> dict | str:
+def request(
+    base: str, path: str, payload: dict | None = None, method: str | None = None,
+) -> dict | str:
     data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = Request(base + path, data=data,
-                  headers={"Content-Type": "application/json"} if data else {})
+    req = Request(
+        base + path,
+        data=data,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+        method=method,
+    )
     try:
         with urlopen(req, timeout=3) as response:
             body = response.read().decode("utf-8")
@@ -66,12 +72,15 @@ def stop_app(process: subprocess.Popen) -> None:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix=".smoke-savings-", dir=ROOT) as folder:
+    with tempfile.TemporaryDirectory(prefix="smoke-savings-") as folder:
         db_path = Path(folder) / "ledger.sqlite3"
         process, base = start_app(db_path)
         try:
             page = request(base, "/savings-goals")
-            assert isinstance(page, str) and "储蓄目标" in page
+            assert isinstance(page, str) and 'id="goal-form"' in page
+            assert 'id="saved-total"' in page and 'id="progress-percent"' in page
+            page_script = request(base, "/savings-goals/assets/app.js")
+            assert isinstance(page_script, str) and "/api/savings-goals" in page_script
             account_result = request(base, "/api/accounts", {
                 "name": "旅行储蓄冒烟", "opening_balance": "100.00",
             })
@@ -124,6 +133,47 @@ def main() -> int:
                     "remaining_cents": 50000, "progress": 0.5,
                 },
             ]
+
+            manual_goal_result = request(base, "/api/savings-goals", {
+                "name": "手工记录冒烟", "target_amount_cents": 20000,
+                "target_date": "2027-06-30",
+            })
+            assert isinstance(manual_goal_result, dict)
+            manual_goal_id = manual_goal_result["goal"]["id"]
+            request(base, f"/api/savings-goals/{manual_goal_id}/deposits", {
+                "amount_cents": 5000, "date": "2026-12-11", "note": "手工存入",
+            })
+            manual_goal = next(
+                item for item in request(base, "/api/savings-goals")["goals"]
+                if item["id"] == manual_goal_id
+            )
+            assert manual_goal["saved_amount_cents"] == 5000
+            assert manual_goal["remaining_amount_cents"] == 15000
+            manual_deposits = request(
+                base, f"/api/savings-goals/{manual_goal_id}/deposits"
+            )["deposits"]
+            assert len(manual_deposits) == 1
+            assert manual_deposits[0]["amount_cents"] == 5000
+            assert manual_deposits[0]["date"] == "2026-12-11"
+            assert manual_deposits[0]["note"] == "手工存入"
+
+            completed_result = request(
+                base, f"/api/savings-goals/{manual_goal_id}/complete", {}, method="POST"
+            )
+            assert completed_result["goal"]["completed"] is True
+            completed_goal = next(
+                item for item in request(base, "/api/savings-goals")["goals"]
+                if item["id"] == manual_goal_id
+            )
+            assert completed_goal["completed"] is True
+
+            deletable_goal = request(base, "/api/savings-goals", {
+                "name": "待删除冒烟", "target_amount_cents": 10000,
+            })["goal"]
+            deletable_goal_id = deletable_goal["id"]
+            request(base, f"/api/savings-goals/{deletable_goal_id}/deposits", {
+                "amount_cents": 1000, "date": "2026-12-11", "note": "删除联动检查",
+            })
         finally:
             stop_app(process)
 
@@ -148,10 +198,26 @@ def main() -> int:
                     "remaining_cents": 50000, "progress": 0.5,
                 },
             ]
+            persisted_manual_goal = next(
+                item for item in request(base, "/api/savings-goals")["goals"]
+                if item["id"] == manual_goal_id
+            )
+            assert persisted_manual_goal["saved_amount_cents"] == 5000
+            assert persisted_manual_goal["remaining_amount_cents"] == 15000
+            assert persisted_manual_goal["completed"] is True
+            assert request(base, f"/api/savings-goals/{manual_goal_id}/deposits")["deposits"][0]["amount_cents"] == 5000
+
+            request(
+                base, f"/api/savings-goals/{deletable_goal_id}", method="DELETE"
+            )
+            remaining_goal_ids = {
+                item["id"] for item in request(base, "/api/savings-goals")["goals"]
+            }
+            assert deletable_goal_id not in remaining_goal_ids
         finally:
             stop_app(process)
 
-    print("储蓄目标网页冒烟通过：关联账户期初余额和真实交易后的 350.00/500.00 元进度、月变化及重启持久化均正确。")
+    print("储蓄目标网页冒烟通过：关联账户真实交易、手工存入、页面资源和重启持久化均正确。")
     return 0
 
 

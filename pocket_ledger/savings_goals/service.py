@@ -76,6 +76,7 @@ class SavingsGoalStore:
                     target_date TEXT,
                     account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
                     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+                    completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -96,6 +97,11 @@ class SavingsGoalStore:
                 db.execute(
                     "ALTER TABLE savings_goals ADD COLUMN account_id INTEGER "
                     "REFERENCES accounts(id) ON DELETE RESTRICT"
+                )
+            if "completed" not in columns:
+                db.execute(
+                    "ALTER TABLE savings_goals ADD COLUMN completed INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK (completed IN (0, 1))"
                 )
 
     @contextmanager
@@ -157,7 +163,7 @@ class SavingsGoalStore:
             "deposited_cents": deposited_cents,
             "remaining_cents": max(0, target_cents - deposited_cents),
             "progress": min(1.0, deposited_cents / target_cents),
-            "completed": deposited_cents >= target_cents,
+            "completed": bool(row["completed"]) or deposited_cents >= target_cents,
         }
 
     def _require_goal(self, db: sqlite3.Connection, goal_id: object) -> sqlite3.Row:
@@ -260,6 +266,26 @@ class SavingsGoalStore:
                 )
             archived = db.execute("SELECT * FROM savings_goals WHERE id = ?", (int(row["id"]),)).fetchone()
             return self._goal_dict(db, archived)
+
+    def complete_goal(self, goal_id: object) -> dict[str, object]:
+        """显式标记目标已完成，不改变其账户余额或存入进度。"""
+        with self._connection() as db:
+            row = self._require_goal(db, goal_id)
+            if not row["completed"]:
+                db.execute(
+                    "UPDATE savings_goals SET completed = 1, updated_at = ? WHERE id = ?",
+                    (_now(), int(row["id"])),
+                )
+            completed = db.execute(
+                "SELECT * FROM savings_goals WHERE id = ?", (int(row["id"]),)
+            ).fetchone()
+            return self._goal_dict(db, completed)
+
+    def delete_goal(self, goal_id: object) -> None:
+        """删除目标及其存入记录，不影响关联账户的真实交易。"""
+        with self._connection() as db:
+            row = self._require_goal(db, goal_id)
+            db.execute("DELETE FROM savings_goals WHERE id = ?", (int(row["id"]),))
 
     def add_deposit(
         self,
