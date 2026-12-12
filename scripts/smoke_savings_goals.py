@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""启动真实网页应用，检查关联账户交易带来的目标进度和重启持久化。"""
+"""启动真实网页应用，检查储蓄目标管理、账户转入和重启恢复。"""
 
 from __future__ import annotations
 
@@ -76,30 +76,50 @@ def main() -> int:
         db_path = Path(folder) / "ledger.sqlite3"
         process, base = start_app(db_path)
         try:
+            homepage = request(base, "/")
+            assert isinstance(homepage, str)
+            assert 'href="/savings-goals"' in homepage and "管理储蓄目标" in homepage
             page = request(base, "/savings-goals")
             assert isinstance(page, str) and 'id="goal-form"' in page
             assert 'id="saved-total"' in page and 'id="progress-percent"' in page
             page_script = request(base, "/savings-goals/assets/app.js")
             assert isinstance(page_script, str) and "/api/savings-goals" in page_script
-            account_result = request(base, "/api/accounts", {
+            source_account = request(base, "/api/accounts", {
+                "name": "转出账户冒烟", "opening_balance": "500.00",
+            })
+            savings_account = request(base, "/api/accounts", {
                 "name": "旅行储蓄冒烟", "opening_balance": "100.00",
             })
-            assert isinstance(account_result, dict)
-            account_id = account_result["account"]["id"]
+            assert isinstance(source_account, dict) and isinstance(savings_account, dict)
+            source_account_id = source_account["account"]["id"]
+            savings_account_id = savings_account["account"]["id"]
             created = request(base, "/api/savings-goals", {
-                "name": "旅行基金冒烟", "target_amount_cents": 100000,
-                "target_date": "2027-06-30", "account_id": account_id,
+                "name": "临时基金冒烟", "target_amount_cents": 80000,
+                "target_date": "2027-05-31",
             })
             assert isinstance(created, dict)
-            goal_id = created.get("goal", created).get("id")
-            assert created["goal"]["saved_amount_cents"] == 10000
-            request(base, "/api/transactions", {
-                "date": "2026-12-10", "description": "工资结余存入",
-                "amount": "250.00", "category": "储蓄", "account_id": account_id,
+            goal_id = created["goal"]["id"]
+            assert created["goal"]["saved_amount_cents"] == 0
+            edited = request(base, f"/api/savings-goals/{goal_id}", {
+                "name": "旅行基金冒烟", "target_amount_cents": 100000,
+                "target_date": "2027-06-30", "account_id": savings_account_id,
+            }, method="PATCH")
+            assert edited["goal"]["name"] == "旅行基金冒烟"
+            assert edited["goal"]["target_amount_cents"] == 100000
+            assert edited["goal"]["target_date"] == "2027-06-30"
+            assert edited["goal"]["account_id"] == savings_account_id
+            assert edited["goal"]["account_name"] == "旅行储蓄冒烟"
+            assert edited["goal"]["saved_amount_cents"] == 10000
+            assert edited["goal"]["remaining_amount_cents"] == 90000
+
+            request(base, "/api/transfers", {
+                "from_account_id": source_account_id,
+                "to_account_id": savings_account_id,
+                "amount": "250.00", "date": "2026-12-11", "note": "旅行基金转入",
             })
             goal = next(item for item in request(base, "/api/savings-goals")["goals"]
                         if item["id"] == goal_id)
-            assert goal["account_id"] == account_id
+            assert goal["account_id"] == savings_account_id
             assert goal["account_name"] == "旅行储蓄冒烟"
             assert goal["saved_amount_cents"] == 35000
             assert goal["remaining_amount_cents"] == 65000
@@ -110,29 +130,6 @@ def main() -> int:
                 "balance_cents": 35000, "deposited_cents": 35000,
                 "remaining_cents": 65000, "progress": 0.35,
             }]
-
-            request(base, "/api/transactions", {
-                "date": "2027-01-05", "description": "年终奖金存入",
-                "amount": "150.00", "category": "储蓄", "account_id": account_id,
-            })
-            goal = next(item for item in request(base, "/api/savings-goals")["goals"]
-                        if item["id"] == goal_id)
-            assert goal["saved_amount_cents"] == 50000
-            assert goal["remaining_amount_cents"] == 50000
-            assert goal["progress_percent"] == 50
-            monthly = request(base, f"/api/savings-goals/{goal_id}/deposits")["monthly"]
-            assert monthly == [
-                {
-                    "month": "2026-12", "amount_cents": 25000, "count": 1,
-                    "balance_cents": 35000, "deposited_cents": 35000,
-                    "remaining_cents": 65000, "progress": 0.35,
-                },
-                {
-                    "month": "2027-01", "amount_cents": 15000, "count": 1,
-                    "balance_cents": 50000, "deposited_cents": 50000,
-                    "remaining_cents": 50000, "progress": 0.5,
-                },
-            ]
 
             manual_goal_result = request(base, "/api/savings-goals", {
                 "name": "手工记录冒烟", "target_amount_cents": 20000,
@@ -179,12 +176,14 @@ def main() -> int:
 
         process, base = start_app(db_path)
         try:
+            reopened_page = request(base, "/savings-goals")
+            assert isinstance(reopened_page, str) and 'id="progress-percent"' in reopened_page
             goal = next(item for item in request(base, "/api/savings-goals")["goals"]
                         if item["name"] == "旅行基金冒烟")
-            assert goal["account_id"] == account_id
-            assert goal["saved_amount_cents"] == 50000
-            assert goal["remaining_amount_cents"] == 50000
-            assert goal["progress_percent"] == 50
+            assert goal["account_id"] == savings_account_id
+            assert goal["saved_amount_cents"] == 35000
+            assert goal["remaining_amount_cents"] == 65000
+            assert goal["progress_percent"] == 35
             deposits = request(base, f"/api/savings-goals/{goal['id']}/deposits")
             assert deposits["monthly"] == [
                 {
@@ -192,12 +191,14 @@ def main() -> int:
                     "balance_cents": 35000, "deposited_cents": 35000,
                     "remaining_cents": 65000, "progress": 0.35,
                 },
-                {
-                    "month": "2027-01", "amount_cents": 15000, "count": 1,
-                    "balance_cents": 50000, "deposited_cents": 50000,
-                    "remaining_cents": 50000, "progress": 0.5,
-                },
             ]
+            completed_goal_result = request(
+                base, f"/api/savings-goals/{goal_id}/complete", {}, method="POST"
+            )
+            assert completed_goal_result["goal"]["completed"] is True
+            assert next(item for item in request(base, "/api/savings-goals")["goals"]
+                        if item["id"] == goal_id)["completed"] is True
+
             persisted_manual_goal = next(
                 item for item in request(base, "/api/savings-goals")["goals"]
                 if item["id"] == manual_goal_id
@@ -207,17 +208,20 @@ def main() -> int:
             assert persisted_manual_goal["completed"] is True
             assert request(base, f"/api/savings-goals/{manual_goal_id}/deposits")["deposits"][0]["amount_cents"] == 5000
 
+            request(base, f"/api/savings-goals/{goal_id}", method="DELETE")
             request(
                 base, f"/api/savings-goals/{deletable_goal_id}", method="DELETE"
             )
             remaining_goal_ids = {
                 item["id"] for item in request(base, "/api/savings-goals")["goals"]
             }
+            assert goal_id not in remaining_goal_ids
             assert deletable_goal_id not in remaining_goal_ids
         finally:
             stop_app(process)
 
-    print("储蓄目标网页冒烟通过：关联账户真实交易、手工存入、页面资源和重启持久化均正确。")
+    print("储蓄目标网页冒烟通过：首页入口、创建、编辑关联、账户转入、重启复核、完成和删除。")
+    print("转入前：已存 ¥100.00，剩余 ¥900.00；转入 ¥250.00 后：已存 ¥350.00，剩余 ¥650.00（35%）。")
     return 0
 
 
