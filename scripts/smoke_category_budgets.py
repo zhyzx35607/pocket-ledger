@@ -87,7 +87,7 @@ def _stop_server(process: subprocess.Popen) -> None:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="category-budgets-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="category-budgets-") as temp:
         work = Path(temp)
         db = work / "ledger.sqlite3"
         log_path = work / "web.log"
@@ -186,6 +186,44 @@ def main() -> None:
             edited_by_category = {item["category"]: item for item in edited}
             assert (edited_by_category["交通"]["amount"], edited_by_category["交通"]["remaining"]) == (90, 55)
 
+            copied = _json(url, "/api/budgets/copy", "POST", {"month": "2099-03"})
+            assert copied == {"copied": 1, "skipped": 1}
+            march_page = _json(url, "/api/category-budgets?month=2099-03")["budgets"]
+            march_by_category = {item["category"]: item for item in march_page}
+            assert (march_by_category["餐饮"]["amount"], march_by_category["餐饮"]["spent"]) == (200, 30)
+            assert (march_by_category["交通"]["amount"], march_by_category["交通"]["spent"]) == (90, 0)
+
+            copied_by_cli = _cli(db, "budget", "copy", "--month", "2099-04")
+            assert "复制 2 项，跳过 0 项" in copied_by_cli
+            april = _json(url, "/api/category-budgets?month=2099-04")["budgets"]
+            assert [(item["category"], item["amount"]) for item in april] == [("交通", 90), ("餐饮", 200)]
+
+            deactivated = _json(url, "/api/budgets/active", "POST", {
+                "month": "2099-03", "category": "交通", "active": False,
+            })
+            assert deactivated == {"active": False}
+            march_dashboard = _json(url, "/api/dashboard?month=2099-03")
+            assert [item["category"] for item in march_dashboard["budgets"]] == ["餐饮"]
+            inactive_page = _json(url, "/api/category-budgets?month=2099-03")["budgets"]
+            inactive_traffic = next(item for item in inactive_page if item["category"] == "交通")
+            assert inactive_traffic["active"] is False and inactive_traffic["amount"] == 90
+            march_overview = _cli(db, "overview", "--month", "2099-03")
+            assert "餐饮｜预算 200.00 元" in march_overview
+            assert "交通｜预算" not in march_overview
+
+            _cli(db, "budget", "activate", "--month", "2099-03", "--category", "交通")
+            restored = _json(url, "/api/dashboard?month=2099-03")
+            assert [item["category"] for item in restored["budgets"]] == ["交通", "餐饮"]
+            _cli(db, "budget", "deactivate", "--month", "2099-03", "--category", "餐饮")
+            hidden = _json(url, "/api/dashboard?month=2099-03")
+            assert [item["category"] for item in hidden["budgets"]] == ["交通"]
+            activated = _json(url, "/api/budgets/active", "POST", {
+                "month": "2099-03", "category": "餐饮", "active": True,
+            })
+            assert activated == {"active": True}
+            restored = _json(url, "/api/dashboard?month=2099-03")
+            assert [item["category"] for item in restored["budgets"]] == ["交通", "餐饮"]
+
             _stop_server(process)
             process = _start_server(db, port, log_path)
             _wait_for_server(process, url, log_path)
@@ -194,7 +232,7 @@ def main() -> None:
             assert (persisted_by_category["餐饮"]["amount"], persisted_by_category["餐饮"]["spent"]) == (100, 115)
             assert (persisted_by_category["交通"]["amount"], persisted_by_category["交通"]["spent"]) == (90, 35)
             assert {item["description"] for item in _json(url, "/api/dashboard?month=2099-03")["transactions"]} == {"三月早餐"}
-            print("预算冒烟通过：新增与编辑、删除、真实交易进度、超支、分类明细、跨月切换及重启持久化均正确。")
+            print("预算冒烟通过：新增与编辑、复制、停用与恢复、删除、真实交易进度、超支、分类明细、跨月切换及重启持久化均正确。")
         finally:
             _stop_server(process)
 

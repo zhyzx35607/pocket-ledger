@@ -134,6 +134,8 @@ pocket-ledger serve --db "$merchant_db"
 
 预算已用金额根据现有分类消费计算。普通支出按交易分类计入；拆分交易按每项分摊金额计入对应分类；关联退款抵扣原消费月份的分类实际支出，待退款不抵扣。收入和账户转账不计入预算。剩余额度等于预算金额减去已用金额，超支时可以为负数。
 
+新月份可复制上月已启用的分类预算，复制时只补入目标月份尚未设置的分类；目标月份已有预算（包括已停用的预算）不会被覆盖。预算可暂时停用或恢复：停用后该项不显示在预算进度中，但预算记录和交易都保留；恢复后会按该月现有交易重新计算进度。停用预算不等于删除预算。
+
 命令行支持新增或保存、编辑、删除和按月查看预算。以下示例在独立账本中为餐饮设置 300 元预算并录入一笔 68.50 元支出：
 
 可用 `pocket-ledger budget list --month YYYY-MM` 单独查看预算，也可用 `pocket-ledger transaction summary --month YYYY-MM` 查看月度交易摘要与分类预算进度。`pocket-ledger overview --month YYYY-MM` 的月度固定支出概览也会列出该月分类预算进度。
@@ -145,6 +147,16 @@ pocket-ledger transaction add --date 2026-12-08 --description "午餐" \
   --amount -68.50 --category 餐饮 --db "$demo_db"
 pocket-ledger budget list --month 2026-12 --db "$demo_db"
 pocket-ledger serve --db "$demo_db"
+```
+
+以下命令将 2026 年 11 月已启用的预算复制到 12 月，并演示停用与恢复单项预算。复制不会覆盖 12 月已有的分类预算；可先用中文帮助查看预算子命令及参数：
+
+```bash
+pocket-ledger budget --help
+pocket-ledger budget copy --help
+pocket-ledger budget copy --month 2026-12 --db "$demo_db"
+pocket-ledger budget deactivate --month 2026-12 --category 餐饮 --db "$demo_db"
+pocket-ledger budget activate --month 2026-12 --category 餐饮 --db "$demo_db"
 ```
 
 命令行会显示餐饮预算 300 元、已用 68.50 元、剩余 231.50 元和进度。打开 <http://127.0.0.1:8000> 并选择 2026 年 12 月，首页“预算进度”面板会显示同一数据。网页与命令行共用 `$demo_db`；在网页录入交易后，月度概览会更新预算进度。命令行录入的交易也会计入预算，网页重新加载后即可查看。网页表单可编辑或删除预算，命令行也可执行相同操作：
