@@ -271,20 +271,28 @@ def add_recurring_commands(commands):
 
 def add_budget_commands(commands):
     """向统一 CLI 注册分类月预算管理和进度查询。"""
-    budget = commands.add_parser("budget", help="查看分类月预算进度")
+    budget = commands.add_parser("budget", help="管理分类月预算并查看进度")
     actions = budget.add_subparsers(dest="budget_action")
     for action, aliases, help_text, needs_amount in (
         ("set", ["create"], "新建或保存分类月预算", True),
         ("edit", [], "修改已有分类月预算", True),
         ("delete", ["remove"], "删除分类月预算", False),
         ("list", [], "查看指定月份的分类月预算", False),
+        ("copy", [], "从上月复制分类月预算", False),
+        ("deactivate", [], "停用分类月预算", False),
+        ("activate", [], "启用分类月预算", False),
     ):
         command = actions.add_parser(action, aliases=aliases, help=help_text)
         command.add_argument(
             "--month", type=_month_argument, default=argparse.SUPPRESS,
-            help="月份 YYYY-MM，默认当前月",
+            required=action in ("copy", "deactivate", "activate"),
+            help=(
+                "月份 YYYY-MM"
+                if action in ("copy", "deactivate", "activate")
+                else "月份 YYYY-MM，默认当前月"
+            ),
         )
-        if action != "list":
+        if action not in ("list", "copy"):
             command.add_argument("--category", required=True, help="预算分类")
         if needs_amount:
             command.add_argument("--amount", required=True, type=_cents, help="月预算金额")
@@ -406,6 +414,15 @@ def run_budget_command(args, db_path: str | Path) -> int:
     """读取账本中的真实交易并显示指定月份预算使用情况。"""
     month = args.month or date.today().strftime("%Y-%m")
     action = getattr(args, "budget_action", None)
+    if action == "copy":
+        from pocket_ledger.category_budgets.service import copy_previous_month
+
+        result = copy_previous_month(db_path, month)
+        print(
+            f"已复制上月预算至 {month}：复制 {result['copied']} 项，"
+            f"跳过 {result['skipped']} 项（目标月份已存在）"
+        )
+        return 0
     if action in ("set", "create"):
         from pocket_ledger.category_budgets.service import save_budget
 
@@ -429,6 +446,14 @@ def run_budget_command(args, db_path: str | Path) -> int:
         if not delete_budget(db_path, month, args.category):
             raise ValueError(f"{month} 尚未设置 {args.category} 分类预算")
         print(f"已删除 {month} {args.category} 月预算")
+        return 0
+    if action in ("deactivate", "activate"):
+        from pocket_ledger.category_budgets.service import set_budget_active
+
+        active = action == "activate"
+        if not set_budget_active(db_path, month, args.category, active):
+            raise ValueError(f"{month} 尚未设置 {args.category} 分类预算")
+        print(f"已{'启用' if active else '停用'} {month} {args.category} 月预算")
         return 0
 
     progress = monthly_progress(db_path, month)

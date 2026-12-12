@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BudgetEnvelopesSmokeTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.db = str(self.root / "预算账本.sqlite3")
         self.env = os.environ.copy()
@@ -179,6 +179,93 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
             self.assertIn("暂无分类预算", self._cli("budget", "list", "--month", month))
         finally:
             self._stop(process)
+
+    def test_budget_copy_and_active_state_shared_with_cli(self):
+        port = self._free_port()
+        process, url = self._start_web(port)
+        try:
+            for month, category, amount in (
+                ("2099-02", "餐饮", 100),
+                ("2099-02", "交通", 50),
+                ("2099-03", "餐饮", 200),
+            ):
+                self._request(url, "/api/budgets", "POST", {
+                    "month": month, "category": category, "amount": amount,
+                })
+
+            copied = self._request(url, "/api/budgets/copy", "POST", {"month": "2099-03"})
+            self.assertEqual(copied, {"copied": 1, "skipped": 1})
+            march = self._request(url, "/api/category-budgets?month=2099-03")["budgets"]
+            self.assertEqual(
+                [(item["category"], item["amount"], item["active"]) for item in march],
+                [("交通", 50, True), ("餐饮", 200, True)],
+            )
+
+            cli_copy = self._cli("budget", "copy", "--month", "2099-04")
+            self.assertIn("复制 2 项，跳过 0 项", cli_copy)
+            april = self._request(url, "/api/category-budgets?month=2099-04")["budgets"]
+            self.assertEqual(
+                [(item["category"], item["amount"]) for item in april],
+                [("交通", 50), ("餐饮", 200)],
+            )
+
+            deactivated = self._request(url, "/api/budgets/active", "POST", {
+                "month": "2099-03", "category": "交通", "active": False,
+            })
+            self.assertEqual(deactivated, {"active": False})
+            march_dashboard = self._request(url, "/api/dashboard?month=2099-03")
+            self.assertEqual([item["category"] for item in march_dashboard["budgets"]], ["餐饮"])
+            march_page = self._request(url, "/api/category-budgets?month=2099-03")["budgets"]
+            traffic = next(item for item in march_page if item["category"] == "交通")
+            self.assertFalse(traffic["active"])
+            self.assertEqual(traffic["amount"], 50)
+            overview = self._cli("overview", "--month", "2099-03")
+            self.assertIn("餐饮｜预算 200.00 元", overview)
+            self.assertNotIn("交通｜预算", overview)
+
+            self._cli("budget", "deactivate", "--month", "2099-03", "--category", "餐饮")
+            self.assertEqual(
+                self._request(url, "/api/dashboard?month=2099-03")["budgets"],
+                [],
+            )
+            self.assertIn("暂无分类预算", self._cli("overview", "--month", "2099-03"))
+
+            self._cli("budget", "activate", "--month", "2099-03", "--category", "交通")
+            self.assertEqual(
+                [item["category"] for item in self._request(url, "/api/dashboard?month=2099-03")["budgets"]],
+                ["交通"],
+            )
+            activated = self._request(url, "/api/budgets/active", "POST", {
+                "month": "2099-03", "category": "餐饮", "active": True,
+            })
+            self.assertEqual(activated, {"active": True})
+            march_dashboard = self._request(url, "/api/dashboard?month=2099-03")
+            self.assertEqual([item["category"] for item in march_dashboard["budgets"]], ["交通", "餐饮"])
+            self.assertIn("餐饮｜预算 200.00 元", self._cli("overview", "--month", "2099-03"))
+        finally:
+            self._stop(process)
+
+    def test_split_transactions_count_toward_each_split_category_budget(self):
+        month = "2099-02"
+        ledger = Ledger(self.db)
+        for category, amount in (("餐饮", 20), ("交通", 30), ("家庭支出", 50)):
+            ledger.set_budget(month, category, amount)
+
+        ledger.add_transaction(
+            "2099-02-03",
+            "超市采购",
+            -4000,
+            "家庭支出",
+            splits=[
+                {"category": "餐饮", "amount_cents": 1500},
+                {"category": "交通", "amount_cents": 2500},
+            ],
+        )
+
+        budgets = {item["category"]: item for item in ledger.budgets(month)}
+        self.assertEqual(budgets["餐饮"]["spent_cents"], 1500)
+        self.assertEqual(budgets["交通"]["spent_cents"], 2500)
+        self.assertEqual(budgets["家庭支出"]["spent_cents"], 0)
 
 
 if __name__ == "__main__":

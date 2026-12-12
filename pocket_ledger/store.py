@@ -132,10 +132,14 @@ class Ledger:
                 month TEXT NOT NULL,
                 category TEXT NOT NULL,
                 amount_cents INTEGER NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (month, category)
             );
             """
         )
+        budget_columns = {row["name"] for row in db.execute("PRAGMA table_info(budgets)")}
+        if "active" not in budget_columns:
+            db.execute("ALTER TABLE budgets ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
         columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
         if "source_name" not in columns:
             db.execute("ALTER TABLE transactions ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")

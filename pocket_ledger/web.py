@@ -93,7 +93,7 @@ def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
     month = _month(month)
     summary = ledger.summary(month)
     category_totals = {str(item["category"]): item for item in summary["categories"]}
-    budgets = category_budget_service.monthly_progress(ledger, month)
+    budgets = category_budget_service.monthly_progress(ledger, month, include_inactive=True)
     budget_by_category = {str(item["category"]): item for item in budgets}
     with ledger._connection() as db:
         rows = db.execute(
@@ -130,8 +130,9 @@ def _category_budget_data(ledger: Ledger, month: str) -> dict[str, object]:
             "remaining_cents": budget["remaining_cents"] if budget else None,
             "remaining": budget["remaining"] if budget else None,
             "progress": budget["progress"] if budget else None,
-            "over_budget": bool(budget and budget["over_budget"]),
-            "near_budget": bool(budget and budget["near_budget"]),
+            "active": bool(budget and budget.get("active", True)),
+            "over_budget": bool(budget and budget.get("active", True) and budget["over_budget"]),
+            "near_budget": bool(budget and budget.get("active", True) and budget["near_budget"]),
             "budgeted": budget is not None,
             "has_expense": bool(row["has_expense"]),
             "status": budget["status"] if budget else "尚未设置月预算",
@@ -1725,6 +1726,23 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         raise ValueError("分类不能为空")
                     budget = category_budget_service.save_budget(ledger, month, category, amount)
                     self._send_json({"budget": budget})
+                elif path == "/api/budgets/copy":
+                    month = _month(payload.get("month"))
+                    result = category_budget_service.copy_previous_month(ledger, month)
+                    self._send_json(result)
+                elif path == "/api/budgets/active":
+                    month = _month(payload.get("month"))
+                    category = str(payload.get("category", "")).strip()
+                    active = payload.get("active")
+                    if not category:
+                        raise ValueError("分类不能为空")
+                    if not isinstance(active, bool):
+                        raise ValueError("预算状态无效")
+                    updated = category_budget_service.set_budget_active(ledger, month, category, active)
+                    if not updated:
+                        self._send_json({"error": "找不到该月分类预算"}, 404)
+                    else:
+                        self._send_json({"active": active})
                 else:
                     self._send_json({"error": "未找到该接口"}, 404)
             except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:

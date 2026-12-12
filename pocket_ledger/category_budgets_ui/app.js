@@ -65,7 +65,7 @@ function chooseCategory(category) {
 function render(data) {
   categories = data.categories.filter((item) => item.budgeted || item.has_expense || Number(item.expenses || 0) > 0);
   $('category-options').innerHTML = categories.map((item) => `<option value="${esc(item.category)}"></option>`).join('');
-  const budgeted = categories.filter((item) => item.budgeted);
+  const budgeted = categories.filter((item) => item.budgeted && item.active !== false);
   const totalBudget = budgeted.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const totalSpent = budgeted.reduce((sum, item) => sum + Number(item.spent || 0), 0);
   const remaining = budgeted.reduce((sum, item) => sum + Number(item.remaining || 0), 0);
@@ -76,7 +76,8 @@ function render(data) {
   $('remainingMetric').classList.toggle('over', remaining < 0);
   $('budgetCount').textContent = `${budgeted.length} 个分类`;
   $('overCount').textContent = overCount ? `${overCount} 个分类已超支` : '尚无超支分类';
-  $('category-count').textContent = `${categories.length} 个分类`;
+  const inactiveCount = categories.filter((item) => item.budgeted && item.active === false).length;
+  $('category-count').textContent = `${categories.length} 个分类${inactiveCount ? ` · ${inactiveCount} 个预算已停用` : ''}`;
 
   if (!categories.length) {
     $('budgetList').innerHTML = '<p class="empty">还没有支出分类。先记录一笔支出，或直接输入分类名称预设预算。</p>';
@@ -84,33 +85,37 @@ function render(data) {
   }
   $('budgetList').innerHTML = categories.map((item) => {
     const hasBudget = item.budgeted;
-    const progress = hasBudget ? Number(item.progress || 0) : 0;
-    const over = Boolean(item.over_budget);
-    const near = Boolean(item.near_budget);
+    const active = hasBudget && item.active !== false;
+    const progress = active ? Number(item.progress || 0) : 0;
+    const over = active && Boolean(item.over_budget);
+    const near = active && Boolean(item.near_budget);
     const left = Number(item.remaining || 0);
-    const status = over ? `超支 ${money(Math.abs(left))}` : near ? `接近预算 · 剩余 ${money(left)}` : `剩余 ${money(left)}`;
+    const status = !active && hasBudget ? '预算已停用 · 恢复后继续追踪' : over ? `超支 ${money(Math.abs(left))}` : near ? `接近预算 · 剩余 ${money(left)}` : `剩余 ${money(left)}`;
     const progressText = over ? `${Math.round(progress * 100)}% 已用，${status}` : `${Math.round(progress * 100)}% 已用`;
     const href = `/?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(item.category)}#transactions`;
-    const meter = hasBudget
+    const meter = active
       ? `<div class="progress-track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, Math.round(progress * 100)))}" aria-valuetext="${esc(progressText)}"><i class="${over?'over':near?'near':''}" style="width:${Math.min(100, Math.max(0, progress * 100))}%"></i></div>`
-      : '<div class="progress-track empty-track"><i></i></div>';
-    const actions = hasBudget
-      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button danger" type="button" data-delete="${esc(item.category)}" aria-label="删除${esc(item.category)}预算">取消预算</button>`
+      : hasBudget ? '<div class="progress-track inactive-track" aria-label="预算已停用"><i></i></div>' : '<div class="progress-track empty-track"><i></i></div>';
+    const actions = active
+      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="false" data-category="${esc(item.category)}" aria-label="停用${esc(item.category)}预算">停用</button>`
+      : hasBudget
+        ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="true" data-category="${esc(item.category)}" aria-label="恢复${esc(item.category)}预算">恢复</button>`
       : `<button class="text-button" type="button" data-set="${esc(item.category)}">设置预算</button>`;
-    return `<article class="category-card ${over?'over':near?'near':''}">
-      <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
+    return `<article class="category-card ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">
+      <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
       ${meter}
-      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${hasBudget ? `<span>月预算 <strong>${money(item.amount)}</strong></span><span>剩余额度 <strong class="${over?'over':''}">${signedMoney(left)}</strong></span>` : ''}<a data-category-drilldown href="${href}">查看分类交易 →</a></div>
+      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${active ? `<span>月预算 <strong>${money(item.amount)}</strong></span><span>剩余额度 <strong class="${over?'over':''}">${signedMoney(left)}</strong></span>` : hasBudget ? `<span>停用前预算 <strong>${money(item.amount)}</strong></span>` : ''}<a data-category-drilldown href="${href}">查看分类交易 →</a></div>
     </article>`;
   }).join('');
   $('budgetList').querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => editBudget(button.dataset.edit, button.dataset.amount)));
   $('budgetList').querySelectorAll('[data-set]').forEach((button) => button.addEventListener('click', () => chooseCategory(button.dataset.set)));
-  $('budgetList').querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', async () => {
-    if (!confirm(`取消「${button.dataset.delete}」在 ${month.value} 的月预算？`)) return;
+  $('budgetList').querySelectorAll('[data-active]').forEach((button) => button.addEventListener('click', async () => {
+    const active = button.dataset.active === 'true';
+    const category = button.dataset.category;
+    if (!active && !confirm(`停用「${category}」在 ${month.value} 的月预算？预算金额会保留，可随时恢复。`)) return;
     try {
-      await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(button.dataset.delete)}`, {method:'DELETE'});
-      notify('预算已取消');
-      if ($('category').value === button.dataset.delete) resetEdit();
+      await api('/api/budgets/active', {method:'POST', body:JSON.stringify({month:month.value, category, active})});
+      notify(active ? '预算已恢复' : '预算已停用');
       await refresh();
     } catch (error) { notify(error.message); }
   }));
@@ -143,4 +148,17 @@ form.addEventListener('submit', async (event) => {
   } catch (error) { notify(error.message); }
 });
 $('cancel-edit').addEventListener('click', resetEdit);
+$('copy-previous').addEventListener('click', async () => {
+  const button = $('copy-previous');
+  button.disabled = true;
+  try {
+    const result = await api('/api/budgets/copy', {method:'POST', body:JSON.stringify({month:month.value})});
+    notify(`复制完成：新增 ${Number(result.copied || 0)} 项，跳过 ${Number(result.skipped || 0)} 项`);
+    await refresh();
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 refresh();
