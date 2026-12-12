@@ -71,6 +71,19 @@ def stop_app(process: subprocess.Popen) -> None:
         process.wait(timeout=5)
 
 
+def home_goal_state(base: str, goal_id: int) -> dict:
+    homepage = request(base, "/")
+    assert isinstance(homepage, str)
+    assert '<section class="panel" aria-label="储蓄目标进度">' in homepage
+    assert 'id="savingsGoals"' in homepage
+    assert "function drawSavingsGoals(goals)" in homepage
+    assert "api('/api/savings-goals')" in homepage
+    assert "money(saved / 100)" in homepage and "percent.toFixed(1)" in homepage
+    data = request(base, "/api/savings-goals")
+    assert isinstance(data, dict)
+    return next(goal for goal in data["goals"] if goal["id"] == goal_id)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="smoke-savings-") as folder:
         db_path = Path(folder) / "ledger.sqlite3"
@@ -94,12 +107,17 @@ def main() -> int:
             source_account_id = source_account["account"]["id"]
             savings_account_id = savings_account["account"]["id"]
             created = request(base, "/api/savings-goals", {
-                "name": "临时基金冒烟", "target_amount_cents": 80000,
-                "target_date": "2027-05-31",
+                "name": "临时基金冒烟", "target_amount_cents": 100000,
+                "target_date": "2027-05-31", "account_id": savings_account_id,
             })
             assert isinstance(created, dict)
             goal_id = created["goal"]["id"]
-            assert created["goal"]["saved_amount_cents"] == 0
+            assert created["goal"]["account_id"] == savings_account_id
+            assert created["goal"]["saved_amount_cents"] == 10000
+            initial_home_goal = home_goal_state(base, goal_id)
+            assert initial_home_goal["saved_amount_cents"] == 10000
+            assert initial_home_goal["target_amount_cents"] == 100000
+            assert initial_home_goal["progress_percent"] == 10
             edited = request(base, f"/api/savings-goals/{goal_id}", {
                 "name": "旅行基金冒烟", "target_amount_cents": 100000,
                 "target_date": "2027-06-30", "account_id": savings_account_id,
@@ -117,8 +135,7 @@ def main() -> int:
                 "to_account_id": savings_account_id,
                 "amount": "250.00", "date": "2026-12-11", "note": "旅行基金转入",
             })
-            goal = next(item for item in request(base, "/api/savings-goals")["goals"]
-                        if item["id"] == goal_id)
+            goal = home_goal_state(base, goal_id)
             assert goal["account_id"] == savings_account_id
             assert goal["account_name"] == "旅行储蓄冒烟"
             assert goal["saved_amount_cents"] == 35000
@@ -178,8 +195,8 @@ def main() -> int:
         try:
             reopened_page = request(base, "/savings-goals")
             assert isinstance(reopened_page, str) and 'id="progress-percent"' in reopened_page
-            goal = next(item for item in request(base, "/api/savings-goals")["goals"]
-                        if item["name"] == "旅行基金冒烟")
+            goal = home_goal_state(base, goal_id)
+            assert goal["name"] == "旅行基金冒烟"
             assert goal["account_id"] == savings_account_id
             assert goal["saved_amount_cents"] == 35000
             assert goal["remaining_amount_cents"] == 65000
@@ -220,8 +237,8 @@ def main() -> int:
         finally:
             stop_app(process)
 
-    print("储蓄目标网页冒烟通过：首页入口、创建、编辑关联、账户转入、重启复核、完成和删除。")
-    print("转入前：已存 ¥100.00，剩余 ¥900.00；转入 ¥250.00 后：已存 ¥350.00，剩余 ¥650.00（35%）。")
+    print("储蓄目标网页冒烟通过：首页进度、创建关联、编辑、账户转入、重启复核、完成和删除。")
+    print("首页转入前：已存 ¥100.00（10%）；转入 ¥250.00 并重开首页后：已存 ¥350.00（35%）。")
     return 0
 
 
