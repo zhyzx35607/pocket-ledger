@@ -132,8 +132,11 @@ def check_state(base: str, transaction_id: int, account_id: int,
             "分类合计与原始交易金额不一致")
     with urlopen(f"{base}/transactions/{transaction_id}", timeout=5) as response:
         detail_page = response.read().decode("utf-8")
-    require("分类明细" in detail_page and "¥120.00" in detail_page,
-            "交易详情页未显示分类明细和原始金额")
+    require("分类明细" in detail_page and "¥120.00" in detail_page
+            and 'id="split-total"' in detail_page
+            and 'id="split-status" role="status"' in detail_page
+            and "金额匹配，可保存" in detail_page,
+            "交易详情页未显示分类明细、拆分合计和金额匹配状态")
     for split in splits:
         expected_row = (
             f'class="split-category" value="{split["category"]}" required></label>'
@@ -193,8 +196,11 @@ def main() -> None:
             with urlopen(base + "/", timeout=5) as response:
                 entry_page = response.read().decode("utf-8")
             require('class="transaction-splits"' in entry_page
-                    and "按分类拆分" in entry_page and "添加分类" in entry_page,
-                    "交易录入页未显示拆分控件")
+                    and "按分类拆分" in entry_page and "添加分类" in entry_page
+                    and 'output id="transactionSplitTotal"' in entry_page
+                    and 'id="transactionSplitStatus" role="status"' in entry_page
+                    and "拆分金额与交易金额一致，可以保存。" in entry_page,
+                    "交易录入页未显示实时拆分合计和金额匹配状态")
             account = request_json(base, "/api/accounts", {
                 "name": "拆分验收账户", "opening_balance": "500.00",
             })["account"]
