@@ -102,7 +102,8 @@ function drawGoalList() {
   }
   box.innerHTML = list.map((goal) => {
     const pct = progress(goal);
-    return `<button type="button" class="goal-choice${String(current?.id) === String(goal.id) ? ' active' : ''}" data-goal="${esc(goal.id)}"><span class="goal-choice-top"><strong>${esc(goal.name)}</strong>${goal.archived ? '<span class="badge">已归档</span>' : ''}</span><small>${money(goal.saved_amount_cents)} / ${money(goal.target_amount_cents)}</small><span class="mini-track"><i style="width:${pct}%"></i></span></button>`;
+    const status = goal.archived ? '已归档' : goal.completed ? '已完成' : '';
+    return `<button type="button" class="goal-choice${String(current?.id) === String(goal.id) ? ' active' : ''}" data-goal="${esc(goal.id)}"><span class="goal-choice-top"><strong>${esc(goal.name)}</strong>${status ? `<span class="badge">${status}</span>` : ''}</span><small>${money(goal.saved_amount_cents)} / ${money(goal.target_amount_cents)}</small><span class="mini-track"><i style="width:${pct}%"></i></span></button>`;
   }).join('');
   box.querySelectorAll('[data-goal]').forEach((button) => button.addEventListener('click', () => openGoal(button.dataset.goal)));
 }
@@ -130,15 +131,18 @@ function drawGoal() {
   const remaining = Number(goal.remaining_amount_cents ?? Math.max(0, Number(goal.target_amount_cents || 0) - saved));
   const pct = progress(goal);
   $('goal-name').textContent = goal.name;
-  const accountText = goal.account_id != null ? ` · 关联账户：${goal.account_name || '账户'}（按实时余额计算）` : '';
-  $('goal-meta').textContent = `${money(goal.target_amount_cents)} 目标 · 计划于 ${formatDate(goal.target_date)} 完成${accountText}${goal.archived ? ' · 已归档' : ''}`;
+  const accountText = goal.account_id != null ? ` · 关联账户：${goal.account_name || `账户 ${goal.account_id}`}（按实时余额计算）` : '';
+  const statusText = goal.archived ? ' · 已归档' : goal.completed ? ' · 已完成' : '';
+  $('goal-meta').textContent = `计划于 ${formatDate(goal.target_date)} 完成${accountText}${statusText}`;
   $('saved-total').textContent = money(saved);
+  $('target-total').textContent = `目标金额 ${money(goal.target_amount_cents)}`;
   $('remaining-total').textContent = money(remaining);
   $('progress-fill').style.width = `${pct}%`;
   $('progress-track')?.setAttribute('aria-valuenow', String(Math.round(pct)));
   $('progress-percent').textContent = `${Math.round(pct)}%`;
   $('progress-detail').textContent = `已完成目标金额的 ${pct.toFixed(1)}%`;
   $('edit-goal').hidden = Boolean(goal.archived);
+  $('complete-goal').hidden = Boolean(goal.archived || goal.completed);
   $('archive-goal').hidden = Boolean(goal.archived);
   const accountBased = goal.account_id != null;
   $('deposit-form').closest('.deposit-panel').hidden = Boolean(goal.archived || accountBased);
@@ -224,6 +228,16 @@ $('goal-form').addEventListener('submit', async (event) => {
 });
 $('cancel-edit').addEventListener('click', resetGoalForm);
 $('edit-goal').addEventListener('click', editCurrentGoal);
+$('complete-goal').addEventListener('click', async () => {
+  if (!current || current.archived || current.completed) return;
+  if (!confirm(`确定将“${current.name}”标记为已完成吗？`)) return;
+  try {
+    const id = current.id;
+    await api(`/api/savings-goals/${encodeURIComponent(id)}/complete`, json('POST', {}));
+    await refreshGoals(id);
+    notify('储蓄目标已标记为完成。');
+  } catch (error) { notify(error.message); }
+});
 $('archive-goal').addEventListener('click', async () => {
   if (!current || current.archived) return;
   if (!confirm(`确定归档“${current.name}”吗？归档后仍可查看历史记录。`)) return;
@@ -232,6 +246,15 @@ $('archive-goal').addEventListener('click', async () => {
     await api(`/api/savings-goals/${encodeURIComponent(id)}/archive`, json('POST', {}));
     await refreshGoals();
     notify('目标已归档，历史记录仍保留。');
+  } catch (error) { notify(error.message); }
+});
+$('delete-goal').addEventListener('click', async () => {
+  if (!current) return;
+  if (!confirm(`确定删除“${current.name}”吗？目标和相关存入记录会一并删除，且无法恢复。`)) return;
+  try {
+    await api(`/api/savings-goals/${encodeURIComponent(current.id)}`, {method:'DELETE'});
+    await refreshGoals();
+    notify('储蓄目标已删除。');
   } catch (error) { notify(error.message); }
 });
 $('show-archived').addEventListener('change', () => refreshGoals().catch((error) => notify(error.message)));

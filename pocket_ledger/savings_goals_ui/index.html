@@ -47,11 +47,11 @@
       <div id="goal-content" class="goal-content" hidden>
         <section class="panel goal-heading">
           <div><p class="eyebrow">当前目标</p><h2 id="goal-name"></h2><p class="goal-meta" id="goal-meta"></p></div>
-          <div class="heading-actions"><button id="edit-goal" class="secondary-button" type="button">编辑目标</button><button id="archive-goal" class="quiet-button" type="button">归档</button></div>
+          <div class="heading-actions"><button id="edit-goal" class="secondary-button" type="button">编辑目标</button><button id="complete-goal" class="secondary-button" type="button">标记完成</button><button id="archive-goal" class="quiet-button" type="button">归档</button><button id="delete-goal" class="danger-button" type="button">删除目标</button></div>
         </section>
 
         <section class="panel progress-panel">
-          <div class="progress-summary"><div><span class="eyebrow">累计已存</span><strong id="saved-total" class="saved-total">¥0.00</strong></div><div class="remaining-total"><span>距离目标还差</span><strong id="remaining-total">¥0.00</strong></div></div>
+          <div class="progress-summary"><div><span class="eyebrow">累计已存</span><strong id="saved-total" class="saved-total">¥0.00</strong><span id="target-total" class="target-total">目标金额 ¥0.00</span></div><div class="remaining-total"><span>距离目标还差</span><strong id="remaining-total">¥0.00</strong></div></div>
           <div id="progress-track" class="progress-track" role="progressbar" aria-label="储蓄目标完成进度" aria-valuemin="0" aria-valuemax="100"><div id="progress-fill" class="progress-fill"></div></div>
           <div class="progress-caption"><span id="progress-percent">0%</span><span id="progress-detail">已完成目标金额的 0%</span></div>
         </section>
