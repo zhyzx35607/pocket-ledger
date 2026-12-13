@@ -135,6 +135,15 @@ class Ledger:
                 active INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (month, category)
             );
+            CREATE TABLE IF NOT EXISTS transaction_templates (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                description TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+            );
             """
         )
         budget_columns = {row["name"] for row in db.execute("PRAGMA table_info(budgets)")}
@@ -250,6 +259,105 @@ class Ledger:
             raise ValueError("交易编号无效")
         return transaction_id
 
+    @staticmethod
+    def _template_id(value: int | str) -> int:
+        try:
+            return Ledger._id(value)
+        except ValueError as exc:
+            raise ValueError("模板编号无效") from exc
+
+    @staticmethod
+    def _template_dict(row: sqlite3.Row) -> dict[str, object]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "description": row["description"],
+            "amount_cents": row["amount_cents"],
+            "category": row["category"],
+            "note": row["note"],
+            "account_id": row["account_id"],
+        }
+
+    def save_transaction_template(
+        self,
+        name: str,
+        description: str,
+        amount_cents: int,
+        category: str = UNCATEGORIZED,
+        note: str = "",
+        account_id: int | None = None,
+    ) -> dict[str, object]:
+        name = name.strip() if isinstance(name, str) else ""
+        description = description.strip() if isinstance(description, str) else ""
+        category = category.strip() if isinstance(category, str) else ""
+        note = str(note or "").strip()
+        if not name:
+            raise ValueError("模板名称不能为空")
+        if not description:
+            raise ValueError("交易说明不能为空")
+        if not category:
+            raise ValueError("交易分类不能为空")
+        if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
+            raise ValueError("交易金额须以整数分表示")
+        if account_id is not None and (isinstance(account_id, bool) or not isinstance(account_id, int)):
+            raise ValueError("账户编号须为整数")
+
+        with self._connection() as db:
+            if account_id is not None and not db.execute(
+                "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone():
+                raise ValueError(f"找不到账户：{account_id}")
+            cursor = db.execute(
+                "INSERT INTO transaction_templates(name, description, amount_cents, category, note, account_id) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING",
+                (name, description, amount_cents, category, note, account_id),
+            )
+            if not cursor.rowcount:
+                raise ValueError(f"模板名称已存在：{name}")
+            return {
+                "id": cursor.lastrowid,
+                "name": name,
+                "description": description,
+                "amount_cents": amount_cents,
+                "category": category,
+                "note": note,
+                "account_id": account_id,
+            }
+
+    def list_transaction_templates(self) -> list[dict[str, object]]:
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT id, name, description, amount_cents, category, note, account_id "
+                "FROM transaction_templates ORDER BY id"
+            ).fetchall()
+            return [self._template_dict(row) for row in rows]
+
+    def get_transaction_template(self, template_id: int | str) -> dict[str, object]:
+        template_id = self._template_id(template_id)
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT id, name, description, amount_cents, category, note, account_id "
+                "FROM transaction_templates WHERE id = ?",
+                (template_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"找不到模板：{template_id}")
+            return self._template_dict(row)
+
+    def delete_transaction_template(self, template_id: int | str) -> dict[str, object]:
+        template_id = self._template_id(template_id)
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT id, name, description, amount_cents, category, note, account_id "
+                "FROM transaction_templates WHERE id = ?",
+                (template_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"找不到模板：{template_id}")
+            template = self._template_dict(row)
+            db.execute("DELETE FROM transaction_templates WHERE id = ?", (template_id,))
+            return template
+
     def import_csv(self, path: str | Path) -> dict[str, object]:
         """导入 CSV，逐行报告格式问题，并按账单内容去重。"""
         report: dict[str, object] = {"imported": 0, "duplicates": 0, "errors": []}
@@ -333,6 +441,7 @@ class Ledger:
         account_id: int | None = None,
         kind: str | None = None,
         splits: Iterable[Mapping[str, object]] | None = None,
+        note: str = "",
     ) -> dict[str, object]:
         """记录一笔真实收支；金额继续用符号区分支出和流入，退款金额为正数。"""
         if isinstance(tx_date, (date, datetime)):
@@ -343,6 +452,7 @@ class Ledger:
             raise ValueError("交易说明不能为空")
         if not category:
             raise ValueError("交易分类不能为空")
+        note = str(note or "").strip()
         if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
             raise ValueError("交易金额须以整数分表示")
         if kind is None:
@@ -386,15 +496,16 @@ class Ledger:
             if account_id is not None and not db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
                 raise ValueError(f"找不到账户：{account_id}")
             cursor = db.execute(
-                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id, kind),
+                "INSERT INTO transactions(date, description, amount_cents, category, note, source_hash, account_id, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, note, uuid.uuid4().hex, account_id, kind),
             )
             if normalized_splits:
                 db.executemany(
                     "INSERT INTO splits(transaction_id, category, amount_cents, note, position) VALUES (?, ?, ?, ?, ?)",
                     [
-                        (cursor.lastrowid, split_category, split_cents, note, position)
-                        for position, (split_category, split_cents, note) in enumerate(normalized_splits)
+                        (cursor.lastrowid, split_category, split_cents, split_note, position)
+                        for position, (split_category, split_cents, split_note) in enumerate(normalized_splits)
                     ],
                 )
             return {
@@ -404,6 +515,7 @@ class Ledger:
                 "amount_cents": amount_cents,
                 "amount": _money(amount_cents),
                 "category": category,
+                "note": note,
                 "account_id": account_id,
                 "kind": kind,
             }

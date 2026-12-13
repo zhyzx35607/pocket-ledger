@@ -49,6 +49,38 @@ pocket-ledger import --help
 
 帮助和界面文案使用简体中文。也可通过 `--db 路径` 指定账本文件，方便在命令行与网页间共用独立的演示数据。
 
+## 本地启动与交易模板
+
+在本机启动网页后，打开 <http://127.0.0.1:8000>；按 `Ctrl+C` 停止服务。命令行和网页共用同一份本地 SQLite 账本。下面使用临时数据库演示交易模板，不会读取或修改个人账本；金额为负数表示支出：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-templates-XXXXXX.sqlite3")"
+pocket-ledger transaction template save "咖啡" \
+  --description "咖啡" --amount -4.50 --category 餐饮 --db "$demo_db"
+pocket-ledger transaction template list --db "$demo_db"
+```
+
+首次使用模板只会预览拟记录的交易，不会写入账本。查看交易列表可确认没有新增记录；只有明确添加 `--yes` 才会确认入账：
+
+```bash
+pocket-ledger transaction template use 1 --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+pocket-ledger transaction template use 1 --yes --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+```
+
+上例使用 `list` 显示的模板编号 `1`；确认后，交易列表中会出现一笔 4.50 元的咖啡支出。删除模板只会删除可复用的模板，不会删除已经确认入账的交易：
+
+```bash
+pocket-ledger transaction template delete 1 --db "$demo_db"
+```
+
+如需在网页中查看同一演示账本，可在另一个终端运行 `pocket-ledger serve --db "$demo_db"`，然后打开 <http://127.0.0.1:8000>。运行交易模板真实网页冒烟流程：
+
+```bash
+python3 scripts/smoke_transaction_templates.py
+```
+
 ## 交易小票和付款凭证
 
 在首页“记录一笔收支”填写日期、说明、金额和分类时，可同时选择一张或多张本地图片；也可以先保存交易，再从本月交易列表进入详情添加图片或 PDF。交易创建后会出现在本月交易列表中，并标出附件数量。点击交易说明或附件入口打开详情，图片会显示为缩略图；点击缩略图可查看原图。可逐张删除不再需要的附件，删除附件不会删除交易。
