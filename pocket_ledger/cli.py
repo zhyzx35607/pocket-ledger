@@ -2,6 +2,7 @@
 
 import argparse
 import calendar
+import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -171,6 +172,7 @@ def add_recurring_commands(commands):
     add_tx.add_argument("--description", required=True, help="交易说明")
     add_tx.add_argument("--amount", required=True, type=_cents, help="金额；支出用负数、收入用正数，例如 -128.50")
     add_tx.add_argument("--category", default="未分类", help="交易分类，默认未分类")
+    add_tx.add_argument("--note", default="", help="交易备注")
     add_tx.add_argument("--account", type=int, help="归属账户编号；省略时保留为未归属账目")
     _db_option(add_tx)
     list_tx = actions.add_parser("list", help="查看真实交易")
@@ -198,6 +200,27 @@ def add_recurring_commands(commands):
         help="月份 YYYY-MM，默认当前月；现金流按发生日期，退款抵扣归原消费月份",
     )
     _db_option(summary_tx)
+
+    templates = actions.add_parser("template", help="管理真实交易模板")
+    template_actions = templates.add_subparsers(dest="template_action", required=True)
+    save_template = template_actions.add_parser("save", help="保存交易模板")
+    save_template.add_argument("name", help="模板名称")
+    save_template.add_argument("--description", required=True, help="交易说明")
+    save_template.add_argument("--amount", required=True, type=_cents, help="金额；支出用负数、收入用正数")
+    save_template.add_argument("--category", default="未分类", help="交易分类，默认未分类")
+    save_template.add_argument("--note", default="", help="交易备注")
+    save_template.add_argument("--account", type=int, help="归属账户编号")
+    _db_option(save_template)
+    list_templates = template_actions.add_parser("list", help="查看交易模板")
+    _db_option(list_templates)
+    use_template = template_actions.add_parser("use", help="预览并使用交易模板")
+    use_template.add_argument("id", type=int, metavar="模板编号", help="要使用的模板编号")
+    use_template.add_argument("--date", default=date.today().isoformat(), help="交易日期，默认今天")
+    use_template.add_argument("--yes", action="store_true", help="确认新增真实交易；非交互运行时必须指定")
+    _db_option(use_template)
+    delete_template = template_actions.add_parser("delete", help="删除交易模板，不影响真实交易")
+    delete_template.add_argument("id", type=int, metavar="模板编号", help="要删除的模板编号")
+    _db_option(delete_template)
 
     bill = commands.add_parser("bill", help="管理固定账单")
     bill_actions = bill.add_subparsers(dest="bill_action", required=True)
@@ -549,7 +572,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
         if args.transaction_action == "add":
             tx_date = date.fromisoformat(args.date)
             transaction = AccountLedger(db_path).add_transaction(
-                tx_date, args.description, args.amount, args.category, args.account
+                tx_date, args.description, args.amount, args.category, args.account,
+                note=args.note,
             )
             print(f"已记录真实交易 #{transaction['id']}：{args.description}，{_money(args.amount)}")
         elif args.transaction_action == "list":
@@ -609,6 +633,66 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     f"实际支出 {_money(item['net_expense_cents'])}"
                 )
             _print_budget_progress(monthly_progress(db_path, month), month)
+        elif args.transaction_action == "template":
+            template_ledger = TransactionLedger(db_path)
+            if args.template_action == "save":
+                template = template_ledger.save_transaction_template(
+                    args.name,
+                    args.description,
+                    args.amount,
+                    category=args.category,
+                    note=args.note,
+                    account_id=args.account,
+                )
+                print(f"已保存交易模板 #{template['id']}：{template['name']}")
+            elif args.template_action == "list":
+                templates = template_ledger.list_transaction_templates()
+                if not templates:
+                    print("暂无交易模板")
+                for template in templates:
+                    account = template.get("account_id")
+                    account_label = f"账户 #{account}" if account is not None else "未归属"
+                    note = template.get("note") or "无备注"
+                    print(
+                        f"#{template['id']} {template['name']}｜{template['description']}｜"
+                        f"{_money(template['amount_cents'])}｜{template['category']}｜"
+                        f"{account_label}｜备注：{note}"
+                    )
+            elif args.template_action == "use":
+                template = template_ledger.get_transaction_template(args.id)
+                tx_date = date.fromisoformat(args.date)
+                account = template.get("account_id")
+                note = template.get("note") or ""
+                print(
+                    f"交易模板预览 #{template['id']} {template['name']}\n"
+                    f"日期：{tx_date.isoformat()}｜说明：{template['description']}\n"
+                    f"金额：{_money(template['amount_cents'])}｜分类：{template['category']}\n"
+                    f"账户：{f'#{account}' if account is not None else '未归属'}｜备注：{note or '无'}"
+                )
+                confirmed = args.yes
+                if not confirmed and sys.stdin.isatty():
+                    try:
+                        confirmed = input("确认新增这笔真实交易？[y/是/N] ").strip().casefold() in ("y", "是")
+                    except EOFError:
+                        confirmed = False
+                if not confirmed:
+                    if sys.stdin.isatty():
+                        print("已取消，未新增真实交易")
+                    else:
+                        print("当前为非交互模式，未新增真实交易；请加 --yes 确认入账")
+                    return 0
+                transaction = AccountLedger(db_path).add_transaction(
+                    tx_date,
+                    template["description"],
+                    template["amount_cents"],
+                    template["category"],
+                    account,
+                    note=note,
+                )
+                print(f"已记录真实交易 #{transaction['id']}：{template['description']}，{_money(template['amount_cents'])}")
+            else:
+                template_ledger.delete_transaction_template(args.id)
+                print(f"已删除交易模板 #{args.id}；真实交易未受影响")
         return 0
 
     if args.command == "bill":
