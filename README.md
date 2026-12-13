@@ -75,7 +75,7 @@ pocket-ledger transaction list --db "$demo_db"
 pocket-ledger transaction template delete 1 --db "$demo_db"
 ```
 
-如需在网页中查看同一演示账本，可在另一个终端运行 `pocket-ledger serve --db "$demo_db"`，然后打开 <http://127.0.0.1:8000>。运行交易模板真实网页冒烟流程：
+如需在网页中查看同一演示账本，可在另一个终端运行 `pocket-ledger serve --db "$demo_db"`，然后打开 <http://127.0.0.1:8000>。运行交易模板 CLI 端到端冒烟流程（使用独立临时账本）：
 
 ```bash
 python3 scripts/smoke_transaction_templates.py
