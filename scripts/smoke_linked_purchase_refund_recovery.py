@@ -120,17 +120,21 @@ def verify_web_after_restart(
             port = listener.getsockname()[1]
         base = f"http://127.0.0.1:{port}"
         env = os.environ.copy()
-        env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
-        invocation = [
-            sys.executable, "-m", "pocket_ledger", "serve", "--db", str(db_path),
-            "--host", "127.0.0.1", "--port", str(port),
-        ]
+        cwd = ROOT
+        if CLI:
+            env.pop("PYTHONPATH", None)
+            cwd = db_path.parent
+        else:
+            env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+        invocation = command(
+            "serve", "--db", str(db_path), "--host", "127.0.0.1", "--port", str(port)
+        )
         with log_path.open("a", encoding="utf-8") as log:
             log.write(f"[web server restart {restart_number}] {shlex.join(invocation)}\n")
             log.flush()
             server = subprocess.Popen(
                 invocation,
-                cwd=ROOT,
+                cwd=cwd,
                 env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,

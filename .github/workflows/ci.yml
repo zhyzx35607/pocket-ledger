@@ -2,13 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ai/**"]
   pull_request:
     branches: [main]
 
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -74,6 +75,10 @@ jobs:
         run: python3 scripts/smoke_refund_ledger.py
       - name: 购物退款关联端到端冒烟
         run: python3 scripts/smoke_purchase_refund.py
+      - name: 购物退款关联与网页重启恢复端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_linked_purchase_refund_recovery.py
       - name: 交易分类拆分端到端冒烟
         run: python3 scripts/smoke_split.py
       - name: 交易详情拆分、统计与余额冒烟
