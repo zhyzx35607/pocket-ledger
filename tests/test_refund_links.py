@@ -5,10 +5,18 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from unittest.mock import patch
 
+from pocket_ledger import database
 from pocket_ledger.__main__ import main as cli_main
 from pocket_ledger.refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from pocket_ledger.store import Ledger, parse_money
+from pocket_ledger.transaction_splits import service as split_service
+
+
+class _InteractiveInput(StringIO):
+    def isatty(self):
+        return True
 
 
 class RefundLinksTests(unittest.TestCase):
@@ -137,6 +145,13 @@ class RefundLinkCliTests(unittest.TestCase):
             result = cli_main([*args, "--db", str(self.db_path)])
         return result, stdout.getvalue(), stderr.getvalue()
 
+    def set_splits(self, expense_id, rows):
+        conn = database.connect(self.db_path)
+        try:
+            split_service.set_splits(conn, expense_id, rows)
+        finally:
+            conn.close()
+
     def test_link_relink_unlink_historical_refund(self):
         refund_id = str(self.imported_refund["id"])
         first_expense_id = str(self.first_expense["id"])
@@ -180,6 +195,91 @@ class RefundLinkCliTests(unittest.TestCase):
         )
         self.assertEqual(result, 2)
         self.assertIn("只能解除退款记录的关联", error)
+
+    def test_refund_cli_previews_then_requires_yes_in_noninteractive_mode(self):
+        help_output = StringIO()
+        with redirect_stdout(help_output), self.assertRaises(SystemExit):
+            cli_main(["transaction", "refund", "--help"])
+        self.assertIn("非交互模式须指定", help_output.getvalue())
+
+        result, output, _ = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "25.00", "--date", "2026-01-12",
+        )
+
+        self.assertEqual(result, 0)
+        self.assertIn("退款登记预览", output)
+        self.assertIn("增加 25.00 元", output)
+        self.assertIn("按下列分配抵扣原消费月份（2026-01）的净支出", output)
+        self.assertIn("请加 --yes 确认登记", output)
+        self.assertEqual(Ledger(self.db_path).refund_detail(self.first_expense["id"])["linked_refunds"], [])
+
+        with patch("pocket_ledger.cli.sys.stdin", StringIO("")), patch(
+            "builtins.input", side_effect=AssertionError("--yes must not prompt")
+        ):
+            result, output, _ = self.run_cli(
+                "transaction", "refund", str(self.first_expense["id"]),
+                "--amount", "25.00", "--date", "2026-01-12", "--yes",
+            )
+
+        self.assertEqual(result, 0)
+        self.assertIn("已登记已到账", output)
+        self.assertEqual(len(Ledger(self.db_path).refund_detail(self.first_expense["id"])["linked_refunds"]), 1)
+
+        result, output, error = self.run_cli(
+            "transaction", "refund", str(self.second_expense["id"]),
+            "--amount", "10.00", "--date", "2026-01-12", "--pending", "--yes",
+        )
+        self.assertEqual(result, 0, error)
+        self.assertIn("待退款不改变原消费月份（2026-01）的净支出", output)
+
+    def test_refund_cli_confirms_interactively(self):
+        with patch("pocket_ledger.cli.sys.stdin", _InteractiveInput("确认\n")):
+            result, output, _ = self.run_cli(
+                "transaction", "refund", str(self.second_expense["id"]),
+                "--amount", "10.00", "--date", "2026-01-12",
+            )
+
+        self.assertEqual(result, 0)
+        self.assertIn("确认登记这笔退款", output)
+        self.assertIn("已登记已到账", output)
+        self.assertEqual(len(Ledger(self.db_path).refund_detail(self.second_expense["id"])["linked_refunds"]), 1)
+
+    def test_split_refund_cli_requires_and_previews_category_allocations(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+
+        result, _, error = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "20.00", "--date", "2026-01-12", "--yes",
+        )
+        self.assertEqual(result, 2)
+        self.assertIn("拆分消费退款须使用 --item", error)
+
+        result, output, error = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "20.00", "--date", "2026-01-12",
+            "--item", "食品=12.00", "--item", "家电=8.00", "--yes",
+        )
+        self.assertEqual(result, 0, error)
+        self.assertIn("食品  12.00 元", output)
+        self.assertIn("家电  8.00 元", output)
+        summary = Ledger(self.db_path).summary("2026-01")
+        categories = {item["category"]: item for item in summary["categories"]}
+        self.assertEqual(categories["食品"]["refund_cents"], 1200)
+        self.assertEqual(categories["家电"]["refund_cents"], 800)
+
+    def test_unsplit_refund_rejects_category_allocations(self):
+        result, _, error = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "20.00", "--date", "2026-01-12",
+            "--item", "食品=20.00", "--yes",
+        )
+
+        self.assertEqual(result, 2)
+        self.assertIn("原消费未拆分", error)
 
 
 if __name__ == "__main__":

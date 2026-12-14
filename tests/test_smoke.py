@@ -48,6 +48,8 @@ class CliHelpSmokeTest(unittest.TestCase):
                 self.assertIn("--to-account 转入账户编号", result.stdout)
             if command == ("split-set", "--help"):
                 self.assertIn("拆分明细，可重复填写", result.stdout)
+                self.assertIn("仅支出，至少两项，每项为正且合计须等于原支出", result.stdout)
+                self.assertIn("金额单位为元，最多两位小数", result.stdout)
 
 
 class RecurringBillsSmokeTest(unittest.TestCase):
