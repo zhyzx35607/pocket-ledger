@@ -655,7 +655,7 @@ def print_refund_detail(detail: dict) -> None:
     )
     for refund in detail.get("linked_refunds", []):
         print(
-            f"到账退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
+            f"已到账退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
             f"{_money(refund['amount_cents'])}"
         )
     for refund in detail.get("pending_refunds", []):

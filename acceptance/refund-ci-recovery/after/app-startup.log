@@ -1,0 +1,14 @@
+启动命令: /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger
+POCKET_LEDGER_DB=/data/factory-tmp/auto-20261214-pocket-ledger-refund-ci-recovery/pocket-ledger-app-startup-kkto404v/ledger.sqlite3
+POCKET_LEDGER_PORT=44977
+GET / -> 200（首页内容正确）
+GET /static/refund-links-ui.js -> 200（静态资源可加载）
+GET /api/transactions -> 200（初始为空）
+GET /api/summary?month=2026-12 -> 200（初始汇总正确）
+POST /api/import（创建一笔消费和一笔退款） -> 201
+创建后 /api/transactions 与 /api/summary 均正确
+关联退款后 /api/summary 净支出正确
+使用同一数据库重启无参数 CLI
+重启后 /api/transactions 关联与 /api/summary 汇总保持一致
+验收通过：消费 shopping-expense、退款 shopping-refund 已创建、关联并持久化。
+临时数据库、服务进程和端口资源已清理。

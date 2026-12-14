@@ -1,0 +1,7 @@
+Step: 银行流水与账本核对及恢复端到端冒烟
+Command:
+python3 scripts/smoke_statement_reconciliation.py
+
+银行流水核对冒烟通过：字段映射和收支金额解析正确，匹配候选支持日期差两天，账本独有和疑似重复提示正确；确认补记一笔后重启恢复成功，未选流水未写入账本。
+
+=== exit code: 0 ===

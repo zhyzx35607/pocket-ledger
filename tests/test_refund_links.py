@@ -261,6 +261,39 @@ class RefundLinkCliTests(unittest.TestCase):
         self.assertIn("已登记已到账", output)
         self.assertEqual(len(Ledger(self.db_path).refund_detail(self.second_expense["id"])["linked_refunds"]), 1)
 
+    def test_detail_labels_each_received_refund_and_keeps_pending_separate(self):
+        ledger = Ledger(self.db_path)
+        expense_id = self.first_expense["id"]
+        first = ledger.register_refund(expense_id, 2000, date="2026-02-01")
+        second = ledger.register_refund(expense_id, 3000, date="2026-03-01")
+        pending = ledger.register_refund(
+            expense_id, 1000, date="2026-03-02", pending=True
+        )
+
+        for transaction_id in (expense_id, first["id"]):
+            with self.subTest(transaction_id=transaction_id):
+                result, output, error = self.run_cli(
+                    "transaction", "detail", str(transaction_id)
+                )
+                self.assertEqual(result, 0, error)
+                lines = output.splitlines()
+                self.assertEqual(
+                    [line for line in lines if line.startswith("已到账退款 #")],
+                    [
+                        f"已到账退款 #{first['id']}｜2026-02-01｜第一笔消费退款｜20.00 元",
+                        f"已到账退款 #{second['id']}｜2026-03-01｜第一笔消费退款｜30.00 元",
+                    ],
+                )
+                self.assertIn(
+                    f"待退款 #{pending['id']}｜2026-03-02｜第一笔消费退款｜10.00 元",
+                    lines,
+                )
+                self.assertIn(
+                    "原金额 100.00 元｜已到账 50.00 元｜待退款 10.00 元｜"
+                    "实际支出 50.00 元｜还可登记 40.00 元",
+                    lines,
+                )
+
     def test_split_refund_cli_requires_and_previews_category_allocations(self):
         self.set_splits(self.first_expense["id"], [
             {"category": "食品", "amount_cents": 6000},
@@ -418,6 +451,17 @@ class RefundLinkCliTests(unittest.TestCase):
             for item in ledger.summary("2026-01")["categories"]
         }
         self.assertEqual(categories["宠物"]["refund_cents"] + categories["娱乐"]["refund_cents"], 0)
+
+    def test_unsplit_refunds_persist_inferred_allocations(self):
+        for amount_cents, pending in ((2000, False), (3000, False), (1000, True)):
+            with self.subTest(amount_cents=amount_cents, pending=pending):
+                refund = Ledger(self.db_path).register_refund(
+                    self.first_expense["id"], amount_cents,
+                    date="2026-02-01", pending=pending,
+                )
+                self.assertEqual(
+                    self.refund_allocations(refund["id"]), [("家电", amount_cents)]
+                )
 
     def test_unsplit_refund_rejects_category_allocations(self):
         result, _, error = self.run_cli(

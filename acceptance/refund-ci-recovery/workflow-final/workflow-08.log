@@ -1,0 +1,8 @@
+Step: 已安装分类预算页面资源检查
+Command:
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.category_budgets_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+
+
+=== exit code: 0 ===

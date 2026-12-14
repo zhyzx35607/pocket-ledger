@@ -96,6 +96,7 @@ def main() -> None:
             "--amount", "1.25",
             "--date", FIRST_REFUND_DATE,
             "--description", REFUND_DESCRIPTIONS[0],
+            "--yes",
         )
         first_refund_match = re.search(r"已登记已到账 #(\d+)", first_refund_output)
         assert first_refund_match, first_refund_output
@@ -107,6 +108,7 @@ def main() -> None:
             "--amount", "0.75",
             "--date", SECOND_REFUND_DATE,
             "--description", REFUND_DESCRIPTIONS[1],
+            "--yes",
         )
         second_refund_match = re.search(r"已登记已到账 #(\d+)", second_refund_output)
         assert second_refund_match, second_refund_output
@@ -127,6 +129,7 @@ def main() -> None:
             "--amount", "4.50",
             "--date", FULL_REFUND_DATE,
             "--description", REFUND_DESCRIPTIONS[2],
+            "--yes",
         )
         full_refund_match = re.search(r"已登记已到账 #(\d+)", full_refund_output)
         assert full_refund_match, full_refund_output
@@ -134,13 +137,13 @@ def main() -> None:
 
         first_expense_detail = run_cli(db_path, "transaction", "detail", expense_id)
         assert f"原消费 #{expense_id}｜{EXPENSE_DATE}｜{DESCRIPTION}｜4.50 元｜{CATEGORY}" in first_expense_detail
-        assert f"到账退款 #{first_refund_id}｜{FIRST_REFUND_DATE}｜{REFUND_DESCRIPTIONS[0]}｜1.25 元" in first_expense_detail
-        assert f"到账退款 #{second_refund_id}｜{SECOND_REFUND_DATE}｜{REFUND_DESCRIPTIONS[1]}｜0.75 元" in first_expense_detail
+        assert f"已到账退款 #{first_refund_id}｜{FIRST_REFUND_DATE}｜{REFUND_DESCRIPTIONS[0]}｜1.25 元" in first_expense_detail
+        assert f"已到账退款 #{second_refund_id}｜{SECOND_REFUND_DATE}｜{REFUND_DESCRIPTIONS[1]}｜0.75 元" in first_expense_detail
         assert "原金额 4.50 元｜已到账 2.00 元｜待退款 0.00 元｜实际支出 2.50 元｜还可登记 2.50 元" in first_expense_detail
 
         second_expense_detail = run_cli(db_path, "transaction", "detail", full_refund_id)
         assert f"原消费 #{second_expense_id}｜{SECOND_EXPENSE_DATE}｜{DESCRIPTION}｜4.50 元｜{CATEGORY}" in second_expense_detail
-        assert f"到账退款 #{full_refund_id}｜{FULL_REFUND_DATE}｜{REFUND_DESCRIPTIONS[2]}｜4.50 元" in second_expense_detail
+        assert f"已到账退款 #{full_refund_id}｜{FULL_REFUND_DATE}｜{REFUND_DESCRIPTIONS[2]}｜4.50 元" in second_expense_detail
         assert "原金额 4.50 元｜已到账 4.50 元｜待退款 0.00 元｜实际支出 0.00 元｜还可登记 0.00 元" in second_expense_detail
 
         expense_month_summary = run_cli(

@@ -1,0 +1,14 @@
+Step: 已安装 CLI 账户转账演示
+Command:
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+
+已创建账户 #1：日常现金，余额 1,000.00 元
+已创建账户 #2：银行卡，余额 100.00 元
+已记录转账 #1：日常现金 → 银行卡，200.00 元
+演示账本：/tmp/pocket-ledger-ci-green-final.JMcIxn/runner-temp/account-transfer-demo.sqlite3
+#1 日常现金｜余额 800.00 元
+#2 银行卡｜余额 300.00 元
+#1 2026-12-14｜日常现金 → 银行卡｜200.00 元｜转入本月备用金
+
+=== exit code: 0 ===

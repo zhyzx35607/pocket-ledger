@@ -1,0 +1,7 @@
+Step: 主账本退款关联端到端冒烟
+Command:
+python3 scripts/smoke_refund_ledger.py
+
+退款冒烟通过：300 元跨月消费，80 元和 40 元分次到账，25 元待退款；重启后关联保留，修改后净支出为 170 元。
+
+=== exit code: 0 ===

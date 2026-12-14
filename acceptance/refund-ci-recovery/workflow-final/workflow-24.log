@@ -1,0 +1,7 @@
+Step: 每日收支月历端到端冒烟
+Command:
+python3 scripts/smoke_spending_calendar.py
+
+月历冒烟通过：2026-11、2026-12，已核对拆分、跨月退款、固定账单排除、原交易详情与逐日 CSV。
+
+=== exit code: 0 ===

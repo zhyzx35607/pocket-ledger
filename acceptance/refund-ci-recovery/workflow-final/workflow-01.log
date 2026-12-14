@@ -1,0 +1,23 @@
+Step: 安装账本 CLI
+Command:
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing /data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: pocket-ledger
+  Building wheel for pocket-ledger (pyproject.toml): started
+  Building wheel for pocket-ledger (pyproject.toml): finished with status 'done'
+  Created wheel for pocket-ledger: filename=pocket_ledger-0.1.0-py3-none-any.whl size=232637 sha256=fd69474f9beaa7306de2f339cfacb9dff87f0e390f0d9b3aca8d9ccc59673353
+  Stored in directory: /tmp/pocket-ledger-ci-green-final.JMcIxn/pip-cache/wheels/0f/96/9f/19241a5db23559039c5c9b3357aa78a7654dd84df236e651df
+Successfully built pocket-ledger
+Installing collected packages: pocket-ledger
+Successfully installed pocket-ledger-0.1.0
+
+=== exit code: 0 ===

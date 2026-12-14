@@ -1,0 +1,24 @@
+test_partial_received_and_pending_refunds_survive_restart_and_edit (tests.test_refund_links.MainLedgerRefundTests.test_partial_received_and_pending_refunds_survive_restart_and_edit) ... ok
+test_detail_labels_each_received_refund_and_keeps_pending_separate (tests.test_refund_links.RefundLinkCliTests.test_detail_labels_each_received_refund_and_keeps_pending_separate) ... ok
+test_edit_relink_and_unlink_do_not_reuse_stale_allocations (tests.test_refund_links.RefundLinkCliTests.test_edit_relink_and_unlink_do_not_reuse_stale_allocations) ... ok
+test_link_rejects_over_refund_and_unlink_rejects_non_refund (tests.test_refund_links.RefundLinkCliTests.test_link_rejects_over_refund_and_unlink_rejects_non_refund) ... ok
+test_link_relink_unlink_historical_refund (tests.test_refund_links.RefundLinkCliTests.test_link_relink_unlink_historical_refund) ... ok
+test_refund_allocations_follow_order_and_survive_restart_in_all_summaries (tests.test_refund_links.RefundLinkCliTests.test_refund_allocations_follow_order_and_survive_restart_in_all_summaries) ... ok
+test_refund_cli_confirms_interactively (tests.test_refund_links.RefundLinkCliTests.test_refund_cli_confirms_interactively) ... ok
+test_refund_cli_previews_then_requires_yes_in_noninteractive_mode (tests.test_refund_links.RefundLinkCliTests.test_refund_cli_previews_then_requires_yes_in_noninteractive_mode) ... ok
+test_split_refund_cli_preserves_explicit_non_proportional_allocations (tests.test_refund_links.RefundLinkCliTests.test_split_refund_cli_preserves_explicit_non_proportional_allocations) ... ok
+test_split_refund_cli_requires_and_previews_category_allocations (tests.test_refund_links.RefundLinkCliTests.test_split_refund_cli_requires_and_previews_category_allocations) ... ok
+test_split_refund_rejects_category_allocation_over_original_split (tests.test_refund_links.RefundLinkCliTests.test_split_refund_rejects_category_allocation_over_original_split) ... ok
+test_unsplit_refund_rejects_category_allocations (tests.test_refund_links.RefundLinkCliTests.test_unsplit_refund_rejects_category_allocations) ... ok
+test_unsplit_refunds_persist_inferred_allocations (tests.test_refund_links.RefundLinkCliTests.test_unsplit_refunds_persist_inferred_allocations) ... ok
+test_candidates_show_actual_refunds_and_allow_relinking_current_refund (tests.test_refund_links.RefundLinksTests.test_candidates_show_actual_refunds_and_allow_relinking_current_refund) ... ok
+test_cross_month_cashflow_and_original_month_consumption (tests.test_refund_links.RefundLinksTests.test_cross_month_cashflow_and_original_month_consumption) ... ok
+test_split_refund_uses_original_split_categories (tests.test_refund_links.RefundLinksTests.test_split_refund_uses_original_split_categories) ... ok
+test_two_partial_refunds_cap_and_unlink (tests.test_refund_links.RefundLinksTests.test_two_partial_refunds_cap_and_unlink) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 2.913s
+
+OK
+
+exit=0

@@ -1,0 +1,8 @@
+Step: 已安装 CLI 与网页账户转账端到端冒烟
+Command:
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
+
+已安装 CLI、网页账户转账与历史账本兼容冒烟通过
+
+=== exit code: 0 ===

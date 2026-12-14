@@ -1,0 +1,15 @@
+Step: 固定账单网页与命令行冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_bills.py
+
+test_create_list_pay_and_update_monthly_expense (test_recurring_generation.RecurringGenerationSmokeTest.test_create_list_pay_and_update_monthly_expense) ... ok
+test_create_edit_view_and_pay_updates_monthly_expense (test_recurring_web_smoke.RecurringWebSmokeTest.test_create_edit_view_and_pay_updates_monthly_expense) ... ok
+test_paused_bill_is_excluded_from_due_lists (test_recurring_web_smoke.RecurringWebSmokeTest.test_paused_bill_is_excluded_from_due_lists) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.785s
+
+OK
+
+=== exit code: 0 ===

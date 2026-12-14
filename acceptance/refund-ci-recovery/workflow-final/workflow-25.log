@@ -1,0 +1,8 @@
+Step: 年度收支分类汇总与 CSV 导出端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_annual_summary.py
+
+年度汇总冒烟通过：年度收支、餐饮筛选、拆分来源金额与 CLI/网页 CSV 一致；跨年到账及待退款归属正确。
+
+=== exit code: 0 ===

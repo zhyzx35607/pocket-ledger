@@ -579,11 +579,15 @@ class Ledger:
             normalized_allocations = self._normalize_refund_allocations(
                 allocations, amount_cents
             )
+            category = str(expense["category"] or UNCATEGORIZED)
             if normalized_allocations:
                 self._validate_refund_allocation_limits(
                     db, expense_id, normalized_allocations
                 )
-            category = str(expense["category"] or UNCATEGORIZED)
+            elif not db.execute(
+                "SELECT 1 FROM splits WHERE transaction_id = ?", (expense_id,)
+            ).fetchone():
+                normalized_allocations = [(category, amount_cents)]
             if not description:
                 description = f"{expense['description']}退款"
             if account_id is None:
