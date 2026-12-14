@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 from pathlib import Path
@@ -22,6 +24,7 @@ MAPPING = {
     "amount": "交易金额（元）",
     "description": "交易对方",
     "category": "分类名称",
+    "note": "自定义备注",
     "type": "交易类型",
     "account": "账户名称",
 }
@@ -94,11 +97,30 @@ def _accounts(base: str) -> list[dict]:
 
 def main() -> int:
     original = SOURCE.read_bytes()
-    csv_text = original.decode("utf-8")
-    failed_csv_text = csv_text.rstrip("\r\n") + "\n" + (
-        "无效日期,2026-12-15,扫码支付,示例错误行,-12.34,演示银行卡,支出,其他,"
-        "20261215120000006\n"
-    )
+    source_reader = csv.DictReader(io.StringIO(original.decode("utf-8"), newline=""))
+    fieldnames = [*source_reader.fieldnames, "自定义备注"]
+    rows = list(source_reader)
+    for row, note in zip(
+        rows, ("咖啡账单备注", "通勤账单备注", "工资账单备注", "采购账单备注", "退款账单备注"),
+    ):
+        row["自定义备注"] = note
+    rows.append({
+        "交易日期": "无效日期",
+        "交易时间": "2026-12-15 12:00:00",
+        "交易摘要": "扫码支付",
+        "交易对方": "示例错误行",
+        "交易金额（元）": "-12.34",
+        "账户名称": "演示银行卡",
+        "交易类型": "支出",
+        "分类名称": "其他",
+        "银行流水号": "20261215120000006",
+        "自定义备注": "失败行备注",
+    })
+    csv_output = io.StringIO(newline="")
+    writer = csv.DictWriter(csv_output, fieldnames=fieldnames, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    failed_csv_text = csv_output.getvalue()
     payload = {
         "csv_text": failed_csv_text,
         "filename": SOURCE.name,
@@ -112,15 +134,16 @@ def main() -> int:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
 
-    with tempfile.TemporaryDirectory(prefix=".smoke-import-", dir=ROOT) as folder:
+    with tempfile.TemporaryDirectory(prefix="smoke-import-") as folder:
         db_path = Path(folder) / "ledger.sqlite3"
         server, base = _start_server(db_path, env)
         try:
             page = _request(base + "/import-transactions")
             assert "保存这组字段映射" in page and "确认导入账本" in page
+            assert 'id="map-note"' in page
             app = _request(base + "/import-static/app.js")
             assert "/api/import-transactions/preview" in app
-            assert "rowOverrides" in app and "downloadFailures" in app
+            assert "rowOverrides" in app and "downloadFailures" in app and "note: $('map-note')" in app
             meta = _request(base + "/api/import-transactions/meta")
             assert meta["saved_mappings"] == []
 
@@ -144,6 +167,7 @@ def main() -> int:
             assert rows[0]["date"] == "2026-12-02"
             assert rows[0]["amount_cents"] == -2850 and rows[0]["category"] == "餐饮"
             assert rows[0]["description"] == "巷口咖啡"
+            assert rows[0]["note"] == "咖啡账单备注"
             assert rows[0]["account_id"] == account_id and rows[0]["account_name"] == "演示银行卡"
             assert rows[2]["amount_cents"] == 860000 and rows[2]["category"] == "工资"
             assert rows[4]["amount_cents"] == 1800 and rows[4]["kind"] == "refund"
@@ -182,6 +206,8 @@ def main() -> int:
             assert len(dashboard["transactions"]) == 6
             imported = next(item for item in dashboard["transactions"] if item["description"] == "邻里超市")
             assert imported["category"] == "家庭用品" and imported["note"] == override["note"]
+            coffee = next(item for item in dashboard["transactions"] if item["description"] == "巷口咖啡")
+            assert coffee["note"] == "咖啡账单备注"
             categories = {item["category"]: item for item in summary["categories"]}
             assert categories["家庭用品"]["net_expense_cents"] == 12840
             assert categories["既有分类"]["net_expense_cents"] == 500

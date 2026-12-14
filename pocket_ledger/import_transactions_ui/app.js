@@ -3,7 +3,7 @@
   const state = { file: null, csvText: '', headers: [], preview: null, previewPayload: null, lastResult: null, accounts: [], categories: [] };
   const selectors = {
     date: $('map-date'), amount: $('map-amount'), description: $('map-description'),
-    account: $('map-account'), category: $('map-category'),
+    account: $('map-account'), category: $('map-category'), note: $('map-note'),
   };
   let noticeTimer;
 
@@ -123,8 +123,9 @@
       select.replaceChildren();
       if (field === 'category') select.add(new Option('不指定（导入后使用未分类）', ''));
       if (field === 'account') select.add(new Option('不从 CSV 读取', ''));
+      if (field === 'note') select.add(new Option('不从 CSV 读取备注', ''));
       headers.forEach((header, index) => select.add(new Option(header || `第 ${index + 1} 列`, header)));
-      const picked = mapping?.[field] || suggestHeader(field, headers);
+      const picked = mapping && field in mapping ? (mapping[field] || '') : suggestHeader(field, headers);
       if ([...select.options].some((option) => option.value === picked)) select.value = picked;
       else if (field !== 'category' && select.options.length) select.selectedIndex = 0;
     }
@@ -141,6 +142,7 @@
       description: /商户|摘要|说明|描述|对方|商品|merchant|description|payee|交易名称/i,
       account: /账户|账号|卡号|account/i,
       category: /分类|category/i,
+      note: /备注|附言|note|memo/i,
     };
     return headers.find((header) => patterns[field].test(header)) || '';
   }

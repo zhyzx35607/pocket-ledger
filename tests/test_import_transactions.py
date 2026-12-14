@@ -111,6 +111,78 @@ class TestImportSafetyAndOverrides(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_income_and_refund_with_same_details_can_coexist(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,类型\n"
+            "2026-12-02,同一家商户,12.00,收入\n"
+            "2026-12-02,同一家商户,12.00,退款\n"
+            "2026-12-02,同一家商户,12.00,收入\n"
+            "2026-12-02,同一家商户,12.00,退款\n",
+            encoding="utf-8",
+        )
+
+        preview = preview_csv(db_path, source)
+
+        self.assertEqual(preview["summary"], {"total": 4, "ready": 2, "duplicates": 2, "errors": 0})
+        self.assertEqual([row["status"] for row in preview["rows"]], ["ready", "ready", "duplicate", "duplicate"])
+        result = commit_import(db_path, preview)
+        self.assertEqual(result["imported"], 2)
+        self.assertEqual(result["duplicates"], 2)
+        self.assertEqual(result["errors"], [])
+        saved = Ledger(db_path).transactions(month="2026-12")
+        self.assertEqual(sorted((row["kind"], row["amount_cents"]) for row in saved), [("income", 1200), ("refund", 1200)])
+
+    def test_existing_income_or_refund_does_not_duplicate_other_kind(self) -> None:
+        source = self.tmp_path / "bank.csv"
+        for existing_kind, new_kind in (("income", "refund"), ("refund", "income")):
+            with self.subTest(existing_kind=existing_kind):
+                db_path = self.tmp_path / f"{existing_kind}.sqlite3"
+                ledger = Ledger(db_path)
+                ledger.add_transaction("2026-12-02", "同一家商户", 1200, kind=existing_kind)
+                source.write_text(
+                    f"date,description,amount,kind\n2026-12-02,同一家商户,12.00,{new_kind}\n",
+                    encoding="utf-8",
+                )
+
+                preview = preview_csv(db_path, source)
+
+                self.assertEqual(preview["summary"], {"total": 1, "ready": 1, "duplicates": 0, "errors": 0})
+                result = commit_import(db_path, preview)
+                self.assertEqual(result["imported"], 1)
+                self.assertEqual(result["duplicates"], 0)
+                self.assertEqual(result["errors"], [])
+                self.assertEqual(sorted(row["kind"] for row in ledger.transactions()), ["income", "refund"])
+
+    def test_repeated_preview_and_commit_do_not_create_batches(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,类型\n"
+            "2026-12-02,同一家商户,12.00,收入\n"
+            "2026-12-02,同一家商户,12.00,退款\n",
+            encoding="utf-8",
+        )
+        preview = preview_csv(db_path, source)
+        first_result = commit_import(db_path, preview)
+        self.assertEqual(first_result["imported"], 2)
+        self.assertIsNotNone(first_result["batch_id"])
+        before_transactions = Ledger(db_path).transactions()
+
+        repeated_preview = preview_csv(db_path, source)
+
+        self.assertEqual(repeated_preview["summary"], {"total": 2, "ready": 0, "duplicates": 2, "errors": 0})
+        for report in (repeated_preview, preview):
+            with self.subTest(original_preview=report is preview):
+                self.assertEqual(commit_import(db_path, report), {
+                    "imported": 0, "duplicates": 2, "errors": [], "batch_id": None,
+                })
+                self.assertEqual(Ledger(db_path).transactions(), before_transactions)
+                with sqlite3.connect(db_path) as db:
+                    self.assertEqual(db.execute("SELECT id FROM import_batches").fetchall(), [(first_result["batch_id"],)])
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch_transactions").fetchone()[0], 2)
+
     def test_cancelled_preview_preserves_existing_transactions_and_account_balance(self) -> None:
         from pocket_ledger.account_transfers.service import Ledger as AccountLedger
 

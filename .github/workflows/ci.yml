@@ -59,6 +59,8 @@ jobs:
         run: python3 scripts/smoke_shared_expenses.py
       - name: 银行 CSV 导入与网页预览端到端冒烟
         run: python3 scripts/smoke_import_transactions.py
+      - name: 银行 CSV 导入 CLI 预览、确认与去重冒烟
+        run: python3 scripts/smoke_csv_import.py
       - name: 银行流水与账本核对及恢复端到端冒烟
         run: python3 scripts/smoke_statement_reconciliation.py
       - name: 已安装 CLI 账户转账演示
