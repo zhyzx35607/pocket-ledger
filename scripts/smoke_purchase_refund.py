@@ -15,7 +15,6 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI_OVERRIDE = shlex.split(os.environ.get("POCKET_LEDGER_CLI", ""))
 CLI: list[str] = []
 
 PURCHASE_DATE = "2026-04-15"
@@ -30,9 +29,6 @@ INSTALLMENT_DESCRIPTION = "食品采购"
 
 
 def install_cli(temp_dir: Path) -> list[str]:
-    if CLI_OVERRIDE:
-        return CLI_OVERRIDE
-
     venv_path = temp_dir / "venv"
     venv_python = venv_path / "bin" / "python"
     cli_path = venv_path / "bin" / "pocket-ledger"
@@ -141,7 +137,9 @@ def open_readonly(db_path: Path) -> sqlite3.Connection:
 
 def ledger_snapshot(
     db_path: Path,
-) -> tuple[list[tuple], list[tuple], list[tuple], list[tuple], list[tuple]]:
+) -> tuple[
+    list[tuple], list[tuple], list[tuple], list[tuple], list[tuple], list[tuple]
+]:
     """Read ledger records before and after a rejected refund without opening a write connection."""
     with closing(open_readonly(db_path)) as connection:
         transactions = [
@@ -177,7 +175,14 @@ def ledger_snapshot(
                 "SELECT refund_id, expense_id FROM refund_links ORDER BY refund_id"
             )
         ]
-    return transactions, accounts, splits, allocations, links
+        budgets = [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT month, category, amount_cents, active FROM budgets "
+                "ORDER BY month, category"
+            )
+        ]
+    return transactions, accounts, splits, allocations, links, budgets
 
 
 def audit_allocations(
@@ -302,8 +307,8 @@ def audit_purchase_records(
         f"消费或到账退款交易记录错误：{transaction_rows!r}",
     )
     require(
-        int(account["opening_balance_cents"]) + account_transactions == 24_000,
-        "只读账本账户总额应为 240.00 元",
+        int(account["opening_balance_cents"]) + account_transactions == 31_500,
+        "只读账本账户总额应为 315.00 元",
     )
     balance_cents = int(account["opening_balance_cents"]) + account_transactions
     net_balance_decrease_cents = int(account["opening_balance_cents"]) - balance_cents
@@ -312,17 +317,17 @@ def audit_purchase_records(
         f"只读账本分类净支出应为日用品 60.00、食品 200.00 元，实际为 {category_net_rows!r}",
     )
     require(
-        ordinary_income_cents == 0,
-        f"只读账本普通收入应保持 0.00 元，实际为 {ordinary_income_cents} 分",
+        ordinary_income_cents == 7_500,
+        f"只读账本普通收入应为 75.00 元，实际为 {ordinary_income_cents} 分",
     )
     require(
         refund_cents == 4_000,
         f"只读账本到账退款应为 40.00 元，实际为 {refund_cents} 分",
     )
     print(
-        "只读 SQLite 对账通过：账户余额 240.00 元，较开户余额减少 "
+        "只读 SQLite 对账通过：账户余额 315.00 元，较开户余额减少 "
         f"{net_balance_decrease_cents / 100:.2f} 元；分类净支出为食品 200.00 元、"
-        "日用品 60.00 元；普通收入 0.00 元，到账退款 40.00 元。",
+        "日用品 60.00 元；普通收入 75.00 元，到账退款 40.00 元。",
         flush=True,
     )
 
@@ -385,7 +390,15 @@ def main() -> None:
             "--item", "日用品=40.00", "--yes",
         ).stdout
         refund_id = transaction_id(refund_output, "已登记已到账")
-        check_account_balance(db_path, account_id, "240.00")
+
+        income_output = run_cli(
+            db_path,
+            "transaction", "add", "--date", FIRST_REFUND_DATE,
+            "--description", "工资收入验收", "--amount", "75.00",
+            "--category", "工资", "--account", str(account_id),
+        ).stdout
+        transaction_id(income_output, "已记录真实交易")
+        check_account_balance(db_path, account_id, "315.00")
 
         purchase_month = run_cli(
             db_path, "transaction", "summary", "--month", PURCHASE_DATE[:7]
@@ -435,8 +448,8 @@ def main() -> None:
         ).stdout
         contains(
             refund_month,
-            "普通收入 0.00 元｜到账退款 40.00 元｜总支出 0.00 元｜净现金流 40.00 元",
-            "退款到账月份应单独计入现金流，不应计入普通收入",
+            "普通收入 75.00 元｜到账退款 40.00 元｜总支出 0.00 元｜净现金流 115.00 元",
+            "退款到账月份应与普通收入分列并分别计入现金流",
         )
 
         audit_purchase_records(
@@ -467,7 +480,7 @@ def main() -> None:
             ledger_snapshot(db_path) == before_rejected_refund,
             "超额分类退款被拒后，交易、拆分、退款分配或关联记录发生变化",
         )
-        check_account_balance(db_path, account_id, "240.00")
+        check_account_balance(db_path, account_id, "315.00")
 
         installment_purchase_output = run_cli(
             db_path,
@@ -536,7 +549,7 @@ def main() -> None:
                 final_installment_id: (("食品", 3_000),),
             },
         )
-        check_account_balance(db_path, account_id, "240.00")
+        check_account_balance(db_path, account_id, "315.00")
 
     print("购买退款冒烟通过：分类分配、超额拒绝、跨月分期、全额结清和独立 CLI 进程持久化均正确。")
 

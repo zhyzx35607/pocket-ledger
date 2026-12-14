@@ -152,6 +152,20 @@ class RefundLinkCliTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def refund_allocations(self, refund_id):
+        conn = database.connect(self.db_path)
+        try:
+            return [
+                (row["category"], row["amount_cents"])
+                for row in conn.execute(
+                    "SELECT category, amount_cents FROM refund_allocations "
+                    "WHERE refund_id = ? ORDER BY position",
+                    (refund_id,),
+                )
+            ]
+        finally:
+            conn.close()
+
     def test_link_relink_unlink_historical_refund(self):
         refund_id = str(self.imported_refund["id"])
         first_expense_id = str(self.first_expense["id"])
@@ -270,6 +284,77 @@ class RefundLinkCliTests(unittest.TestCase):
         categories = {item["category"]: item for item in summary["categories"]}
         self.assertEqual(categories["食品"]["refund_cents"], 1200)
         self.assertEqual(categories["家电"]["refund_cents"], 800)
+        refund = Ledger(self.db_path).refund_detail(self.first_expense["id"])["linked_refunds"][0]
+        self.assertEqual(
+            self.refund_allocations(refund["id"]),
+            [("食品", 1200), ("家电", 800)],
+        )
+
+    def test_split_refund_rejects_category_allocation_over_original_split(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+
+        result, _, error = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "20.00", "--date", "2026-01-12",
+            "--item", "食品=20.00", "--yes",
+        )
+
+        self.assertEqual(result, 2)
+        self.assertIn("分类退款不能超过原消费该分类金额", error)
+        detail = Ledger(self.db_path).refund_detail(self.first_expense["id"])
+        self.assertEqual(detail["linked_refunds"], [])
+
+    def test_edit_relink_and_unlink_do_not_reuse_stale_allocations(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+        self.set_splits(self.second_expense["id"], [
+            {"category": "宠物", "amount_cents": 3000},
+            {"category": "娱乐", "amount_cents": 2000},
+        ])
+        ledger = Ledger(self.db_path)
+        refund = ledger.register_refund(
+            self.first_expense["id"], 2000, date="2026-01-12",
+            allocations=[
+                {"category": "食品", "amount_cents": 1500},
+                {"category": "家电", "amount_cents": 500},
+            ],
+        )
+
+        ledger.update_refund(refund["id"], amount_cents=1000)
+        after_edit_allocations = self.refund_allocations(refund["id"])
+        self.assertTrue(
+            not after_edit_allocations
+            or sum(amount for _, amount in after_edit_allocations) == 1000
+        )
+        categories = {
+            item["category"]: item
+            for item in ledger.summary("2026-01")["categories"]
+        }
+        self.assertEqual(categories["食品"]["refund_cents"] + categories["家電"]["refund_cents"], 1000)
+
+        ledger.link_refund(refund["id"], self.second_expense["id"])
+        categories = {
+            item["category"]: item
+            for item in ledger.summary("2026-01")["categories"]
+        }
+        self.assertEqual(categories["食品"]["refund_cents"], 0)
+        self.assertEqual(categories["家电"]["refund_cents"], 0)
+        self.assertEqual(categories["宠物"]["refund_cents"] + categories["娱乐"]["refund_cents"], 1000)
+        self.assertNotIn("食品", {category for category, _ in self.refund_allocations(refund["id"])})
+        self.assertNotIn("家电", {category for category, _ in self.refund_allocations(refund["id"])})
+
+        ledger.unlink_refund(refund["id"])
+        self.assertEqual(self.refund_allocations(refund["id"]), [])
+        categories = {
+            item["category"]: item
+            for item in ledger.summary("2026-01")["categories"]
+        }
+        self.assertEqual(categories["宠物"]["refund_cents"] + categories["娱乐"]["refund_cents"], 0)
 
     def test_unsplit_refund_rejects_category_allocations(self):
         result, _, error = self.run_cli(

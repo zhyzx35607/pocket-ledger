@@ -177,6 +177,16 @@ class Ledger:
                 expense_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS refund_links_expense_id_idx ON refund_links(expense_id);
+            CREATE TABLE IF NOT EXISTS refund_allocations (
+                id INTEGER PRIMARY KEY,
+                refund_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+                category TEXT NOT NULL,
+                amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+                position INTEGER NOT NULL,
+                UNIQUE (refund_id, category)
+            );
+            CREATE INDEX IF NOT EXISTS refund_allocations_refund_id_idx
+                ON refund_allocations(refund_id, position);
             CREATE TABLE IF NOT EXISTS reimbursable_expenses (
                 expense_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
                 purpose TEXT NOT NULL
@@ -539,6 +549,7 @@ class Ledger:
         account_id: int | None = None,
         *,
         tx_date: str | date | None = None,
+        allocations: Iterable[Mapping[str, object]] | None = None,
     ) -> dict[str, object]:
         """从原支出直接登记到账或待到账退款，并在同一事务内建立关联。"""
         expense_id = self._id(expense_id)
@@ -565,6 +576,13 @@ class Ledger:
             ).fetchone()
             if expense is None or expense["kind"] != "expense":
                 raise ValueError("退款只能关联到支出记录")
+            normalized_allocations = self._normalize_refund_allocations(
+                allocations, amount_cents
+            )
+            if normalized_allocations:
+                self._validate_refund_allocation_limits(
+                    db, expense_id, normalized_allocations
+                )
             category = str(expense["category"] or UNCATEGORIZED)
             if not description:
                 description = f"{expense['description']}退款"
@@ -589,6 +607,15 @@ class Ledger:
                 "INSERT INTO refund_links(refund_id, expense_id) VALUES (?, ?)",
                 (refund_id, expense_id),
             )
+            if normalized_allocations:
+                db.executemany(
+                    "INSERT INTO refund_allocations(refund_id, category, amount_cents, position) "
+                    "VALUES (?, ?, ?, ?)",
+                    [
+                        (refund_id, item_category, item_amount, position)
+                        for position, (item_category, item_amount) in enumerate(normalized_allocations)
+                    ],
+                )
         return {
             "id": refund_id,
             "date": transaction_date,
@@ -649,6 +676,7 @@ class Ledger:
                 "UPDATE transactions SET date = ?, description = ?, amount_cents = ?, kind = ? WHERE id = ?",
                 (new_date, new_description, amount, new_kind, refund_id),
             )
+            db.execute("DELETE FROM refund_allocations WHERE refund_id = ?", (refund_id,))
             transactions, links = self._refund_state(db)
             calculate_refund_link(transactions, links, str(refund_id), str(target_expense_id))
             db.execute(
@@ -904,6 +932,7 @@ class Ledger:
                 "ON CONFLICT(refund_id) DO UPDATE SET expense_id = excluded.expense_id",
                 (refund_id, expense_id),
             )
+            db.execute("DELETE FROM refund_allocations WHERE refund_id = ?", (refund_id,))
         return {"refund_id": refund_id, "expense_id": expense_id}
 
     def unlink_refund(self, refund_id: int | str) -> bool:
@@ -911,7 +940,113 @@ class Ledger:
         refund_id = self._id(refund_id)
         with self._connection() as db:
             cursor = db.execute("DELETE FROM refund_links WHERE refund_id = ?", (refund_id,))
+            db.execute("DELETE FROM refund_allocations WHERE refund_id = ?", (refund_id,))
             return bool(cursor.rowcount)
+
+    @staticmethod
+    def _normalize_refund_allocations(
+        allocations: Iterable[Mapping[str, object]] | None,
+        amount_cents: int,
+    ) -> list[tuple[str, int]] | None:
+        if allocations is None:
+            return None
+        normalized: list[tuple[str, int]] = []
+        categories: set[str] = set()
+        for item in allocations:
+            if not isinstance(item, Mapping):
+                raise ValueError("退款分类分配格式无效")
+            raw_category = item.get("category")
+            category = raw_category.strip() if isinstance(raw_category, str) else ""
+            item_amount = item.get("amount_cents")
+            if not category:
+                raise ValueError("退款分类不能为空")
+            if category in categories:
+                raise ValueError("退款分类不能重复")
+            if (
+                isinstance(item_amount, bool)
+                or not isinstance(item_amount, int)
+                or item_amount <= 0
+            ):
+                raise ValueError("退款分类金额须为大于零的整数分")
+            categories.add(category)
+            normalized.append((category, item_amount))
+        if not normalized:
+            return None
+        if sum(item_amount for _, item_amount in normalized) != amount_cents:
+            raise ValueError("退款分类分配金额之和须与退款金额相等")
+        return normalized
+
+    @staticmethod
+    def _validate_refund_allocation_limits(
+        db: sqlite3.Connection,
+        expense_id: int,
+        allocations: list[tuple[str, int]],
+    ) -> None:
+        split_rows = db.execute(
+            "SELECT category, amount_cents FROM splits WHERE transaction_id = ? ORDER BY position, id",
+            (expense_id,),
+        ).fetchall()
+        if not split_rows:
+            raise ValueError("原消费未拆分，不能指定退款分类分配")
+        split_amounts: dict[str, int] = {}
+        for row in split_rows:
+            category = str(row["category"] or UNCATEGORIZED)
+            split_amounts[category] = split_amounts.get(category, 0) + int(row["amount_cents"])
+        for category, _ in allocations:
+            if category not in split_amounts:
+                raise ValueError("退款分类必须属于原消费拆分分类")
+
+        transactions, links = Ledger._refund_state(db)
+        by_id = {str(item["id"]): item for item in transactions}
+        linked_refund_ids = {
+            str(link["refund_id"])
+            for link in links
+            if str(link["expense_id"]) == str(expense_id)
+        }
+        source_transactions = [
+            item
+            for item in transactions
+            if str(item["id"]) == str(expense_id) or str(item["id"]) in linked_refund_ids
+        ]
+        source_links = [
+            link for link in links if str(link["refund_id"]) in linked_refund_ids
+        ]
+        source_splits = [
+            {
+                "transaction_id": expense_id,
+                "category": str(row["category"] or UNCATEGORIZED),
+                "amount_cents": int(row["amount_cents"]),
+            }
+            for row in split_rows
+        ]
+        if linked_refund_ids:
+            placeholders = ",".join("?" for _ in linked_refund_ids)
+            allocation_rows = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                    f"WHERE refund_id IN ({placeholders}) ORDER BY refund_id, position",
+                    tuple(sorted(int(refund_id) for refund_id in linked_refund_ids)),
+                )
+            ]
+        else:
+            allocation_rows = []
+        source_expense = by_id[str(expense_id)]
+        prior_summary = calculate_refund_summary(
+            source_transactions,
+            source_links,
+            str(source_expense["date"])[:7],
+            source_splits,
+            allocation_rows,
+        )
+        used_by_category = {
+            str(item["category"]): int(item["refund_cents"])
+            + int(item["pending_refund_cents"])
+            for item in prior_summary["categories"]
+        }
+        for category, amount in allocations:
+            if used_by_category.get(category, 0) + amount > split_amounts[category]:
+                raise ValueError("分类退款不能超过原消费该分类金额")
 
     def refund_candidates(self, refund_id: int | str, query: str = "") -> list[dict[str, object]]:
         """搜索可关联的支出，并给出已退金额和剩余金额。"""
