@@ -27,6 +27,12 @@ def _money(cents: int) -> str:
     return f"¥{whole:,}.{remainder:02d}"
 
 
+def _signed_money(cents: int) -> str:
+    if cents == 0:
+        return _money(0)
+    return f"{'+' if cents > 0 else '-'}{_money(abs(cents))}"
+
+
 def _input_money(cents: int) -> str:
     whole, remainder = divmod(cents, 100)
     return f"{whole}.{remainder:02d}"
@@ -122,7 +128,12 @@ def run_split_command(args, db_path: str | Path) -> int:
                 if items is None:
                     return 0
             refund_note = _linked_refund_note(conn, args.transaction_id)
-            _show_split_preview(transaction, items)
+            difference = _show_split_preview(transaction, items)
+            if difference:
+                raise ValueError(
+                    "拆分金额合计与原支出金额不符，"
+                    f"差额（合计－原支出）：{_signed_money(difference)}；未写入账本"
+                )
             if refund_note:
                 print(refund_note)
             else:
@@ -178,8 +189,9 @@ def _prompt_split_items(transaction, existing) -> list[dict[str, object]] | None
             print(f"输入无效：{error}")
 
 
-def _show_split_preview(transaction, items: list[dict[str, object]]) -> None:
+def _show_split_preview(transaction, items: list[dict[str, object]]) -> int:
     total_cents = sum(int(item["amount_cents"]) for item in items)
+    difference = total_cents - int(transaction["amount_cents"])
     print("拆分预览：")
     print(f"  交易编号：{transaction['id']}")
     print(f"  日期：{transaction['date']}")
@@ -191,6 +203,8 @@ def _show_split_preview(transaction, items: list[dict[str, object]]) -> None:
         note = f"（{item['note']}）" if item["note"] else ""
         print(f"    {item['category']}  {_money(int(item['amount_cents']))}{note}")
     print(f"合计：{_money(total_cents)} / 原支出：{_money(transaction['amount_cents'])}")
+    print(f"差额（合计－原支出）：{_signed_money(difference)}")
+    return difference
 
 
 def _confirm_split() -> bool:
