@@ -267,6 +267,28 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         self.assertEqual(budgets["交通"]["spent_cents"], 2500)
         self.assertEqual(budgets["家庭支出"]["spent_cents"], 0)
 
+    def test_linked_refunds_reduce_original_month_budget_but_pending_refunds_do_not(self):
+        ledger = Ledger(self.db)
+        ledger.set_budget("2099-02", "餐饮", 150)
+        ledger.set_budget("2099-03", "餐饮", 100)
+        february_expense = ledger.add_transaction(
+            "2099-02-20", "二月聚餐", -10000, "餐饮",
+        )
+        ledger.register_refund(
+            february_expense["id"], 2500, date="2099-03-02",
+        )
+        ledger.register_refund(
+            february_expense["id"], 1000, date="2099-03-03", pending=True,
+        )
+        ledger.add_transaction("2099-03-04", "三月午餐", -4000, "餐饮")
+
+        february_budget = ledger.budgets("2099-02")[0]
+        march_budget = ledger.budgets("2099-03")[0]
+        self.assertEqual(february_budget["spent_cents"], 7500)
+        self.assertEqual(february_budget["remaining_cents"], 7500)
+        self.assertEqual(march_budget["spent_cents"], 4000)
+        self.assertEqual(march_budget["remaining_cents"], 6000)
+
 
 if __name__ == "__main__":
     unittest.main()
