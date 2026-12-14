@@ -90,6 +90,10 @@ jobs:
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_transaction_templates.py
+      - name: 模板交易关联跨月退款端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            bash scripts/smoke_linked_refund.sh
       - name: 月度现金流预测端到端冒烟
         run: python3 scripts/smoke_cashflow_forecast.py
       - name: 账本功能与网页冒烟测试

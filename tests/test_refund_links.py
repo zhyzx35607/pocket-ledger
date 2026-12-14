@@ -1,9 +1,12 @@
 """少量退款金额核心回归测试。"""
 
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
+from pocket_ledger.__main__ import main as cli_main
 from pocket_ledger.refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
 from pocket_ledger.store import Ledger, parse_money
 
@@ -105,6 +108,78 @@ class MainLedgerRefundTests(unittest.TestCase):
             reopened.update_refund(second["id"], amount_cents=parse_money("50"))
             self.assertEqual(reopened.summary("2026-11")["consumption"]["net_expense_cents"], 17000)
             self.assertEqual(reopened.summary("2026-12")["cashflow"]["refund_cents"], 13000)
+
+
+class RefundLinkCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "ledger.sqlite3"
+        ledger = Ledger(self.db_path)
+        self.first_expense = ledger.add_transaction(
+            "2026-01-03", "第一笔消费", -10000, "家电"
+        )
+        self.second_expense = ledger.add_transaction(
+            "2026-01-05", "第二笔消费", -5000, "家电"
+        )
+        self.imported_refund = ledger.add_transaction(
+            "2026-01-10", "导入的退款", 4000, "退款", kind="refund"
+        )
+        self.excessive_refund = ledger.add_transaction(
+            "2026-01-11", "超额退款", 7000, "退款", kind="refund"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_cli(self, *args):
+        stdout, stderr = StringIO(), StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            result = cli_main([*args, "--db", str(self.db_path)])
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_link_relink_unlink_historical_refund(self):
+        refund_id = str(self.imported_refund["id"])
+        first_expense_id = str(self.first_expense["id"])
+        second_expense_id = str(self.second_expense["id"])
+
+        result, output, _ = self.run_cli(
+            "transaction", "refund-link", refund_id, first_expense_id
+        )
+        self.assertEqual(result, 0)
+        self.assertIn(f"已关联退款 #{refund_id} 与原消费 #{first_expense_id}", output)
+        self.assertEqual(
+            Ledger(self.db_path).summary("2026-01")["consumption"]["net_expense_cents"],
+            11000,
+        )
+
+        result, output, _ = self.run_cli(
+            "transaction", "refund-link", refund_id, second_expense_id
+        )
+        self.assertEqual(result, 0)
+        self.assertIn(f"原消费 #{second_expense_id}", output)
+        self.assertEqual(
+            Ledger(self.db_path).refund_detail(refund_id)["linked_expense"]["id"],
+            int(second_expense_id),
+        )
+
+        result, output, _ = self.run_cli("transaction", "refund-unlink", refund_id)
+        self.assertEqual(result, 0)
+        self.assertIn(f"已解除退款 #{refund_id} 与原消费 #{second_expense_id} 的关联", output)
+        self.assertIsNone(Ledger(self.db_path).refund_detail(refund_id)["linked_expense"])
+
+    def test_link_rejects_over_refund_and_unlink_rejects_non_refund(self):
+        result, _, error = self.run_cli(
+            "transaction", "refund-link",
+            str(self.excessive_refund["id"]), str(self.second_expense["id"]),
+        )
+        self.assertEqual(result, 2)
+        self.assertIn("累计退款不能超过原支出金额", error)
+
+        result, _, error = self.run_cli(
+            "transaction", "refund-unlink", str(self.first_expense["id"])
+        )
+        self.assertEqual(result, 2)
+        self.assertIn("只能解除退款记录的关联", error)
 
 
 if __name__ == "__main__":

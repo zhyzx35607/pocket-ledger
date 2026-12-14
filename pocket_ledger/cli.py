@@ -187,6 +187,13 @@ def add_recurring_commands(commands):
     refund_tx.add_argument("--description", default="", help="退款说明；省略时按原消费生成")
     refund_tx.add_argument("--pending", action="store_true", help="登记尚未到账的待退款，不计入现金流或抵扣实际支出")
     _db_option(refund_tx)
+    link_refund_tx = actions.add_parser("refund-link", help="将已导入的退款关联到原消费")
+    link_refund_tx.add_argument("refund_id", type=int, metavar="退款编号", help="已导入的退款交易编号")
+    link_refund_tx.add_argument("expense_id", type=int, metavar="原消费编号", help="原支出交易编号")
+    _db_option(link_refund_tx)
+    unlink_refund_tx = actions.add_parser("refund-unlink", help="解除已导入退款与原消费的关联")
+    unlink_refund_tx.add_argument("refund_id", type=int, metavar="退款编号", help="退款交易编号")
+    _db_option(unlink_refund_tx)
     edit_refund = actions.add_parser("refund-edit", help="修改退款金额、日期、说明或到账状态")
     edit_refund.add_argument("id", type=int, metavar="退款编号", help="退款记录编号")
     edit_refund.add_argument("--amount", type=_cents, help="修改后的退款金额（元），填写正数")
@@ -590,6 +597,26 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             state = "待退款" if refund.get("status") == "pending" else "已到账"
             print(f"已登记{state} #{refund['id']}：{_money(refund['amount_cents'])}，原消费 #{args.expense_id}")
             print_refund_detail(ledger.refund_detail(refund["id"]))
+        elif args.transaction_action == "refund-link":
+            ledger = TransactionLedger(db_path)
+            ledger.link_refund(args.refund_id, args.expense_id)
+            print(f"已关联退款 #{args.refund_id} 与原消费 #{args.expense_id}")
+            print_refund_detail(ledger.refund_detail(args.refund_id))
+        elif args.transaction_action == "refund-unlink":
+            ledger = TransactionLedger(db_path)
+            detail = ledger.refund_detail(args.refund_id)
+            refund = detail["transaction"]
+            if refund["kind"] not in ("refund", "refund_pending"):
+                raise ValueError("只能解除退款记录的关联")
+            expense = detail.get("linked_expense")
+            if ledger.unlink_refund(args.refund_id):
+                if expense is not None:
+                    print(f"已解除退款 #{args.refund_id} 与原消费 #{expense['id']} 的关联")
+                else:
+                    print(f"已解除退款 #{args.refund_id} 的原消费关联")
+                print_refund_detail(ledger.refund_detail(args.refund_id))
+            else:
+                print(f"退款 #{args.refund_id} 当前未关联原消费")
         elif args.transaction_action == "refund-edit":
             changes = {
                 "amount_cents": args.amount,
