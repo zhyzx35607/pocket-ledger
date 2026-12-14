@@ -78,7 +78,7 @@ assert_contains "$CATEGORY｜预算 1,000.00 元｜已用 300.00 元｜剩余 70
 run_cli transaction summary --month "$JANUARY"
 assert_contains "原额 300.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 300.00 元"
 
-run_cli transaction refund "$EXPENSE_ID" --amount 50 --date 2099-02-02 --description "二月退款"
+run_cli transaction refund "$EXPENSE_ID" --amount 50 --date 2099-02-02 --description "二月退款" --yes
 REFUND_ID="$(extract_id '已登记已到账 #([0-9]+)' "退款")"
 assert_contains "原金额 300.00 元｜已到账 50.00 元｜待退款 0.00 元｜实际支出 250.00 元"
 
