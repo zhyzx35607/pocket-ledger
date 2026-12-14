@@ -192,17 +192,17 @@ def _canonical_mapping(headers: list[str], mapping: dict[str, Any] | None) -> di
 
 def _duplicate_exists(
     db: sqlite3.Connection, tx_date: str, description: str, amount_cents: int,
-    account_id: int | None = None,
+    kind: str, account_id: int | None = None,
 ) -> bool:
     if account_id is None:
         candidates = db.execute(
-            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ?",
-            (tx_date, amount_cents),
+            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ? AND kind = ?",
+            (tx_date, amount_cents, kind),
         )
     else:
         candidates = db.execute(
-            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ? AND account_id = ?",
-            (tx_date, amount_cents, account_id),
+            "SELECT description FROM transactions WHERE date = ? AND amount_cents = ? AND kind = ? AND account_id = ?",
+            (tx_date, amount_cents, kind, account_id),
         )
     return any(row["description"].casefold() == description.casefold() for row in candidates)
 
@@ -315,7 +315,7 @@ def preview_import(
     parsed_date_format = _normalized_date_format(date_format)
     decimal_separator, thousands_separator = _amount_separators(decimal_separator, thousands_separator)
     report_rows: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, int, int | None]] = set()
+    seen: set[tuple[str, str, int, str, int | None]] = set()
     with _database(db_path) as db:
         accounts_by_name, accounts_by_id = _account_rows(db)
         if default_account_id in (None, ""):
@@ -382,8 +382,8 @@ def preview_import(
                 result.update(status="error", error=str(exc))
                 report_rows.append(result)
                 continue
-            signature = (tx_date, description.casefold(), amount_cents, account_id)
-            duplicate = signature in seen or _duplicate_exists(db, tx_date, description, amount_cents, account_id)
+            signature = (tx_date, description.casefold(), amount_cents, kind, account_id)
+            duplicate = signature in seen or _duplicate_exists(db, tx_date, description, amount_cents, kind, account_id)
             seen.add(signature)
             result.update(
                 status="duplicate" if duplicate else "ready",
@@ -492,6 +492,7 @@ def commit_import(
                 tx_date = _parse_date(str(row["date"]))
                 description = str(row["description"]).strip()
                 amount_cents = int(row["amount_cents"])
+                kind = row.get("kind", "expense")
                 raw_account_id = row.get("account_id")
                 account_id = int(raw_account_id) if raw_account_id not in (None, "") else None
                 changes = overrides.get(int(row.get("line_number", -1)), {})
@@ -501,19 +502,19 @@ def commit_import(
                     "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
                 ).fetchone():
                     raise ValueError(f"找不到账户：{account_id}")
-                if _duplicate_exists(db, tx_date, description, amount_cents, account_id):
+                if _duplicate_exists(db, tx_date, description, amount_cents, kind, account_id):
                     duplicates += 1
                     continue
                 fingerprint = "\x1f".join((tx_date, description.casefold(), str(amount_cents)))
                 if account_id is not None:
                     fingerprint += f"\x1faccount:{account_id}"
-                if row.get("kind") == "refund":
+                if kind == "refund":
                     fingerprint += "\x1frefund"
                 source_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
                 cursor = db.execute(
                     "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name, kind, account_id, note) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (tx_date, description, amount_cents, category, source_hash, filename, row.get("kind", "expense"), account_id, note),
+                    (tx_date, description, amount_cents, category, source_hash, filename, kind, account_id, note),
                 )
                 if cursor.rowcount:
                     if not has_batch:
