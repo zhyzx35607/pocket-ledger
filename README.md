@@ -596,7 +596,7 @@ pocket-ledger transaction refund-unlink 退款编号 --db "$demo_db"
 
 ## 把一笔超市消费拆到多个分类
 
-拆分只改变支出的分类归属，不会新增交易。下面在全新演示账本中记录一笔 120 元超市消费，再拆成食品 70 元、日用品 30 元和个护用品 20 元。交易金额始终是原始的 120 元，账户余额只减少一次；月度现金流也仍将它作为一笔 120 元支出。
+拆分只改变支出的分类归属，不会新增交易。下面在全新演示账本中记录一笔 128.50 元超市消费，再拆成食品 88.50 元和日用品 40.00 元。交易金额始终是原始的 128.50 元，账户余额只减少一次；月度现金流也仍将它作为一笔 128.50 元支出。
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-splits-XXXXXX.sqlite3")"
@@ -604,24 +604,43 @@ demo_date="$(date +%F)"
 demo_month="$(date +%Y-%m)"
 pocket-ledger account add --name "日常账户" --opening-balance 500 --db "$demo_db"
 pocket-ledger transaction add --date "$demo_date" --description "超市购物" \
-  --amount -120 --category "超市购物" --account 1 --db "$demo_db"
-pocket-ledger split-set 1 \
-  --item "食品=70:蔬菜、水果和牛奶" \
-  --item "日用品=30:清洁用品" \
-  --item "个护用品=20:洗护用品" --db "$demo_db"
+  --amount -128.50 --category "超市购物" --account 1 --db "$demo_db"
+pocket-ledger budget set --month "$demo_month" --category 食品 --amount 100 --db "$demo_db"
+pocket-ledger budget set --month "$demo_month" --category 日用品 --amount 50 --db "$demo_db"
+pocket-ledger transaction summary --month "$demo_month" --db "$demo_db"
+pocket-ledger budget --month "$demo_month" --db "$demo_db"
+pocket-ledger split-set 1 --db "$demo_db"
 pocket-ledger splits 1 --db "$demo_db"
 pocket-ledger transaction summary --month "$demo_month" --db "$demo_db"
+pocket-ledger budget --month "$demo_month" --db "$demo_db"
 pocket-ledger transaction list --db "$demo_db"
 pocket-ledger account list --db "$demo_db"
 ```
 
-`splits` 显示三项合计 120 元；月度摘要按食品、日用品和个护用品分别统计 70 元、30 元和 20 元，交易列表保留“超市购物”原交易的 120 元金额，账户余额为 380 元。拆分至少包含两个分类，各项金额之和必须等于原支出；`split-set` 可再次提交新的分类和金额以修改拆分，`split-undo 1` 可删除拆分并恢复原分类。也可在网页核对本月分类统计：
+拆分前，月度摘要仍将 128.50 元计入原分类“超市购物”；食品和日用品预算的已用金额均为 0 元，余额分别为 100 元和 50 元。省略 `--item` 时，命令会先显示交易和现有拆分（如有），再进入交互录入。按提示逐项输入以下内容，空行结束录入后会显示拆分预览：
+
+```text
+食品=88.50:蔬菜、水果和牛奶
+日用品=40.00:清洁用品
+
+确认
+```
+
+在预览确认提示中输入“确认”才会保存；输入其他内容会取消，账本不变。需要脚本化操作时，重复传入 `--item` 并同时指定 `--yes`，例如：
+
+```bash
+pocket-ledger split-set 1 \
+  --item '食品=88.50:蔬菜、水果和牛奶' \
+  --item '日用品=40.00:清洁用品' --yes --db "$demo_db"
+```
+
+`splits` 显示两项合计 128.50 元；拆分后月度摘要按食品和日用品分别统计 88.50 元和 40.00 元，两个分类预算分别已用 88.50 元和 40.00 元（剩余 11.50 元和 10.00 元）。交易列表保留“超市购物”原交易的 128.50 元金额，账户余额为 371.50 元，现金流也只记录一笔 128.50 元支出。拆分至少包含两个分类，各项金额之和必须等于原支出；`split-set` 可再次提交新的分类和金额以修改拆分，`split-undo 1` 可删除拆分并恢复原分类。也可在网页核对本月分类统计：
 
 ```bash
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000>，分类支出应分别为食品 70 元、日用品 30 元、个护用品 20 元；本月支出仍为 120 元，账户余额仍为 380 元。网页新增交易时，在首页点击“记录一笔收支”，选择“支出”并填写原始总额，再点“按分类拆分”，逐行填写分类与分摊金额；表单会实时显示拆分合计，金额总和必须等于原始支出，保存后分类统计和预算随即更新。交易列表中的总额和账户余额仍按原交易计算一次。编辑已有交易时，在交易列表点击该笔交易的“详情”，即可查看各分类金额与待分配金额，修改分摊行后点“保存拆分”；也可以撤销拆分以恢复原分类。关联退款仍按原支出记录一次：退款在实际到账月份计入现金流；对消费分类的抵扣按各分摊金额比例分配，不会额外创建分摊退款或重复计入总额。
+打开 <http://127.0.0.1:8000>，分类支出应分别为食品 88.50 元、日用品 40.00 元；本月支出仍为 128.50 元，账户余额仍为 371.50 元。网页新增交易时，在首页点击“记录一笔收支”，选择“支出”并填写原始总额，再点“按分类拆分”，逐行填写分类与分摊金额；表单会实时显示拆分合计，金额总和必须等于原始支出，保存后分类统计和预算随即更新。交易列表中的总额和账户余额仍按原交易计算一次。编辑已有交易时，在交易列表点击该笔交易的“详情”，即可查看各分类金额与待分配金额，修改分摊行后点“保存拆分”；也可以撤销拆分以恢复原分类。退款处理沿用现有规则：退款在实际到账月份计入现金流；对消费分类的抵扣按各分摊金额比例分配，不会额外创建分摊退款或重复计入总额。
 
 ## 检查与验收
 
@@ -629,6 +648,12 @@ pocket-ledger serve --db "$demo_db"
 
 ```bash
 python3 scripts/smoke_transaction_splits.py
+```
+
+在安装项目并将命令行工具加入 `PATH` 后，运行主 CLI 的拆分交互冒烟流程。它使用临时账本核对未拆分预算、空输入取消、拆分与预算进度、修改拆分及撤销后的分类和预算恢复；也可通过 `POCKET_LEDGER_CLI` 指定已安装的 CLI 路径：
+
+```bash
+python3 scripts/smoke_split_expense.py
 ```
 
 运行精简的拆分金额与账本口径测试：

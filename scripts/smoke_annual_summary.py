@@ -111,7 +111,7 @@ def main() -> None:
         match = re.search(r"#(\d+)", split_output)
         assert match, split_output
         expense_id = match.group(1)
-        run_cli(db, "split-set", expense_id, "--item", "办公=0.01", "--item", "餐饮=0.02")
+        run_cli(db, "split-set", expense_id, "--item", "办公=0.01", "--item", "餐饮=0.02", "--yes")
         run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-03")
         run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-04", "--pending")
 

@@ -106,6 +106,7 @@ def cli_items_args(transaction_id: int) -> list[str]:
     args = ["split-set", str(transaction_id)]
     for category, amount, note in SPLITS:
         args.extend(("--item", f"{category}={amount}:{note}"))
+    args.append("--yes")
     return args
 
 
