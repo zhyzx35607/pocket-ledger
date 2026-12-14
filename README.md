@@ -2,6 +2,8 @@
 
 口袋账本是一款本地优先的个人收支记录与分析工具。可管理现金和银行卡账户，记录账户转账与日常收支；也可以导入 CSV、关联退款、拆分交易分类、按月设置分类预算、跟踪储蓄目标，并管理房租、水电、订阅等周期账单及固定收入。首页与账单页面会展示未来预计收支，用户确认账期和实付金额后，付款才会作为真实交易写入账本。应用不连接银行或自动付款，所有数据保存在本机 SQLite 数据库中。
 
+本文中的账目名称、日期和金额均为虚构示例，不代表真实个人账目。
+
 ## 功能亮点
 
 - 通过 CSV 导入向导批量导入银行或支付平台账单；预览字段映射、金额方向、重复行和分类后写入交易，并可撤销整批导入。
@@ -79,6 +81,12 @@ pocket-ledger transaction template delete 1 --db "$demo_db"
 
 ```bash
 python3 scripts/smoke_transaction_templates.py
+```
+
+运行模板记账、两笔部分退款、全额退款与跨月统计的端到端冒烟流程，核对原消费金额不变、退款抵扣原消费月份、现金流归到账月份及新进程读取后的数据：
+
+```bash
+bash scripts/smoke_linked_refund.sh
 ```
 
 ## 交易小票和付款凭证
@@ -546,6 +554,8 @@ pocket-ledger serve --db "$reconcile_db"
 
 ## 登记退款和待退款
 
+本节示例中的账目名称、日期和金额均为虚构，仅用于演示。
+
 在网页打开原消费详情，可登记已到账的全部或部分退款，也可登记尚未到账的待退款。退款记录始终关联原消费；详情会同时列出原金额、每笔到账记录、待退款记录、已退款、实际支出和还可登记金额。一个消费可分多次退款，登记或修改后统计会立即更新。
 
 命令行也可从原消费编号登记退款。下面用独立账本记录 2026 年 11 月的 300 元消费，分两次收到 80 元和 40 元退款，再记录 50 元待退款：
@@ -562,7 +572,7 @@ pocket-ledger transaction summary --month 2026-11 --db "$demo_db"
 pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 ```
 
-11 月的现金流支出为 300 元、到账退款为 80 元，净现金流为 -220 元；消费统计原额 300 元、已退款 120 元、待退款 50 元、实际支出 180 元。12 月现金流记录实际到账的 40 元退款，净现金流为 40 元；这笔退款仍抵扣 11 月消费，12 月消费不变。待退款尚未到账，不进入任何月份的现金流，也不会提前降低实际支出。若待退款已到账，请用 `pocket-ledger transaction refund-edit 退款编号 --status received --date 实际到账日期 --db "$demo_db"` 更新原记录；不要重复登记一笔退款。详情编号可以填原消费编号或任一退款编号。
+11 月的现金流支出为 300 元、到账退款为 80 元，净现金流为 -220 元；这笔消费归入“服饰”分类，消费统计原额 300 元、已退款 120 元、待退款 50 元，分类实际支出为 180 元。12 月现金流记录实际到账的 40 元退款，净现金流为 40 元；这 40 元仍抵扣 11 月“服饰”分类，不计入 12 月消费支出。待退款尚未到账，不进入任何月份的现金流，也不会提前降低 11 月分类实际支出。若待退款已到账，请用 `pocket-ledger transaction refund-edit 退款编号 --status received --date 实际到账日期 --db "$demo_db"` 更新原记录；不要重复登记一笔退款。详情编号可以填原消费编号或任一退款编号。
 
 退款抵扣归原消费发生月份，现金流按退款实际到账月份计算，页面会标明跨月退款所关联的消费月份。普通收入与退款流入分别统计；待退款单独展示，既不算现金流入，也不计入已退款金额。每笔退款修改到账状态、日期或金额后，现金流、原消费月份和分类实际支出会随之重算。
 
@@ -576,6 +586,13 @@ pocket-ledger serve --db "$demo_db"
 ```
 
 打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
+
+也可在命令行中按编号关联或解除关联已导入的退款；替换下面的编号为账本中的退款和原消费编号：
+
+```bash
+pocket-ledger transaction refund-link 退款编号 原消费编号 --db "$demo_db"
+pocket-ledger transaction refund-unlink 退款编号 --db "$demo_db"
+```
 
 ## 把一笔超市消费拆到多个分类
 
@@ -687,6 +704,8 @@ python3 scripts/smoke_refund_ledger.py
 python3 scripts/smoke_transaction_splits.py
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 scripts/smoke_recurring_bills.py
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  bash scripts/smoke_linked_refund.sh
 python3 -m unittest discover -s tests -v
 POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
   python3 -m unittest discover -s tests -p 'test_smoke.py' -k test_cli_help_uses_simplified_chinese -v
