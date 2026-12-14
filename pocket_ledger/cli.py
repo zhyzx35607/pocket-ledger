@@ -228,6 +228,23 @@ def add_recurring_commands(commands):
     unlink_refund_tx = actions.add_parser("refund-unlink", help="解除已导入退款与原消费的关联")
     unlink_refund_tx.add_argument("refund_id", type=int, metavar="退款编号", help="退款交易编号")
     _db_option(unlink_refund_tx)
+    reimbursement_tx = actions.add_parser("reimbursement", help="跟踪垫付支出的报销回款")
+    reimbursement_actions = reimbursement_tx.add_subparsers(
+        dest="reimbursement_action", required=True
+    )
+    mark_reimbursement = reimbursement_actions.add_parser("mark", help="标记一笔支出为可报销")
+    mark_reimbursement.add_argument("expense_id", type=int, metavar="支出编号", help="原支出交易编号")
+    mark_reimbursement.add_argument("--purpose", required=True, help="报销用途")
+    _db_option(mark_reimbursement)
+    reimbursement_pending = reimbursement_actions.add_parser("pending", help="查看尚未全部回款的报销支出")
+    _db_option(reimbursement_pending)
+    export_reimbursements = reimbursement_actions.add_parser("export", help="导出报销跟踪 CSV")
+    export_reimbursements.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
+    _db_option(export_reimbursements)
+    link_reimbursement = reimbursement_actions.add_parser("link", help="关联已有普通收入作为报销回款")
+    link_reimbursement.add_argument("expense_id", type=int, metavar="支出编号", help="已标记报销的支出交易编号")
+    link_reimbursement.add_argument("income_id", type=int, metavar="收入编号", help="已有普通收入交易编号")
+    _db_option(link_reimbursement)
     edit_refund = actions.add_parser("refund-edit", help="修改退款金额、日期、说明或到账状态")
     edit_refund.add_argument("id", type=int, metavar="退款编号", help="退款记录编号")
     edit_refund.add_argument("--amount", type=_cents, help="修改后的退款金额（元），填写正数")
@@ -629,6 +646,22 @@ def print_refund_detail(detail: dict) -> None:
     )
 
 
+def _print_reimbursement_record(record: dict) -> None:
+    print(
+        f"原支出 #{record['expense_id']}｜{record['expense_date']}｜"
+        f"{record['expense_description']}｜用途：{record['purpose']}"
+    )
+    incomes = record["income_transactions"]
+    if incomes:
+        income_ids = "、".join(f"#{income['income_id']}" for income in incomes)
+        print(f"回款交易：{income_ids}")
+    print(
+        f"垫付 {_money(record['expense_amount_cents'])}｜"
+        f"已回款 {_money(record['linked_amount_cents'])}｜"
+        f"剩余 {_money(record['remaining_amount_cents'])}"
+    )
+
+
 def run_recurring_command(args, db_path: str | Path) -> int:
     """执行已注册的固定账单或交易命令。"""
     ledger = Ledger(db_path)
@@ -681,6 +714,33 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             for item in AccountLedger(db_path).transactions():
                 account = item["account_name"] or "未归属"
                 print(f"#{item['id']} {item['date']}｜{item['description']}｜{_money(item['amount_cents'])}｜{item['category']}｜{account}")
+        elif args.transaction_action == "reimbursement":
+            reimbursement_ledger = TransactionLedger(db_path)
+            if args.reimbursement_action == "mark":
+                record = reimbursement_ledger.mark_reimbursable(args.expense_id, args.purpose)
+                print(f"已标记支出 #{args.expense_id} 为可报销")
+                _print_reimbursement_record(record)
+            elif args.reimbursement_action == "pending":
+                records = reimbursement_ledger.list_reimbursements(pending_only=True)
+                if not records:
+                    print("暂无待回款报销支出")
+                for record in records:
+                    _print_reimbursement_record(record)
+            elif args.reimbursement_action == "export":
+                count = reimbursement_ledger.export_reimbursements_csv(args.path)
+                print(f"已导出 {count} 条报销记录至 {args.path}")
+            elif args.reimbursement_action == "link":
+                record = reimbursement_ledger.list_reimbursements(args.expense_id)
+                if not record:
+                    raise ValueError(f"找不到已标记报销的支出：{args.expense_id}")
+                linked_income_ids = {
+                    int(income["income_id"]) for income in record[0]["income_transactions"]
+                }
+                if args.income_id in linked_income_ids:
+                    raise ValueError(f"收入交易已关联此报销：{args.income_id}")
+                linked = reimbursement_ledger.link_reimbursement(args.expense_id, args.income_id)
+                print(f"已关联报销支出 #{args.expense_id} 与收入交易 #{args.income_id}")
+                _print_reimbursement_record(linked)
         elif args.transaction_action == "refund":
             ledger = TransactionLedger(db_path)
             refund = ledger.register_refund(
