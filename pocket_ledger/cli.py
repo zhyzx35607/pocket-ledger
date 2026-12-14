@@ -3,7 +3,7 @@
 import argparse
 import calendar
 import sys
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -31,6 +31,28 @@ def _money(amount_cents):
     sign = "-" if cents < 0 else ""
     cents = abs(cents)
     return f"{sign}{cents // 100:,}.{cents % 100:02d} 元"
+
+
+def _comparison_delta(amount_cents):
+    amount_cents = int(amount_cents)
+    if amount_cents > 0:
+        return f"增加 {_money(amount_cents)}"
+    if amount_cents < 0:
+        return f"减少 {_money(-amount_cents)}"
+    return "无变化"
+
+
+def _comparison_change(previous_cents, current_cents):
+    previous_cents = int(previous_cents)
+    current_cents = int(current_cents)
+    if previous_cents == 0:
+        return "新增支出" if current_cents else "无变化"
+    percentage = Decimal(current_cents - previous_cents) * 100 / previous_cents
+    if percentage > 0:
+        return f"上升 {percentage:.1f}%"
+    if percentage < 0:
+        return f"下降 {abs(percentage):.1f}%"
+    return "无变化"
 
 
 def _month_argument(value):
@@ -207,6 +229,12 @@ def add_recurring_commands(commands):
         help="月份 YYYY-MM，默认当前月；现金流按发生日期，退款抵扣归原消费月份",
     )
     _db_option(summary_tx)
+    compare_months_tx = actions.add_parser("compare-months", help="比较两个月的分类实际支出")
+    compare_months_tx.add_argument(
+        "--months", nargs=2, type=_month_argument, metavar=("基准月", "对比月"),
+        help="依次指定基准月和对比月 YYYY-MM；变化率以基准月为分母，默认上个自然月与当前月",
+    )
+    _db_option(compare_months_tx)
 
     templates = actions.add_parser("template", help="管理真实交易模板")
     template_actions = templates.add_subparsers(dest="template_action", required=True)
@@ -691,6 +719,73 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     f"实际支出 {_money(item['net_expense_cents'])}"
                 )
             _print_budget_progress(monthly_progress(db_path, month), month, db_path)
+        elif args.transaction_action == "compare-months":
+            today = date.today()
+            current_month = today.strftime("%Y-%m")
+            if args.months:
+                previous_month, comparison_month = args.months
+            else:
+                previous_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+                comparison_month = current_month
+
+            transaction_ledger = TransactionLedger(db_path)
+            previous_summary = transaction_ledger.summary(previous_month)
+            comparison_summary = transaction_ledger.summary(comparison_month)
+            previous_total = int(previous_summary["consumption"]["net_expense_cents"])
+            comparison_total = int(comparison_summary["consumption"]["net_expense_cents"])
+            print(f"月度实际支出对比（按原消费月份）：{previous_month} → {comparison_month}")
+
+            previous_categories = {
+                item["category"]: int(item["net_expense_cents"])
+                for item in previous_summary["categories"]
+            }
+            comparison_categories = {
+                item["category"]: int(item["net_expense_cents"])
+                for item in comparison_summary["categories"]
+            }
+            headers = (
+                "分类", f"{previous_month}（基准）", f"{comparison_month}（对比）",
+                "差额（对比-基准）", "变化率（相对基准月）",
+            )
+            print(" | ".join(headers))
+            print(" | ".join("-" * len(header) for header in headers))
+            print(
+                " | ".join((
+                    "总计", _money(previous_total), _money(comparison_total),
+                    _comparison_delta(comparison_total - previous_total),
+                    _comparison_change(previous_total, comparison_total),
+                ))
+            )
+
+            categories = previous_categories.keys() | comparison_categories.keys()
+            ranked_categories = sorted(
+                categories,
+                key=lambda category: (
+                    -abs(comparison_categories.get(category, 0) - previous_categories.get(category, 0)),
+                    category,
+                ),
+            )
+            for category in ranked_categories:
+                previous_amount = previous_categories.get(category, 0)
+                comparison_amount = comparison_categories.get(category, 0)
+                if previous_amount == 0 and comparison_amount == 0:
+                    continue
+                print(
+                    " | ".join((
+                        category, _money(previous_amount), _money(comparison_amount),
+                        _comparison_delta(comparison_amount - previous_amount),
+                        _comparison_change(previous_amount, comparison_amount),
+                    ))
+                )
+            month_statuses = []
+            for selected_month in (previous_month, comparison_month):
+                status = "尚未结束，数据可能不完整" if selected_month >= current_month else "已结束"
+                month_statuses.append(f"{selected_month} {status}")
+            print(f"月份状态：{'；'.join(month_statuses)}。")
+            print(
+                "口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；"
+                "拆分交易按拆分分类计入。此命令只读，不修改账本。"
+            )
         elif args.transaction_action == "template":
             template_ledger = TransactionLedger(db_path)
             if args.template_action == "save":
