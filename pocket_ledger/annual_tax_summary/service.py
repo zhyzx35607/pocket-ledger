@@ -49,6 +49,13 @@ def build_annual_summary(
                 "WHERE t.kind='expense' ORDER BY s.position,s.id"
             ).fetchall()
         ]
+        allocation_rows = [
+            dict(row)
+            for row in db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id"
+            ).fetchall()
+        ]
         refund_transactions, refund_links = ledger._refund_state(db)
 
     splits_by_id: dict[int, list[dict[str, object]]] = {}
@@ -114,7 +121,11 @@ def build_annual_summary(
     if kind != "income":
         for month in range(1, 13):
             monthly = calculate_summary(
-                refund_transactions, refund_links, f"{year:04d}-{month:02d}", split_rows,
+                refund_transactions,
+                refund_links,
+                f"{year:04d}-{month:02d}",
+                split_rows,
+                allocation_rows,
             )
             for item in monthly["categories"]:
                 name = item["category"]

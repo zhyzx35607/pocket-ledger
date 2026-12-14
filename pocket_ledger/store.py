@@ -1129,6 +1129,11 @@ class Ledger:
                    ORDER BY s.position, s.id""",
             ).fetchall()
             split_data = [dict(row) for row in split_rows]
+            allocation_rows = db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id",
+            ).fetchall()
+            allocation_data = [dict(row) for row in allocation_rows]
             month_transactions = [item for item in transactions if str(item["date"])[:7] == month]
             ordinary_income_by_category: dict[str, int] = {}
             for item in month_transactions:
@@ -1137,7 +1142,9 @@ class Ledger:
                     ordinary_income_by_category[category] = (
                         ordinary_income_by_category.get(category, 0) + int(item["amount_cents"])
                     )
-            refund_summary = calculate_refund_summary(transactions, links, month, split_data)
+            refund_summary = calculate_refund_summary(
+                transactions, links, month, split_data, allocation_data
+            )
         cashflow = refund_summary["cashflow"]
         consumption = refund_summary["consumption"]
         category_data: dict[str, dict[str, int]] = {

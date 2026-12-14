@@ -9,7 +9,9 @@ from unittest.mock import patch
 
 from pocket_ledger import database
 from pocket_ledger.__main__ import main as cli_main
+from pocket_ledger.annual_tax_summary.service import build_annual_summary
 from pocket_ledger.refund_links import calculate_summary, link_refund, search_candidates, unlink_refund
+from pocket_ledger.spending_calendar.service import month_data
 from pocket_ledger.store import Ledger, parse_money
 from pocket_ledger.transaction_splits import service as split_service
 
@@ -315,6 +317,42 @@ class RefundLinkCliTests(unittest.TestCase):
             [("食品", 500), ("家电", 1500)],
         )
 
+    def test_refund_allocations_follow_order_and_survive_restart_in_all_summaries(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+        ledger = Ledger(self.db_path)
+        ledger.register_refund(self.first_expense["id"], 2000, date="2026-01-12")
+        ledger.register_refund(
+            self.first_expense["id"],
+            2000,
+            date="2026-01-13",
+            allocations=[
+                {"category": "食品", "amount_cents": 500},
+                {"category": "家电", "amount_cents": 1500},
+            ],
+        )
+
+        reopened = Ledger(self.db_path)
+        expected_refunds = {"食品": 1700, "家电": 2300}
+        monthly = {
+            item["category"]: item["refund_cents"]
+            for item in reopened.summary("2026-01")["categories"]
+        }
+        self.assertEqual(monthly, expected_refunds)
+
+        annual = {
+            item["category"]: item["refund_cents"]
+            for item in build_annual_summary(reopened, 2026)["categories"]
+        }
+        self.assertEqual(annual, expected_refunds)
+
+        calendar = month_data(reopened, "2026-01")
+        first_day = next(item for item in calendar["days"] if item["date"] == "2026-01-03")
+        self.assertEqual(first_day["refund_cents"], 4000)
+        self.assertEqual(first_day["expense_cents"], 6000)
+
     def test_split_refund_rejects_category_allocation_over_original_split(self):
         self.set_splits(self.first_expense["id"], [
             {"category": "食品", "amount_cents": 6000},
@@ -360,7 +398,7 @@ class RefundLinkCliTests(unittest.TestCase):
             item["category"]: item
             for item in ledger.summary("2026-01")["categories"]
         }
-        self.assertEqual(categories["食品"]["refund_cents"] + categories["家電"]["refund_cents"], 1000)
+        self.assertEqual(categories["食品"]["refund_cents"] + categories["家电"]["refund_cents"], 1000)
 
         ledger.link_refund(refund["id"], self.second_expense["id"])
         categories = {

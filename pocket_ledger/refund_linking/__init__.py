@@ -149,13 +149,14 @@ def calculate_summary(
     links: Sequence[Mapping[str, Any]],
     month: str,
     splits: Sequence[Mapping[str, Any]] = (),
+    allocations: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """计算指定月份现金流和按原消费月/分类归属的净消费。
 
     月度现金流遵循退款实际到账日期。消费统计把已到账退款和待退款都归回原支出月份
     和分类；只有已到账退款会扣减净消费，待退款单独展示且不进入现金流。未关联退款
-    不会扣减消费。普通收入始终与退款分列。若提供主账本的拆分行，退款影响按原交易
-    各分类的拆分金额比例分配。
+    不会扣减消费。普通收入始终与退款分列。有效的持久化退款分类分配会优先保留，
+    其他退款按原交易拆分金额比例分配。
     """
     by_id = _transactions_by_id(transactions)
     month = str(month)
@@ -195,8 +196,8 @@ def calculate_summary(
             for category, amount in expense_categories(item).items():
                 gross_by_category[category] += amount
 
-    refunds_by_expense: dict[str, int] = defaultdict(int)
-    pending_by_expense: dict[str, int] = defaultdict(int)
+    refunds_by_expense: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    pending_by_expense: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for link in links:
         refund_transaction = by_id.get(str(link["refund_id"]))
         expense_transaction = by_id.get(str(link["expense_id"]))
@@ -208,7 +209,13 @@ def calculate_summary(
             and str(expense_transaction.get("date", ""))[:7] == month
         ):
             target = refunds_by_expense if refund_transaction.get("kind") == "refund" else pending_by_expense
-            target[str(link["expense_id"])] += int(refund_transaction["amount_cents"])
+            target[str(link["expense_id"])].append(refund_transaction)
+
+    allocations_by_refund: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    for row in allocations:
+        allocations_by_refund[str(row["refund_id"])].append(
+            (str(row.get("category") or ""), int(row["amount_cents"]))
+        )
 
     def allocate(categories: Mapping[str, int], amount: int) -> dict[str, int]:
         """用最大余数分摊整数分，类别合计始终等于实际退款额。"""
@@ -227,20 +234,54 @@ def calculate_summary(
             for index, (category, cents, _) in enumerate(shares)
         }
 
+    def allocate_refunds(
+        categories: Mapping[str, int], refunds: Sequence[Mapping[str, Any]]
+    ) -> dict[str, dict[str, int]]:
+        remaining = dict(categories)
+        result: dict[str, dict[str, int]] = {}
+        ordered_refunds = sorted(refunds, key=lambda item: (str(item.get("date", "")), str(item["id"])))
+        for refund_transaction in ordered_refunds:
+            refund_id = str(refund_transaction["id"])
+            amount = int(refund_transaction["amount_cents"])
+            explicit_rows = allocations_by_refund.get(refund_id, [])
+            explicit: dict[str, int] = {}
+            valid = bool(explicit_rows) and amount > 0
+            for category, cents in explicit_rows:
+                if cents <= 0 or category not in categories or category in explicit:
+                    valid = False
+                explicit[category] = cents
+            if sum(explicit.values()) != amount:
+                valid = False
+            if valid and all(cents <= remaining.get(category, 0) for category, cents in explicit.items()):
+                result[refund_id] = explicit
+                for category, cents in explicit.items():
+                    remaining[category] -= cents
+            else:
+                fallback = allocate(remaining, amount)
+                result[refund_id] = fallback
+                for category, cents in fallback.items():
+                    remaining[category] -= cents
+        return result
+
     refund_by_category: dict[str, int] = defaultdict(int)
     pending_by_category: dict[str, int] = defaultdict(int)
     for expense_id in refunds_by_expense.keys() | pending_by_expense.keys():
         categories = expense_categories(by_id[expense_id])
-        paid = allocate(categories, refunds_by_expense.get(expense_id, 0))
-        # 待退款按已到账后的类别余额分摊，避免分币舍入让同一类别超退。
+        paid = allocate_refunds(categories, refunds_by_expense.get(expense_id, []))
+        paid_by_category: dict[str, int] = defaultdict(int)
+        for allocation in paid.values():
+            for category, cents in allocation.items():
+                paid_by_category[category] += cents
         remaining_categories = {
-            category: amount - paid.get(category, 0)
+            category: amount - paid_by_category.get(category, 0)
             for category, amount in categories.items()
         }
-        pending = allocate(remaining_categories, pending_by_expense.get(expense_id, 0))
+        pending = allocate_refunds(remaining_categories, pending_by_expense.get(expense_id, []))
         for category in categories:
-            refund_by_category[category] += paid.get(category, 0)
-            pending_by_category[category] += pending.get(category, 0)
+            refund_by_category[category] += paid_by_category.get(category, 0)
+            pending_by_category[category] += sum(
+                allocation.get(category, 0) for allocation in pending.values()
+            )
 
     categories = []
     for category in sorted(gross_by_category):
