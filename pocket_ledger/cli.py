@@ -301,7 +301,14 @@ def add_recurring_commands(commands):
 
 def add_budget_commands(commands):
     """向统一 CLI 注册分类月预算管理和进度查询。"""
-    budget = commands.add_parser("budget", help="管理分类月预算并查看进度")
+    budget = commands.add_parser(
+        "budget",
+        help="管理分类月预算并查看进度",
+        description=(
+            "按真实交易查看分类月预算进度。已关联退款按原消费月份抵扣预算，"
+            "现金流按退款实际到账月份统计；未确认的交易模板不占预算。"
+        ),
+    )
     actions = budget.add_subparsers(dest="budget_action")
     for action, aliases, help_text, needs_amount in (
         ("set", ["create"], "新建或保存分类月预算", True),
@@ -458,7 +465,7 @@ def run_budget_command(args, db_path: str | Path) -> int:
 
         item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
         print(f"已保存 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
-        _print_budget_progress([item], month)
+        _print_budget_progress([item], month, db_path)
         return 0
     if action == "edit":
         from pocket_ledger.category_budgets.service import save_budget
@@ -468,7 +475,7 @@ def run_budget_command(args, db_path: str | Path) -> int:
             raise ValueError(f"{month} 尚未设置 {args.category} 分类预算")
         item = save_budget(db_path, month, args.category, Decimal(args.amount) / 100)
         print(f"已修改 {month} {item['category']} 月预算 {_money(item['amount_cents'])}")
-        _print_budget_progress([item], month)
+        _print_budget_progress([item], month, db_path)
         return 0
     if action in ("delete", "remove"):
         from pocket_ledger.category_budgets.service import delete_budget
@@ -487,16 +494,24 @@ def run_budget_command(args, db_path: str | Path) -> int:
         return 0
 
     progress = monthly_progress(db_path, month)
-    _print_budget_progress(progress, month)
+    _print_budget_progress(progress, month, db_path)
     return 0
 
 
-def _print_budget_progress(progress: list[dict[str, object]], month: str) -> None:
+def _print_budget_progress(
+    progress: list[dict[str, object]], month: str, db_path: str | Path
+) -> None:
     """输出一个月份内的分类预算进度和超支提示。"""
+    all_budgets = monthly_progress(db_path, month, include_inactive=True)
+    configured_categories = {str(item["category"]) for item in all_budgets}
+    inactive_categories = {
+        str(item["category"]) for item in all_budgets if not item["active"]
+    }
+    actual_categories = TransactionLedger(db_path).summary(month)["categories"]
+
     print(f"{month} 分类预算进度：")
     if not progress:
         print("暂无分类预算")
-        return
     for item in progress:
         ratio = Decimal(str(item["progress"])) * 100
         if ratio >= 100:
@@ -505,11 +520,27 @@ def _print_budget_progress(progress: list[dict[str, object]], month: str) -> Non
             state = "接近预算"
         else:
             state = "进行中"
+        if ratio > 100:
+            state = f"超支提醒｜超支金额 {_money(abs(int(item['remaining_cents'])))}"
         print(
             f"{item['category']}｜预算 {_money(item['amount_cents'])}｜"
             f"已用 {_money(item['spent_cents'])}｜剩余 {_money(item['remaining_cents'])}｜"
             f"进度 {ratio:.1f}%｜{state}"
         )
+
+    displayed_categories = {str(item["category"]) for item in progress}
+    for item in actual_categories:
+        category = str(item["category"])
+        spent_cents = int(item["net_expense_cents"])
+        if spent_cents <= 0 or category in displayed_categories:
+            continue
+        if category in inactive_categories:
+            status = "预算已停用"
+        elif category not in configured_categories:
+            status = "未设置预算"
+        else:
+            continue
+        print(f"{category}｜实际消费 {_money(spent_cents)}｜{status}")
 
 
 def print_refund_detail(detail: dict) -> None:
@@ -659,7 +690,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     f"待退款 {_money(item['pending_refund_cents'])}｜"
                     f"实际支出 {_money(item['net_expense_cents'])}"
                 )
-            _print_budget_progress(monthly_progress(db_path, month), month)
+            _print_budget_progress(monthly_progress(db_path, month), month, db_path)
         elif args.transaction_action == "template":
             template_ledger = TransactionLedger(db_path)
             if args.template_action == "save":
@@ -849,5 +880,5 @@ def run_recurring_command(args, db_path: str | Path) -> int:
         f"预计净收支 {_money(summary['projected_net_cents'])}；"
         f"已关联实际收支 {_money(summary['actual_cents'])}"
     )
-    _print_budget_progress(monthly_progress(db_path, selected_month), selected_month)
+    _print_budget_progress(monthly_progress(db_path, selected_month), selected_month, db_path)
     return 0
