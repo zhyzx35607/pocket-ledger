@@ -394,77 +394,25 @@ python3 scripts/smoke_shared_expenses.py
 
 ## 周期账单与未来收支
 
-周期账单适合记录房租、订阅、保险等固定支出，也可安排工资等固定收入。预计金额不会计入真实收支，只有确认付款后才会创建交易。命令行和网页使用同一份账本数据。以下示例用独立数据库创建月底月付、周付、年付和月薪账单，编号从 1 开始。
+固定账单适合记录房租、订阅、保险等周期支出，也可安排工资等固定收入。网页和命令行共用同一份本地账本；未确认的安排只是预计收支，不会提前写入交易或影响分类预算。
 
-网页操作时，先从首页进入“固定账单”。新增或编辑时填写名称、每期金额、账户、分类、重复频率和下次到期日；保存安排不会新增交易。到期后从本月清单打开该账单的预览，核对交易日期、实际金额、账户和分类，再明确确认生成。只有确认后，交易才会出现在交易列表及账单记录中，并更新对应月份的收支和所选账户余额。暂停的账单不会出现在待生成安排中；恢复后会按保存的周期继续显示。
+在首页进入“固定账单”（`/bills`），选择新增并填写名称、每期金额、账户、分类、频率（每周、每月或每年）和下次到期日。保存后可在账单页按月查看到期日、金额、分类及待支付、即将到期、逾期、已支付或已跳过状态；首页也会列出未来三十天的安排。修改账单可编辑这些信息；暂停后不会继续出现在未来安排中，也不能确认生成，恢复后会按原周期继续。若只需取消一期，可跳过该账期，之后需要时再重开。
 
-快速记录本月房租并查看支付前后的变化：新建账单后，`bill month` 会显示本月到期项目及状态；确认付款会生成一笔真实支出，随后月度交易摘要会反映该金额。以下命令在单独的临时账本中运行：
+账单到期后，打开该期预览，核对或调整实际交易日期、金额、账户和分类，再明确确认入账。确认后只生成一笔关联该账期的真实交易：支出以支出交易记录，收入以收入交易记录，均会出现在交易列表和账单记录中；同一期不会重复入账。确认的支出按交易日期和分类计入对应月份的分类预算，尚未确认的预计金额不计入预算。
+
+命令行也可创建、查看、暂停、恢复和确认账单，例如：
 
 ```bash
-bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本本月账单-XXXXXX")"
+bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本账单-XXXXXX")"
 today="$(date +%F)"
 month="$(date +%Y-%m)"
 pocket-ledger bill add --kind expense --name "房租" --amount 2500 \
   --category 房租 --cadence monthly --next-due "$today" --db "$bill_db"
 pocket-ledger bill month --month "$month" --db "$bill_db"
 pocket-ledger bill generate 1 --date "$today" --db "$bill_db"
-pocket-ledger bill month --month "$month" --db "$bill_db"
-pocket-ledger transaction summary --month "$month" --db "$bill_db"
-```
-
-账单详情可用 `bill edit` 修改名称、金额、周期、到期日或分类；`bill pause` 停用，`bill resume` 恢复。网页也可在“固定账单”（`/bills`）完成这些操作，并从本月清单确认付款。
-
-```bash
-demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本周期账单-XXXXXX")"
-pocket-ledger bill add --kind expense --name "每月房租" --amount 3800 \
-  --category 房租 --cadence monthly --next-due 2027-01-31 --db "$demo_db"
-pocket-ledger bill add --kind income --name "每月工资" --amount 12000 \
-  --category 工资 --cadence monthly --next-due 2027-01-05 --db "$demo_db"
-pocket-ledger bill add --kind expense --name "每周会员" --amount 35 \
-  --category 订阅 --cadence weekly --next-due 2027-01-04 --db "$demo_db"
-pocket-ledger bill add --kind expense --name "年度保险" --amount 1200 \
-  --category 保险 --cadence yearly --next-due 2027-01-15 --db "$demo_db"
-```
-
-周期支持 `weekly`（每周）、`monthly`（每月）和 `yearly`（每年）。账单金额填写正数，收入或支出的类型由 `--kind` 指定，省略时默认为 `expense`。月付或年付保留原定日；目标月份没有该日期时，该期安排在当月最后一天，后续账期恢复原定日。例如每月 31 日在二月安排为 28 日或闰年的 29 日，三月恢复为 31 日；每年 2 月 29 日在非闰年安排为 2 月 28 日。
-
-查看账单、未来三十天安排和指定月份概览。此示例从 2027 年 1 月 2 日起查看三十天，月租、四期会员费和年度保险的预计支出合计 5,140 元，月薪预计收入为 12,000 元。预计收入、预计支出与已生成的真实交易分别展示；尚未确认的预计金额不会计入实际收支。
-
-```bash
-pocket-ledger bill list --db "$demo_db"
-pocket-ledger bill month --month 2027-01 --db "$demo_db"
-pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
-pocket-ledger overview --month 2027-01 --db "$demo_db"
-```
-
-`bill month` 默认查看当前月份，也可用 `--month YYYY-MM` 指定月份。清单会逐期显示到期日、金额、分类和状态，包括待支付、即将到期、已逾期、已支付及已跳过；汇总区分待支付预计支出和已支付实际支出。确认付款后再查看 `overview`，实际交易会计入对应月份的支出或收入。
-
-可以修改名称、分类、金额、周期和下一账期，也可以停用账单（CLI 中称为暂停）。停用后该账单不再出现在未来安排中，也不能生成交易；重新启用后会继续按保存的周期安排。一次性不需付款时可跳过下一期，这不会创建真实交易；若之后需要付款，可按账期日期重开。
-
-```bash
-pocket-ledger bill edit 1 --amount 3850 --db "$demo_db"
-pocket-ledger bill skip 3 --occurrence-date 2027-01-04 --db "$demo_db"
-pocket-ledger bill upcoming --db "$demo_db"
-pocket-ledger bill reopen 3 --occurrence-date 2027-01-04 --db "$demo_db"
-pocket-ledger bill pause 2 --db "$demo_db"
-pocket-ledger bill resume 2 --db "$demo_db"
-```
-
-查看待付和逾期账期，并确认生成真实交易。`--date` 可省略，默认使用账单下次日期；`--amount` 可用于调整本期金额，账单后续周期仍按账单设置的金额计算。房租会生成负数支出，工资会生成正数收入，并自动关联账期。账单日期推进到下一周期后，同一期不能重复生成。若该期已经关联了手动录入的交易，生成命令会拒绝重复入账。
-
-```bash
-pocket-ledger bill generate 1 --date 2027-01-03 --amount 3850 --db "$demo_db"
-pocket-ledger transaction list --db "$demo_db"
-pocket-ledger overview --month 2027-01 --db "$demo_db"
-```
-
-启动网页后，首页会列出未来三十天的预计账单和逾期项；预计金额与真实收支分开展示。进入“固定账单”（`/bills`）可以新增、编辑、暂停或恢复账单，也可跳过单期并重开已跳过的账期。确认付款时，可调整实际金额和交易日期，并选择实际账户与分类。生成的交易会关联到对应账期，出现在首页真实收支及交易列表中；同一期只能关联一笔真实交易。网页与 CLI 使用同一个 `$demo_db`，可用下面的命令核对账单与付款记录：
-
-```bash
-pocket-ledger serve --db "$demo_db"
-pocket-ledger upcoming --from-date 2027-01-02 --days 30 --db "$demo_db"
-pocket-ledger transaction list --db "$demo_db"
-pocket-ledger bill history --db "$demo_db"
+pocket-ledger transaction list --db "$bill_db"
+pocket-ledger bill pause 1 --db "$bill_db"
+pocket-ledger bill resume 1 --db "$bill_db"
 ```
 
 ## 月度现金流预测
