@@ -290,6 +290,31 @@ class RefundLinkCliTests(unittest.TestCase):
             [("食品", 1200), ("家电", 800)],
         )
 
+    def test_split_refund_cli_preserves_explicit_non_proportional_allocations(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+
+        result, output, error = self.run_cli(
+            "transaction", "refund", str(self.first_expense["id"]),
+            "--amount", "20.00", "--date", "2026-01-12",
+            "--item", "食品=5.00", "--item", "家电=15.00", "--yes",
+        )
+
+        self.assertEqual(result, 0, error)
+        self.assertIn("食品  5.00 元", output)
+        self.assertIn("家电  15.00 元", output)
+        summary = Ledger(self.db_path).summary("2026-01")
+        categories = {item["category"]: item for item in summary["categories"]}
+        self.assertEqual(categories["食品"]["refund_cents"], 500)
+        self.assertEqual(categories["家电"]["refund_cents"], 1500)
+        refund = Ledger(self.db_path).refund_detail(self.first_expense["id"])["linked_refunds"][0]
+        self.assertEqual(
+            self.refund_allocations(refund["id"]),
+            [("食品", 500), ("家电", 1500)],
+        )
+
     def test_split_refund_rejects_category_allocation_over_original_split(self):
         self.set_splits(self.first_expense["id"], [
             {"category": "食品", "amount_cents": 6000},
@@ -298,8 +323,8 @@ class RefundLinkCliTests(unittest.TestCase):
 
         result, _, error = self.run_cli(
             "transaction", "refund", str(self.first_expense["id"]),
-            "--amount", "20.00", "--date", "2026-01-12",
-            "--item", "食品=20.00", "--yes",
+            "--amount", "70.00", "--date", "2026-01-12",
+            "--item", "食品=70.00", "--yes",
         )
 
         self.assertEqual(result, 2)

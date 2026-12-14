@@ -621,6 +621,37 @@ pocket-ledger transaction refund-link 退款编号 原消费编号 --db "$demo_d
 pocket-ledger transaction refund-unlink 退款编号 --db "$demo_db"
 ```
 
+### 从退款 CSV 恢复关联
+
+下面在独立临时账本中先记录一笔购物支出，再导入一笔退款并手动关联。CSV 的 `kind` 列标记为 `refund`；即使金额以负数导出，导入后也会按正数退款处理。空账本中原消费编号为 `1`，导入的退款编号为 `2`：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本退款恢复-XXXXXX.sqlite3")"
+refund_csv="$(mktemp "${TMPDIR:-/tmp}/口袋账本退款-XXXXXX.csv")"
+pocket-ledger transaction add --date 2026-11-28 --description "示例商城购物" \
+  --amount -120.00 --category 日用 --db "$demo_db"
+cat > "$refund_csv" <<'CSV'
+date,description,category,kind,amount
+2026-12-03,示例商城部分退款,日用,refund,-30.00
+CSV
+pocket-ledger import "$refund_csv" --yes --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+pocket-ledger transaction refund-link 2 1 --db "$demo_db"
+pocket-ledger transaction detail 1 --db "$demo_db"
+pocket-ledger transaction summary --month 2026-11 --db "$demo_db"
+pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
+```
+
+详情应显示原消费 120 元、已到账退款 30 元、实际支出 90 元；11 月消费统计抵扣 30 元，12 月现金流记录到账退款 30 元。自己的账本中请先用 `transaction list` 按说明和日期核对交易编号，再替换示例中的 `2` 和 `1`。若退款没有被识别为退款，检查 CSV 的 `kind`/“交易类型”列及其值；若关联到错误消费，可先用 `transaction refund-unlink 退款编号` 解除，再关联正确编号。不要对已导入的退款再次执行 `transaction refund`，以免重复登记；同一消费的已到账和待退款累计也不能超过原支出金额。
+
+可运行退款 CSV 关联恢复冒烟入口及相关单元测试：
+
+```bash
+python3 scripts/smoke_linked_purchase_refund_recovery.py
+python3 -m unittest tests.test_refund_links -v
+python3 -m unittest tests.test_import_transactions -v
+```
+
 ## 把一笔超市消费拆到多个分类
 
 拆分只改变支出的分类归属，不会新增交易。下面在全新演示账本中记录一笔 128.60 元超市消费，再拆成食品 80.10 元和日用品 48.50 元。交易金额始终是原始的 128.60 元，账户余额只减少一次；月度现金流也仍将它作为一笔 128.60 元支出。
