@@ -14,6 +14,7 @@
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
 - 从消费详情登记多次部分退款或待退款；原金额保持不变，到账退款按实际日期进入现金流、抵扣则归回原消费月份，并单独显示待退款和实际支出。
+- 可将垫付支出标记为待报销，并把已有普通收入手动关联为回款；可查看待回款清单并导出 CSV，但不提供报销申请或审批流程。
 - 在交易详情中把一笔支出拆到多个分类，交易列表仍显示原始总额；分类统计和预算按分摊金额计算，账户余额与现金流仍只计算这笔原始交易一次。
 - 为聚餐或旅行建立独立活动，维护成员、记录多笔垫付并按参与人等额或指定金额分摊；页面显示已付、应付、净额和精简转账建议，可逐笔标记结清并复制中文分享文本。活动数据单独保存在本地，不会写入个人交易或分类统计。
 - 为收入或支出附加一张或多张本地小票照片、发票图片或付款截图；交易详情以缩略图展示附件，可打开原图或逐张删除。附件保存在本地 SQLite 账本中，交易列表会标出有凭证的记录。
@@ -563,6 +564,25 @@ pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 11 月的现金流支出为 300 元、到账退款为 80 元，净现金流为 -220 元；这笔消费归入“服饰”分类，消费统计原额 300 元、已退款 120 元、待退款 50 元，分类实际支出为 180 元。12 月现金流记录实际到账的 40 元退款，净现金流为 40 元；这 40 元仍抵扣 11 月“服饰”分类，不计入 12 月消费支出。待退款尚未到账，不进入任何月份的现金流，也不会提前降低 11 月分类实际支出。若待退款已到账，请用 `pocket-ledger transaction refund-edit 退款编号 --status received --date 实际到账日期 --db "$demo_db"` 更新原记录；不要重复登记一笔退款。详情编号可以填原消费编号或任一退款编号。
 
 退款抵扣归原消费发生月份，现金流按退款实际到账月份计算，页面会标明跨月退款所关联的消费月份。普通收入与退款流入分别统计；待退款单独展示，既不算现金流入，也不计入已退款金额。每笔退款修改到账状态、日期或金额后，现金流、原消费月份和分类实际支出会随之重算。
+
+## 整理待报销支出
+
+商家退款是原消费的全部或部分退回，可用 `transaction refund` 关联原消费并抵减其实际支出；报销款则是另一笔收入，不是商家退款。报销 CLI 只跟踪已标记支出的回款，不提供报销申请或审批，也不会自动猜测关联。先录入支出并标记用途，报销到账后将已有普通收入关联到原支出；关联只用于跟踪，不会创建交易或抵减原支出。以下示例使用独立临时账本：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本报销-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-12-08 --description "客户差旅火车票" \
+  --amount -128.50 --category 交通 --db "$demo_db"
+pocket-ledger transaction add --date 2026-12-12 --description "客户差旅报销到账" \
+  --amount 128.50 --category 其他收入 --db "$demo_db"
+pocket-ledger transaction reimbursement mark 1 --purpose "项目甲差旅" --db "$demo_db"
+pocket-ledger transaction reimbursement pending --db "$demo_db"
+pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
+pocket-ledger transaction reimbursement link 1 2 --db "$demo_db"
+pocket-ledger transaction reimbursement export "$demo_db-reimbursements.csv" --db "$demo_db"
+```
+
+`reimbursement mark` 可重复执行以更新用途；`pending` 列出尚有待收余额的支出，`link` 只接受已有的正数普通收入，且同一收入不能重复关联、累计回款不能超过原支出。`export` 每笔报销支出导出一行，金额保留两位小数。报销款仍作为独立普通收入进入现金流，关联不会修改原支出；分类及会计、税务口径请按个人需要处理，软件不会替用户判断。可运行 `python3 -m unittest tests.test_reimbursement_cli -v` 验证报销命令、关联和 CSV 导出；退款冒烟脚本验证的是商家退款流程。
 
 ## 可选：导入退款 CSV 并关联原消费
 

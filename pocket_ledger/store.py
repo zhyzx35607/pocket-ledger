@@ -177,6 +177,15 @@ class Ledger:
                 expense_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS refund_links_expense_id_idx ON refund_links(expense_id);
+            CREATE TABLE IF NOT EXISTS reimbursable_expenses (
+                expense_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+                purpose TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS reimbursement_links (
+                income_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+                expense_id INTEGER NOT NULL REFERENCES reimbursable_expenses(expense_id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS reimbursement_links_expense_id_idx ON reimbursement_links(expense_id);
             """
         )
 
@@ -671,6 +680,165 @@ class Ledger:
                 raise ValueError("只能删除退款记录")
             cursor = db.execute("DELETE FROM transactions WHERE id = ?", (refund_id,))
             return bool(cursor.rowcount)
+
+    @staticmethod
+    def _reimbursement_records(
+        db: sqlite3.Connection,
+        expense_id: int | None = None,
+        pending_only: bool = False,
+    ) -> list[dict[str, object]]:
+        conditions = []
+        values: list[object] = []
+        if expense_id is not None:
+            conditions.append("e.expense_id = ?")
+            values.append(expense_id)
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        rows = db.execute(
+            "SELECT e.expense_id, e.purpose, t.date, t.description, t.category, t.amount_cents "
+            "FROM reimbursable_expenses e JOIN transactions t ON t.id = e.expense_id"
+            + where
+            + " ORDER BY t.date DESC, e.expense_id DESC",
+            values,
+        ).fetchall()
+        records: list[dict[str, object]] = []
+        for row in rows:
+            incomes = [
+                {
+                    "income_id": income["income_id"],
+                    "date": income["date"],
+                    "description": income["description"],
+                    "amount_cents": int(income["amount_cents"]),
+                }
+                for income in db.execute(
+                    "SELECT l.income_id, t.date, t.description, t.amount_cents "
+                    "FROM reimbursement_links l JOIN transactions t ON t.id = l.income_id "
+                    "WHERE l.expense_id = ? ORDER BY t.date, l.income_id",
+                    (row["expense_id"],),
+                )
+            ]
+            expense_amount_cents = abs(int(row["amount_cents"]))
+            linked_amount_cents = sum(int(income["amount_cents"]) for income in incomes)
+            remaining_amount_cents = max(0, expense_amount_cents - linked_amount_cents)
+            if pending_only and remaining_amount_cents == 0:
+                continue
+            records.append(
+                {
+                    "expense_id": int(row["expense_id"]),
+                    "purpose": row["purpose"],
+                    "expense_date": row["date"],
+                    "expense_description": row["description"],
+                    "expense_category": row["category"],
+                    "expense_amount_cents": expense_amount_cents,
+                    "linked_amount_cents": linked_amount_cents,
+                    "remaining_amount_cents": remaining_amount_cents,
+                    "status": "pending" if remaining_amount_cents else "complete",
+                    "income_transactions": incomes,
+                }
+            )
+        return records
+
+    def mark_reimbursable(self, expense_id: int | str, purpose: str) -> dict[str, object]:
+        """标记一笔原支出可报销，并保存用途，不修改原交易。"""
+        expense_id = self._id(expense_id)
+        purpose = str(purpose or "").strip()
+        if not purpose:
+            raise ValueError("报销用途不能为空")
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            expense = db.execute(
+                "SELECT kind, amount_cents FROM transactions WHERE id = ?", (expense_id,)
+            ).fetchone()
+            if expense is None or expense["kind"] != "expense" or int(expense["amount_cents"]) >= 0:
+                raise ValueError(f"找不到支出交易：{expense_id}")
+            db.execute(
+                "INSERT INTO reimbursable_expenses(expense_id, purpose) VALUES (?, ?) "
+                "ON CONFLICT(expense_id) DO UPDATE SET purpose = excluded.purpose",
+                (expense_id, purpose),
+            )
+            return self._reimbursement_records(db, expense_id)[0]
+
+    def link_reimbursement(
+        self,
+        expense_id: int | str,
+        income_id: int | str,
+    ) -> dict[str, object]:
+        """将已有普通收入关联到报销支出，不创建或修改任何交易。"""
+        expense_id, income_id = self._id(expense_id), self._id(income_id)
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            expense = db.execute(
+                "SELECT t.kind, t.amount_cents FROM transactions t "
+                "JOIN reimbursable_expenses e ON e.expense_id = t.id WHERE t.id = ?",
+                (expense_id,),
+            ).fetchone()
+            if expense is None or expense["kind"] != "expense" or int(expense["amount_cents"]) >= 0:
+                raise ValueError(f"找不到已标记报销的支出：{expense_id}")
+            income = db.execute(
+                "SELECT kind, amount_cents FROM transactions WHERE id = ?", (income_id,)
+            ).fetchone()
+            if income is None or income["kind"] != "income" or int(income["amount_cents"]) <= 0:
+                raise ValueError(f"找不到普通收入交易：{income_id}")
+            existing_link = db.execute(
+                "SELECT expense_id FROM reimbursement_links WHERE income_id = ?", (income_id,)
+            ).fetchone()
+            if existing_link is not None:
+                if int(existing_link["expense_id"]) != expense_id:
+                    raise ValueError(f"收入交易已关联其他报销：{income_id}")
+            else:
+                totals = db.execute(
+                    "SELECT COALESCE(SUM(t.amount_cents), 0) AS linked_cents "
+                    "FROM reimbursement_links l JOIN transactions t ON t.id = l.income_id "
+                    "WHERE l.expense_id = ?",
+                    (expense_id,),
+                ).fetchone()
+                linked_amount_cents = int(totals["linked_cents"])
+                income_amount_cents = int(income["amount_cents"])
+                if linked_amount_cents + income_amount_cents > abs(int(expense["amount_cents"])):
+                    raise ValueError("累计报销金额不能超过原支出金额")
+                db.execute(
+                    "INSERT INTO reimbursement_links(income_id, expense_id) VALUES (?, ?)",
+                    (income_id, expense_id),
+                )
+            return self._reimbursement_records(db, expense_id)[0]
+
+    def list_reimbursements(
+        self,
+        expense_id: int | str | None = None,
+        pending_only: bool = False,
+    ) -> list[dict[str, object]]:
+        """列出已标记报销的支出及到账关联；可仅列出仍有待收余额的支出。"""
+        if not isinstance(pending_only, bool):
+            raise ValueError("待收筛选无效")
+        normalized_expense_id = self._id(expense_id) if expense_id is not None else None
+        with self._connection() as db:
+            return self._reimbursement_records(db, normalized_expense_id, pending_only)
+
+    def export_reimbursements_csv(self, path: str | Path) -> int:
+        """导出报销跟踪清单，每笔已标记支出一行。"""
+        records = self.list_reimbursements()
+        destination = Path(path).expanduser()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow((
+                "原支出编号", "日期", "原交易", "用途", "垫付金额", "已回款", "剩余金额", "回款交易编号",
+            ))
+            for record in records:
+                incomes = record["income_transactions"]
+                income_ids = ",".join(str(income["income_id"]) for income in incomes)
+                writer.writerow((
+                    record["expense_id"], record["expense_date"], record["expense_description"],
+                    record["purpose"],
+                    self._format_csv_money(record["expense_amount_cents"]),
+                    self._format_csv_money(record["linked_amount_cents"]),
+                    self._format_csv_money(record["remaining_amount_cents"]), income_ids,
+                ))
+        return len(records)
+
+    @staticmethod
+    def _format_csv_money(amount_cents: int) -> str:
+        cents = int(amount_cents)
+        return f"{cents // 100}.{cents % 100:02d}"
 
     def transactions(
         self,
