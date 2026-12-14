@@ -29,7 +29,12 @@ def cli_command(*args):
 
 class CliHelpSmokeTest(unittest.TestCase):
     def test_cli_help_uses_simplified_chinese(self):
-        for command in (("--help",), ("split-set", "--help"), ("transfer", "add", "--help")):
+        for command in (
+            ("--help",),
+            ("split-set", "--help"),
+            ("transfer", "add", "--help"),
+            ("transaction", "compare-months", "--help"),
+        ):
             result = subprocess.run(
                 cli_command(*command),
                 cwd=ROOT, text=True, capture_output=True, check=True,
