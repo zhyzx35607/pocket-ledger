@@ -76,6 +76,10 @@ jobs:
         run: python3 scripts/smoke_split.py
       - name: 交易详情拆分、统计与余额冒烟
         run: python3 scripts/smoke_transaction_splits.py
+      - name: CLI 支出分类拆分交互端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_split_expense.py
       - name: 每日收支月历端到端冒烟
         run: python3 scripts/smoke_spending_calendar.py
       - name: 年度收支分类汇总与 CSV 导出端到端冒烟

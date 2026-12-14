@@ -2,10 +2,14 @@
 
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from pocket_ledger import database
 from pocket_ledger.account_transfers import Ledger
+from pocket_ledger.__main__ import main
 from pocket_ledger.transaction_splits import service
 
 
@@ -57,6 +61,133 @@ class TransactionSplitsTests(unittest.TestCase):
             self.assertEqual(sum(row["amount_cents"] for row in service.get_splits(conn, self.expense["id"])), 12000)
         finally:
             conn.close()
+
+    def test_split_set_without_items_prompts_and_saves_interactively(self):
+        output = StringIO()
+        with patch("builtins.input", side_effect=["食品=70:蔬菜", "日用品=50", "", "确认"]):
+            with redirect_stdout(output):
+                result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
+
+        self.assertEqual(result, 0)
+        self.assertIn("超市账单", output.getvalue())
+        self.assertIn("拆分已保存", output.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(
+                [(row["category"], row["amount_cents"], row["note"])
+                 for row in service.get_splits(conn, self.expense["id"])],
+                [("食品", 7000, "蔬菜"), ("日用品", 5000, "")],
+            )
+        finally:
+            conn.close()
+
+    def test_interactive_split_validation_error_preserves_existing_splits(self):
+        conn = database.connect(self.db_path)
+        try:
+            service.set_splits(conn, self.expense["id"], [
+                {"category": "食品", "amount_cents": 7000},
+                {"category": "日用品", "amount_cents": 5000},
+            ])
+        finally:
+            conn.close()
+
+        output = StringIO()
+        errors = StringIO()
+        with patch("builtins.input", side_effect=["食品=70", "日用品=40", "", "确认"]):
+            with redirect_stdout(output), redirect_stderr(errors):
+                result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
+
+        self.assertEqual(result, 2)
+        self.assertIn("拆分金额之和", errors.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(
+                [(row["category"], row["amount_cents"]) for row in service.get_splits(conn, self.expense["id"])],
+                [("食品", 7000), ("日用品", 5000)],
+            )
+        finally:
+            conn.close()
+
+    def test_interactive_prompt_shows_reenterable_amounts_without_grouping(self):
+        large_expense = self.ledger.add_transaction(
+            "2026-12-13", "大型采购", 1_200_000, "未分类", self.account["id"], "expense"
+        )
+        conn = database.connect(self.db_path)
+        try:
+            service.set_splits(conn, large_expense["id"], [
+                {"category": "食品", "amount_cents": 1_000_000, "note": "家电"},
+                {"category": "日用品", "amount_cents": 200_000},
+            ])
+        finally:
+            conn.close()
+
+        output = StringIO()
+        with patch("builtins.input", side_effect=["食品=10000:家电", "日用品=2000", "", "确认"]):
+            with redirect_stdout(output):
+                result = main(["split-set", str(large_expense["id"]), "--db", str(self.db_path)])
+
+        self.assertEqual(result, 0)
+        self.assertIn("食品=10000.00:家电", output.getvalue())
+        self.assertNotIn("食品=10,000.00", output.getvalue())
+
+    def test_split_set_with_items_cancels_after_preview_without_changing_existing_splits(self):
+        conn = database.connect(self.db_path)
+        try:
+            service.set_splits(conn, self.expense["id"], [
+                {"category": "食品", "amount_cents": 7000},
+                {"category": "日用品", "amount_cents": 5000},
+            ])
+        finally:
+            conn.close()
+
+        output = StringIO()
+        with patch("builtins.input", side_effect=["取消"]):
+            with redirect_stdout(output):
+                result = main([
+                    "split-set", str(self.expense["id"]),
+                    "--item", "食品=60", "--item", "日用品=60",
+                    "--db", str(self.db_path),
+                ])
+
+        self.assertEqual(result, 0)
+        self.assertIn("拆分预览", output.getvalue())
+        self.assertIn("已取消拆分，账本未修改", output.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(
+                [(row["category"], row["amount_cents"]) for row in service.get_splits(conn, self.expense["id"])],
+                [("食品", 7000), ("日用品", 5000)],
+            )
+        finally:
+            conn.close()
+
+    def test_split_set_with_yes_shows_full_preview_without_prompting(self):
+        output = StringIO()
+        with patch("builtins.input", side_effect=AssertionError("--yes must not prompt")):
+            with redirect_stdout(output):
+                result = main([
+                    "split-set", str(self.expense["id"]),
+                    "--item", "食品=70:蔬菜", "--item", "日用品=50",
+                    "--yes", "--db", str(self.db_path),
+                ])
+
+        self.assertEqual(result, 0)
+        self.assertIn(f"交易编号：{self.expense['id']}", output.getvalue())
+        self.assertIn("日期：2026-12-12", output.getvalue())
+        self.assertIn("商户：超市账单", output.getvalue())
+        self.assertIn("原分类：未分类", output.getvalue())
+        self.assertIn("原金额：¥120.00", output.getvalue())
+        self.assertIn("食品  ¥70.00（蔬菜）", output.getvalue())
+        self.assertIn("日用品  ¥50.00", output.getvalue())
+        self.assertIn("拆分已保存", output.getvalue())
+
+    def test_split_set_yes_without_items_returns_error(self):
+        errors = StringIO()
+        with redirect_stderr(errors):
+            result = main(["split-set", str(self.expense["id"]), "--yes", "--db", str(self.db_path)])
+
+        self.assertEqual(result, 2)
+        self.assertIn("至少提供两个 --item", errors.getvalue())
 
     def test_linked_refund_is_apportioned_once_without_changing_cashflow_month(self):
         conn = database.connect(self.db_path)

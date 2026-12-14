@@ -189,7 +189,7 @@ def main() -> None:
         split_id = int(by_description["今日拆分消费"]["id"])
         ledger.link_refund(refund_id, source_id)
         _run_cli("split-set", str(split_id), "--db", str(db_path),
-                 "--item", "餐饮=35.00", "--item", "日用品=25.00")
+                 "--item", "餐饮=35.00", "--item", "日用品=25.00", "--yes")
         _run_cli("bill", "add", "--name", "未来固定账单", "--amount", "999.99",
                  "--cadence", "monthly", "--next-due", today.isoformat(), "--db", str(db_path))
 

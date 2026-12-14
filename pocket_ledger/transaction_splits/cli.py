@@ -27,20 +27,33 @@ def _money(cents: int) -> str:
     return f"¥{whole:,}.{remainder:02d}"
 
 
+def _input_money(cents: int) -> str:
+    whole, remainder = divmod(cents, 100)
+    return f"{whole}.{remainder:02d}"
+
+
 def _linked_refund_note(conn, transaction_id: int) -> str | None:
-    """描述原支出已有的关联退款及当前统计口径。"""
+    """描述原支出已有的关联退款及拆分时沿用的统计口径。"""
     rows = conn.execute(
-        "SELECT r.id, r.amount_cents FROM refund_links l "
+        "SELECT r.id, r.amount_cents, r.kind FROM refund_links l "
         "JOIN transactions r ON r.id=l.refund_id "
-        "WHERE l.expense_id=? AND r.kind='refund' ORDER BY r.date,r.id",
+        "WHERE l.expense_id=? AND r.kind IN ('refund','refund_pending') ORDER BY r.date,r.id",
         (transaction_id,),
     ).fetchall()
     if not rows:
         return None
-    amount = sum(int(row["amount_cents"]) for row in rows)
+    received = [row for row in rows if row["kind"] == "refund"]
+    pending = [row for row in rows if row["kind"] == "refund_pending"]
+    parts = []
+    if received:
+        parts.append(f"已到账 {len(received)} 笔，共 {_money(sum(int(row['amount_cents']) for row in received))}")
+    if pending:
+        parts.append(f"待退款 {len(pending)} 笔，共 {_money(sum(int(row['amount_cents']) for row in pending))}")
     return (
-        f"关联退款：{len(rows)} 笔，共 {_money(amount)}。"
-        "现金流仍按退款实际入账日统计；消费统计按原支出月份，退款按拆分金额比例归回分类且只计一次。"
+        "关联退款限制：本次只拆分原支出，不拆分或改写退款记录（"
+        f"{'；'.join(parts)}）。"
+        "退款继续按现有规则核算：已到账退款仍按实际到账日计入现金流，按原支出月份以拆分金额比例归回分类且只计一次；"
+        "待退款仍单独展示，未到账前不冲减净消费。"
     )
 
 
@@ -63,8 +76,9 @@ def add_split_commands(commands, add_db_argument) -> None:
 
     set_parser = commands.add_parser("split-set", help="新增或修改交易拆分")
     set_parser.add_argument("transaction_id", type=int, help="交易编号")
-    set_parser.add_argument("--item", action="append", required=True, metavar="分类=金额[:备注]",
-                            help="拆分明细，可重复填写；金额单位为元")
+    set_parser.add_argument("--item", action="append", metavar="分类=金额[:备注]",
+                            help="拆分明细，可重复填写；金额单位为元。用于脚本时须同时指定 --yes")
+    set_parser.add_argument("--yes", action="store_true", help="确认保存预览（脚本模式须与 --item 同用）")
     add_db_argument(set_parser)
 
     undo = commands.add_parser("split-undo", help="删除交易拆分并恢复原分类")
@@ -96,11 +110,28 @@ def run_split_command(args, db_path: str | Path) -> int:
             if refund_note:
                 print(refund_note)
         elif args.command == "split-set":
-            service.set_splits(conn, args.transaction_id, [_item(item) for item in args.item])
-            print(f"交易 {args.transaction_id} 的拆分已保存")
+            if args.item:
+                items = [_item(item) for item in args.item]
+                transaction = service.get_transaction(conn, args.transaction_id)
+            else:
+                if args.yes:
+                    raise ValueError("脚本模式须至少提供两个 --item 并指定 --yes；省略参数时请使用交互录入")
+                transaction = service.get_transaction(conn, args.transaction_id)
+                existing = service.get_splits(conn, args.transaction_id)
+                items = _prompt_split_items(transaction, existing)
+                if items is None:
+                    return 0
             refund_note = _linked_refund_note(conn, args.transaction_id)
+            _show_split_preview(transaction, items)
             if refund_note:
                 print(refund_note)
+            else:
+                print("说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。")
+            if not args.yes and not _confirm_split():
+                print("已取消拆分，账本未修改")
+                return 0
+            service.set_splits(conn, args.transaction_id, items)
+            print(f"交易 {args.transaction_id} 的拆分已保存")
         elif args.command == "split-undo":
             service.undo_splits(conn, args.transaction_id)
             print(f"交易 {args.transaction_id} 已撤销拆分，报表恢复为原始分类")
@@ -116,3 +147,56 @@ def run_split_command(args, db_path: str | Path) -> int:
         return 2
     finally:
         conn.close()
+
+
+def _prompt_split_items(transaction, existing) -> list[dict[str, object]] | None:
+    print(
+        f"交易 {transaction['id']}：{transaction['date']} {transaction['merchant']}，"
+        f"原分类 {transaction['category']}，金额 {_money(transaction['amount_cents'])}"
+    )
+    if existing:
+        print("当前拆分（本次录入将整体替换）：")
+        for row in existing:
+            note = f":{row['note']}" if row["note"] else ""
+            print(f"  {row['category']}={_input_money(row['amount_cents'])}{note}")
+    print("逐项输入 分类=金额[:备注]（金额单位为元）；空行结束，至少两项且合计须等于原支出。")
+    items: list[dict[str, object]] = []
+    while True:
+        try:
+            value = input(f"拆分项 {len(items) + 1}> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n已取消拆分，账本未修改")
+            return None
+        if not value:
+            if not items:
+                print("未输入拆分项，已取消；账本未修改")
+                return None
+            return items
+        try:
+            items.append(_item(value))
+        except ValueError as error:
+            print(f"输入无效：{error}")
+
+
+def _show_split_preview(transaction, items: list[dict[str, object]]) -> None:
+    total_cents = sum(int(item["amount_cents"]) for item in items)
+    print("拆分预览：")
+    print(f"  交易编号：{transaction['id']}")
+    print(f"  日期：{transaction['date']}")
+    print(f"  商户：{transaction['merchant']}")
+    print(f"  原分类：{transaction['category']}")
+    print(f"  原金额：{_money(transaction['amount_cents'])}")
+    print("  拆分明细：")
+    for item in items:
+        note = f"（{item['note']}）" if item["note"] else ""
+        print(f"    {item['category']}  {_money(int(item['amount_cents']))}{note}")
+    print(f"合计：{_money(total_cents)} / 原支出：{_money(transaction['amount_cents'])}")
+
+
+def _confirm_split() -> bool:
+    try:
+        answer = input("确认保存这份拆分？请输入“确认”保存，其他输入取消：").strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n已取消拆分，账本未修改")
+        return False
+    return answer == "确认"
