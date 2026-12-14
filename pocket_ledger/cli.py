@@ -65,6 +65,18 @@ def _month_argument(value):
     return value
 
 
+def _positive_integer_argument(value):
+    if not value.isascii() or not value.isdigit():
+        raise argparse.ArgumentTypeError("月份数量须为正整数")
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("月份数量须为正整数") from exc
+    if number <= 0:
+        raise argparse.ArgumentTypeError("月份数量须为正整数")
+    return number
+
+
 def _year_argument(value):
     if len(value) != 4 or not value.isascii() or not value.isdigit():
         raise argparse.ArgumentTypeError("年份须采用 YYYY 格式")
@@ -322,8 +334,18 @@ def add_recurring_commands(commands):
     overview = commands.add_parser("overview", help="查看月度固定支出与分类预算概览")
     overview.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(overview)
-    forecast = commands.add_parser("forecast", help="查看指定月份逐日现金流预测")
+    forecast = commands.add_parser(
+        "forecast",
+        help="查看单月逐日预测或多月现金流摘要",
+        description=(
+            "默认查看当前月逐日现金流预测；指定 --months N 时，按月输出从起始月开始的 N 个月摘要。"
+        ),
+    )
     forecast.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
+    forecast.add_argument(
+        "--months", type=_positive_integer_argument,
+        help="按月输出摘要的连续月份数，须为正整数；配合 --month 指定起始月",
+    )
     _db_option(forecast)
 
 
@@ -612,9 +634,22 @@ def run_recurring_command(args, db_path: str | Path) -> int:
     ledger = Ledger(db_path)
 
     if args.command == "forecast":
-        from pocket_ledger.cashflow_forecast import month_forecast
+        from pocket_ledger.cashflow_forecast import forecast_months, month_forecast
 
         month = args.month or date.today().strftime("%Y-%m")
+        months = getattr(args, "months", None)
+        if months is not None:
+            for item in forecast_months(ledger, month, months):
+                print(
+                    f"{item['month']} 月｜期初余额 {_money(item['opening_balance_cents'])}｜"
+                    f"已入账流入 {_money(item['actual_inflows_cents'])}｜"
+                    f"已入账流出 {_money(item['actual_outflows_cents'])}｜"
+                    f"预计流入 {_money(item['planned_inflows_cents'])}｜"
+                    f"预计流出 {_money(item['planned_outflows_cents'])}｜"
+                    f"期末预测余额 {_money(item['closing_balance_cents'])}"
+                )
+            return 0
+
         forecast = month_forecast(ledger, month)
         print(
             f"{month} 月度现金流预测｜月初余额 {_money(forecast['opening_balance_cents'])}｜"

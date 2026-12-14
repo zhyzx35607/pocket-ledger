@@ -119,3 +119,65 @@ def month_forecast(ledger, month: str) -> dict:
         "days": days,
         "events": all_events,
     }
+
+
+def forecast_months(ledger, start_month: str, months: int) -> list[dict]:
+    """按月汇总逐月预测，并将每月期末余额承接到下月。"""
+    if type(months) is not int or months <= 0:
+        raise ValueError("月份数量必须为正整数")
+
+    first_month, _ = _month_range(start_month)
+    year, month_number = first_month.year, first_month.month
+    opening_balance = None
+    forecasts: list[dict] = []
+
+    for index in range(months):
+        month = f"{year:04d}-{month_number:02d}"
+        forecast = month_forecast(ledger, month)
+        if opening_balance is None:
+            opening_balance = int(forecast["opening_balance_cents"])
+
+        totals = {
+            "actual_inflows_cents": 0,
+            "actual_outflows_cents": 0,
+            "planned_inflows_cents": 0,
+            "planned_outflows_cents": 0,
+        }
+        for event in forecast["events"]:
+            source = event["source"]
+            amount = int(event["amount_cents"])
+            if source == "actual":
+                key = "actual_inflows_cents" if amount > 0 else "actual_outflows_cents"
+            elif source == "planned":
+                key = "planned_inflows_cents" if amount > 0 else "planned_outflows_cents"
+            else:
+                continue
+            if amount < 0:
+                amount = -amount
+            totals[key] += amount
+
+        closing_balance = (
+            opening_balance
+            + totals["actual_inflows_cents"]
+            - totals["actual_outflows_cents"]
+            + totals["planned_inflows_cents"]
+            - totals["planned_outflows_cents"]
+        )
+        forecasts.append({
+            "month": month,
+            "opening_balance_cents": opening_balance,
+            **totals,
+            "closing_balance_cents": closing_balance,
+        })
+        opening_balance = closing_balance
+
+        if index < months - 1:
+            if month_number == 12:
+                if year == 9999:
+                    raise ValueError("预测月份超出支持范围")
+                year += 1
+                month_number = 1
+            else:
+                month_number += 1
+
+    return forecasts
