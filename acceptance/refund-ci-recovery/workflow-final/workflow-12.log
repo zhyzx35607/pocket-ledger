@@ -1,0 +1,7 @@
+Step: 银行 CSV 导入与网页预览端到端冒烟
+Command:
+python3 scripts/smoke_import_transactions.py
+
+网页 CSV 导入冒烟通过：预览与取消未改动账本；修改分类和备注后导入 5 笔，失败行 CSV 可下载；同库重启后月度汇总与账户余额一致；撤销仅移除本批次，保留既有交易；原始 CSV 未变。
+
+=== exit code: 0 ===

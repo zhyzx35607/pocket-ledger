@@ -112,8 +112,16 @@ def main() -> None:
         assert match, split_output
         expense_id = match.group(1)
         run_cli(db, "split-set", expense_id, "--item", "办公=0.01", "--item", "餐饮=0.02", "--yes")
-        run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-03")
-        run_cli(db, "transaction", "refund", expense_id, "--amount", "0.01", "--date", "2027-01-04", "--pending")
+        run_cli(
+            db, "transaction", "refund", expense_id,
+            "--amount", "0.01", "--date", "2027-01-03",
+            "--item", "办公=0.01", "--yes",
+        )
+        run_cli(
+            db, "transaction", "refund", expense_id,
+            "--amount", "0.01", "--date", "2027-01-04", "--pending",
+            "--item", "餐饮=0.01", "--yes",
+        )
 
         summary = run_cli(db, "annual-summary", "--year", "2025")
         assert "收入合计 5,800.00 元｜支出合计 132.50 元" in summary, summary
@@ -138,6 +146,8 @@ def main() -> None:
         assert "已退款 0.01 元｜待退款 0.01 元｜实际消费 0.02 元" in split_summary, split_summary
         assert "办公｜收入 0.00 元｜支出 0.01 元" in split_summary, split_summary
         assert "餐饮｜收入 0.00 元｜支出 0.02 元" in split_summary, split_summary
+        assert "办公｜收入 0.00 元｜支出 0.01 元｜已退款 0.01 元｜待退款 0.00 元｜实际消费 0.00 元" in split_summary, split_summary
+        assert "餐饮｜收入 0.00 元｜支出 0.02 元｜已退款 0.00 元｜待退款 0.01 元｜实际消费 0.02 元" in split_summary, split_summary
         split_rows = read_csv(split_csv_path.read_text(encoding="utf-8-sig"))
         assert {row["分类"]: row["金额（元）"] for row in split_rows} == {"办公": "-0.01", "餐饮": "-0.02"}, split_rows
         assert all(row["交易编号"] == expense_id and row["来源金额（元）"] == "-0.03" for row in split_rows), split_rows

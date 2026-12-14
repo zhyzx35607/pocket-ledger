@@ -1,0 +1,8 @@
+Step: 本地 HTTP 退款流程冒烟
+Command:
+python3 scripts/smoke_refunds.py
+
+退款冒烟通过：导入 7 笔，关联两次部分退款，核对一月/二月口径，执行解除并重连，重启后数据保留。
+验收材料：acceptance/
+
+=== exit code: 0 ===

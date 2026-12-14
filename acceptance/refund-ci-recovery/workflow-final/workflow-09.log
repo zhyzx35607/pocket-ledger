@@ -1,0 +1,7 @@
+Step: 分类月预算网页与命令行端到端冒烟
+Command:
+python3 scripts/smoke_category_budgets.py
+
+预算冒烟通过：新增与编辑、复制、停用与恢复、删除、真实交易进度、超支、分类明细、跨月切换及重启持久化均正确。
+
+=== exit code: 0 ===

@@ -1,0 +1,14 @@
+Step: 已安装 CLI 中文帮助检查
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 -m unittest discover -s tests -p 'test_smoke.py' \
+    -k test_cli_help_uses_simplified_chinese -v
+
+test_cli_help_uses_simplified_chinese (test_smoke.CliHelpSmokeTest.test_cli_help_uses_simplified_chinese) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.920s
+
+OK
+
+=== exit code: 0 ===

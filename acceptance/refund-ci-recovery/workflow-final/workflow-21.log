@@ -1,0 +1,122 @@
+Step: 交易详情拆分、统计与余额冒烟
+Command:
+python3 scripts/smoke_transaction_splits.py
+
+{
+  "录入时拆分为70_30_20元": {
+    "原交易金额_分": -12000,
+    "分类支出合计_分": {
+      "个护用品": 2000,
+      "日用品": 3000,
+      "食品": 7000
+    },
+    "账户余额_分": 38000,
+    "月度现金流": {
+      "income_cents": 0,
+      "refund_cents": 0,
+      "expense_cents": 12000,
+      "net_cents": -12000
+    },
+    "月度消费": {
+      "gross_expense_cents": 12000,
+      "refund_cents": 0,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 12000
+    },
+    "交易笔数": 1,
+    "关联退款笔数": 0
+  },
+  "关联15元退款": {
+    "原交易金额_分": -12000,
+    "分类支出合计_分": {
+      "个护用品": 2000,
+      "日用品": 3000,
+      "食品": 7000
+    },
+    "账户余额_分": 39500,
+    "月度现金流": {
+      "income_cents": 0,
+      "refund_cents": 1500,
+      "expense_cents": 12000,
+      "net_cents": -10500
+    },
+    "月度消费": {
+      "gross_expense_cents": 12000,
+      "refund_cents": 1500,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 10500
+    },
+    "交易笔数": 2,
+    "关联退款笔数": 1
+  },
+  "重新编辑为60_40_20元": {
+    "原交易金额_分": -12000,
+    "分类支出合计_分": {
+      "个护用品": 2000,
+      "日用品": 4000,
+      "食品": 6000
+    },
+    "账户余额_分": 39500,
+    "月度现金流": {
+      "income_cents": 0,
+      "refund_cents": 1500,
+      "expense_cents": 12000,
+      "net_cents": -10500
+    },
+    "月度消费": {
+      "gross_expense_cents": 12000,
+      "refund_cents": 1500,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 10500
+    },
+    "交易笔数": 2,
+    "关联退款笔数": 1
+  },
+  "重启读取": {
+    "原交易金额_分": -12000,
+    "分类支出合计_分": {
+      "个护用品": 2000,
+      "日用品": 4000,
+      "食品": 6000
+    },
+    "账户余额_分": 39500,
+    "月度现金流": {
+      "income_cents": 0,
+      "refund_cents": 1500,
+      "expense_cents": 12000,
+      "net_cents": -10500
+    },
+    "月度消费": {
+      "gross_expense_cents": 12000,
+      "refund_cents": 1500,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 10500
+    },
+    "交易笔数": 2,
+    "关联退款笔数": 1
+  },
+  "取消拆分": {
+    "原交易金额_分": -12000,
+    "分类支出合计_分": {
+      "未分类": 12000
+    },
+    "账户余额_分": 39500,
+    "月度现金流": {
+      "income_cents": 0,
+      "refund_cents": 1500,
+      "expense_cents": 12000,
+      "net_cents": -10500
+    },
+    "月度消费": {
+      "gross_expense_cents": 12000,
+      "refund_cents": 1500,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 10500
+    },
+    "交易笔数": 2,
+    "关联退款笔数": 1
+  }
+}
+通过：120 元真实交易拆为 70、30、20 元，余额与现金流保持正确；退款、编辑、重启和取消拆分均已核对。
+
+=== exit code: 0 ===

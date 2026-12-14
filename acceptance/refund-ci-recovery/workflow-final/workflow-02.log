@@ -1,0 +1,6 @@
+Step: 编译检查
+Command:
+python3 -m compileall -q pocket_ledger scripts
+
+
+=== exit code: 0 ===

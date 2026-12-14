@@ -1,0 +1,278 @@
+=== CI smoke reproduction directory: /tmp/pocket-ledger-ci-round3.LhOLJG ===
+=== CI smoke reproduction: install ===
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing /data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: pocket-ledger
+  Building wheel for pocket-ledger (pyproject.toml): started
+  Building wheel for pocket-ledger (pyproject.toml): finished with status 'done'
+  WARNING: Building wheel for pocket-ledger failed: [Errno 2] No such file or directory: '/data/goal-cache/pip/wheels/0f/96/9f/19241a5db23559039c5c9b3357aa78a7654dd84df236e651df/pocket_ledger-0.1.0-py3-none-any.whl'
+Failed to build pocket-ledger
+ERROR: Could not build wheels for pocket-ledger, which is required to install pyproject.toml-based projects
+=== CI smoke reproduction: target ===
+
+$ /usr/bin/python3 -m venv /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv
+
+
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/python -m pip install --no-deps /data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery
+stdout:
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing /data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: pocket-ledger
+  Building wheel for pocket-ledger (pyproject.toml): started
+  Building wheel for pocket-ledger (pyproject.toml): finished with status 'done'
+  Created wheel for pocket-ledger: filename=pocket_ledger-0.1.0-py3-none-any.whl size=232606 sha256=587b87435b9a600d9e7d6504f4fcf69068bf4c58c9d364bd1a421ef3f3973bb8
+  Stored in directory: /data/goal-cache/pip/wheels/0f/96/9f/19241a5db23559039c5c9b3357aa78a7654dd84df236e651df
+Successfully built pocket-ledger
+Installing collected packages: pocket-ledger
+Successfully installed pocket-ledger-0.1.0
+stderr:
+
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger account add --name '退款分配验收账户' --opening-balance 500.00 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已创建账户 #1：退款分配验收账户，余额 500.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction add --date 2026-04-15 --description '超市采购' --amount -300.00 --category '超市购物' --account 1 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已记录真实交易 #1：超市采购，-300.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger budget set --month 2026-04 --category '食品' --amount 250.00 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已保存 2026-04 食品 月预算 250.00 元
+2026-04 分类预算进度：
+食品｜预算 250.00 元｜已用 0.00 元｜剩余 250.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 300.00 元｜未设置预算
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger budget set --month 2026-04 --category '日用品' --amount 100.00 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已保存 2026-04 日用品 月预算 100.00 元
+2026-04 分类预算进度：
+日用品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 300.00 元｜未设置预算
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger split-set 1 --item '食品=200.00' --item '日用品=100.00' --yes --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+拆分预览：
+  交易编号：1
+  日期：2026-04-15
+  商户：超市采购
+  原分类：超市购物
+  原金额：¥300.00
+  拆分明细：
+    食品  ¥200.00
+    日用品  ¥100.00
+合计：¥300.00 / 原支出：¥300.00
+差额（合计－原支出）：¥0.00
+说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。
+交易 1 的拆分已保存
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger splits 1 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+食品  ¥200.00  
+日用品  ¥100.00  
+合计：¥300.00
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction refund 1 --amount 40.00 --date 2026-05-02 --item '日用品=40.00' --yes --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+退款登记预览：
+  原消费：#1｜2026-04-15｜超市采购｜超市购物｜300.00 元
+  退款：40.00 元｜2026-05-02｜已到账｜超市采购退款
+  账户影响：退款分配验收账户｜增加 40.00 元
+  分类预算影响：按下列分配抵扣原消费月份（2026-04）的净支出
+  分类分配：
+    日用品  40.00 元
+已登记已到账 #2：40.00 元，原消费 #1
+原消费 #1｜2026-04-15｜超市采购｜300.00 元｜超市购物
+到账退款 #2｜2026-05-02｜超市采购退款｜40.00 元
+原金额 300.00 元｜已到账 40.00 元｜待退款 0.00 元｜实际支出 260.00 元｜还可登记 260.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction add --date 2026-05-02 --description '工资收入验收' --amount 75.00 --category '工资' --account 1 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已记录真实交易 #3：工资收入验收，75.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger account list --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+#1 退款分配验收账户｜余额 315.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction summary --month 2026-04 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+2026-04 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 300.00 元｜净现金流 -300.00 元
+消费（归原消费月份）原额 300.00 元｜已退款 40.00 元｜待退款 0.00 元｜实际支出 260.00 元
+日用品｜原消费 100.00 元｜已退款 40.00 元｜待退款 0.00 元｜实际支出 60.00 元
+食品｜原消费 200.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 200.00 元
+2026-04 分类预算进度：
+日用品｜预算 100.00 元｜已用 60.00 元｜剩余 40.00 元｜进度 60.0%｜进行中
+食品｜预算 250.00 元｜已用 200.00 元｜剩余 50.00 元｜进度 80.0%｜接近预算
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger budget list --month 2026-04 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+2026-04 分类预算进度：
+日用品｜预算 100.00 元｜已用 60.00 元｜剩余 40.00 元｜进度 60.0%｜进行中
+食品｜预算 250.00 元｜已用 200.00 元｜剩余 50.00 元｜进度 80.0%｜接近预算
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction summary --month 2026-05 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+2026-05 月度现金流（按发生日期）
+普通收入 75.00 元｜到账退款 40.00 元｜总支出 0.00 元｜净现金流 115.00 元
+消费（归原消费月份）原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+工资｜原消费 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+2026-05 分类预算进度：
+暂无分类预算
+stderr:
+
+(empty)
+exit code: 0
+只读 SQLite 对账通过：账户余额 315.00 元，较开户余额减少 185.00 元；分类净支出为食品 200.00 元、日用品 60.00 元；普通收入 75.00 元，到账退款 40.00 元。
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction refund 1 --amount 61.00 --date 2026-05-02 --item '日用品=61.00' --yes --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+退款登记预览：
+  原消费：#1｜2026-04-15｜超市采购｜超市购物｜300.00 元
+  退款：61.00 元｜2026-05-02｜已到账｜超市采购退款
+  账户影响：退款分配验收账户｜增加 61.00 元
+  分类预算影响：按下列分配抵扣原消费月份（2026-04）的净支出
+  分类分配：
+    日用品  61.00 元
+stderr:
+错误：分类退款不能超过原消费该分类金额
+exit code: 2
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger account list --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+#1 退款分配验收账户｜余额 315.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction add --date 2026-06-21 --description '食品采购' --amount -50.00 --category '食品' --account 1 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+已记录真实交易 #4：食品采购，-50.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction refund 4 --amount 20.00 --date 2026-07-03 --yes --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+退款登记预览：
+  原消费：#4｜2026-06-21｜食品采购｜食品｜50.00 元
+  退款：20.00 元｜2026-07-03｜已到账｜食品采购退款
+  账户影响：退款分配验收账户｜增加 20.00 元
+  分类预算影响：按下列分配抵扣原消费月份（2026-06）的净支出
+  分类分配：
+    食品  20.00 元
+已登记已到账 #5：20.00 元，原消费 #4
+原消费 #4｜2026-06-21｜食品采购｜50.00 元｜食品
+到账退款 #5｜2026-07-03｜食品采购退款｜20.00 元
+原金额 50.00 元｜已到账 20.00 元｜待退款 0.00 元｜实际支出 30.00 元｜还可登记 30.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction refund 4 --amount 30.00 --date 2026-08-19 --yes --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+退款登记预览：
+  原消费：#4｜2026-06-21｜食品采购｜食品｜50.00 元
+  退款：30.00 元｜2026-08-19｜已到账｜食品采购退款
+  账户影响：退款分配验收账户｜增加 30.00 元
+  分类预算影响：按下列分配抵扣原消费月份（2026-06）的净支出
+  分类分配：
+    食品  30.00 元
+已登记已到账 #6：30.00 元，原消费 #4
+原消费 #4｜2026-06-21｜食品采购｜50.00 元｜食品
+到账退款 #5｜2026-07-03｜食品采购退款｜20.00 元
+到账退款 #6｜2026-08-19｜食品采购退款｜30.00 元
+原金额 50.00 元｜已到账 50.00 元｜待退款 0.00 元｜实际支出 0.00 元｜还可登记 0.00 元
+stderr:
+
+(empty)
+exit code: 0
+
+$ /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/venv/bin/pocket-ledger transaction detail 4 --db /tmp/pocket-ledger-ci-round3.LhOLJG/pocket-ledger-purchase-refund-dpxpeot6/ledger.sqlite3
+stdout:
+原消费 #4｜2026-06-21｜食品采购｜50.00 元｜食品
+到账退款 #5｜2026-07-03｜食品采购退款｜20.00 元
+到账退款 #6｜2026-08-19｜食品采购退款｜30.00 元
+原金额 50.00 元｜已到账 50.00 元｜待退款 0.00 元｜实际支出 0.00 元｜还可登记 0.00 元
+stderr:
+
+(empty)
+exit code: 0
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery/scripts/smoke_purchase_refund.py", line 558, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery/scripts/smoke_purchase_refund.py", line 515, in main
+    contains(final_detail, "已到账退款", "单分类消费详情没有逐笔显示到账退款")
+  File "/data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery/scripts/smoke_purchase_refund.py", line 123, in contains
+    require(expected in output, f"{context}：缺少 {expected!r}\n实际输出：\n{output}")
+  File "/data/factory-workspaces/auto-20261214-pocket-ledger-refund-ci-recovery/scripts/smoke_purchase_refund.py", line 119, in require
+    raise AssertionError(message)
+AssertionError: 单分类消费详情没有逐笔显示到账退款：缺少 '已到账退款'
+实际输出：
+原消费 #4｜2026-06-21｜食品采购｜50.00 元｜食品
+到账退款 #5｜2026-07-03｜食品采购退款｜20.00 元
+到账退款 #6｜2026-08-19｜食品采购退款｜30.00 元
+原金额 50.00 元｜已到账 50.00 元｜待退款 0.00 元｜实际支出 0.00 元｜还可登记 0.00 元
+
+
+=== exit code: 1 ===

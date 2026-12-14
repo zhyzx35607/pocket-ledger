@@ -77,7 +77,7 @@ SPLIT_EXPENSE_ID="$(extract_id '已记录真实交易 #([0-9]+)' "拆分原消�
 run_cli split-set "$SPLIT_EXPENSE_ID" --item "餐饮=800" --item "杂货=200" --yes
 assert_contains '拆分已保存'
 
-run_cli transaction refund "$SPLIT_EXPENSE_ID" --amount 100 --date "${CURRENT_MONTH}-01" --description "本月到账退款"
+run_cli transaction refund "$SPLIT_EXPENSE_ID" --amount 100 --date "${CURRENT_MONTH}-01" --description "本月到账退款" --item "餐饮=80" --item "杂货=20" --yes
 assert_contains '已登记已到账'
 
 run_cli transaction add --date "${PREVIOUS_MONTH}-20" --description "上月餐饮补充消费" --amount -80 --category 餐饮

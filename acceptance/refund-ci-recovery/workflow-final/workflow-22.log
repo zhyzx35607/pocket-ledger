@@ -1,0 +1,267 @@
+Step: CLI 支出分类拆分交互端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_split_expense.py
+
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction add --date 2026-12-14 --description '超市购物' --amount -128.50 --category '超市购物' --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+已记录真实交易 #1：超市购物，-128.50 元
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget set --month 2026-12 --category '食品' --amount 100 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+已保存 2026-12 食品 月预算 100.00 元
+2026-12 分类预算进度：
+食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget set --month 2026-12 --category '日用品' --amount 50 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+已保存 2026-12 日用品 月预算 50.00 元
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger split-set 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdin:
+食品=88.50:蔬菜、水果和牛奶
+日用品=40.00:清洁用品
+
+取消
+stdout:
+交易 1：2026-12-14 超市购物，原分类 超市购物，金额 ¥128.50
+逐项输入 分类=金额[:备注]（金额单位为元，最多两位小数，每项须为正）；空行结束，至少两项且合计须等于原支出。
+拆分项 1> 拆分项 2> 拆分项 3> 拆分预览：
+  交易编号：1
+  日期：2026-12-14
+  商户：超市购物
+  原分类：超市购物
+  原金额：¥128.50
+  拆分明细：
+    食品  ¥88.50（蔬菜、水果和牛奶）
+    日用品  ¥40.00（清洁用品）
+合计：¥128.50 / 原支出：¥128.50
+差额（合计－原支出）：¥0.00
+说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。
+确认保存这份拆分？请输入“确认”保存，其他输入取消：已取消拆分，账本未修改
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger splits 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+交易 1 尚未拆分：超市购物，原分类 超市购物，金额 ¥128.50
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 -128.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+超市购物｜原消费 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元｜进度 0.0%｜进行中
+食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元｜进度 0.0%｜进行中
+食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+#1 2026-12-14｜超市购物｜-128.50 元｜超市购物｜未归属
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger split-set 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdin:
+食品=88.50:蔬菜、水果和牛奶
+日用品=40.00:清洁用品
+
+确认
+stdout:
+交易 1：2026-12-14 超市购物，原分类 超市购物，金额 ¥128.50
+逐项输入 分类=金额[:备注]（金额单位为元，最多两位小数，每项须为正）；空行结束，至少两项且合计须等于原支出。
+拆分项 1> 拆分项 2> 拆分项 3> 拆分预览：
+  交易编号：1
+  日期：2026-12-14
+  商户：超市购物
+  原分类：超市购物
+  原金额：¥128.50
+  拆分明细：
+    食品  ¥88.50（蔬菜、水果和牛奶）
+    日用品  ¥40.00（清洁用品）
+合计：¥128.50 / 原支出：¥128.50
+差额（合计－原支出）：¥0.00
+说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。
+确认保存这份拆分？请输入“确认”保存，其他输入取消：交易 1 的拆分已保存
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger splits 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+食品  ¥88.50  （蔬菜、水果和牛奶）
+日用品  ¥40.00  （清洁用品）
+合计：¥128.50
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 -128.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+日用品｜原消费 40.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 40.00 元
+食品｜原消费 88.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 88.50 元
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 40.00 元｜剩余 10.00 元｜进度 80.0%｜接近预算
+食品｜预算 100.00 元｜已用 88.50 元｜剩余 11.50 元｜进度 88.5%｜接近预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 40.00 元｜剩余 10.00 元｜进度 80.0%｜接近预算
+食品｜预算 100.00 元｜已用 88.50 元｜剩余 11.50 元｜进度 88.5%｜接近预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+#1 2026-12-14｜超市购物｜-128.50 元｜超市购物｜未归属
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger split-set 1 --item '食品=90.00:核对后的食品金额' --item '日用品=38.50:核对后的日用品金额' --yes --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+拆分预览：
+  交易编号：1
+  日期：2026-12-14
+  商户：超市购物
+  原分类：超市购物
+  原金额：¥128.50
+  拆分明细：
+    食品  ¥90.00（核对后的食品金额）
+    日用品  ¥38.50（核对后的日用品金额）
+合计：¥128.50 / 原支出：¥128.50
+差额（合计－原支出）：¥0.00
+说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。
+交易 1 的拆分已保存
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger splits 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+食品  ¥90.00  （核对后的食品金额）
+日用品  ¥38.50  （核对后的日用品金额）
+合计：¥128.50
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 -128.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+日用品｜原消费 38.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 38.50 元
+食品｜原消费 90.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 90.00 元
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 38.50 元｜剩余 11.50 元｜进度 77.0%｜进行中
+食品｜预算 100.00 元｜已用 90.00 元｜剩余 10.00 元｜进度 90.0%｜接近预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 38.50 元｜剩余 11.50 元｜进度 77.0%｜进行中
+食品｜预算 100.00 元｜已用 90.00 元｜剩余 10.00 元｜进度 90.0%｜接近预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+#1 2026-12-14｜超市购物｜-128.50 元｜超市购物｜未归属
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger split-undo 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+交易 1 已撤销拆分，报表恢复为原始分类
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger splits 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+交易 1 尚未拆分：超市购物，原分类 超市购物，金额 ¥128.50
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 -128.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+超市购物｜原消费 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元｜进度 0.0%｜进行中
+食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+2026-12 分类预算进度：
+日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元｜进度 0.0%｜进行中
+食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元｜进度 0.0%｜进行中
+超市购物｜实际消费 128.50 元｜未设置预算
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-split-expense-6bjpxrjw/ledger.sqlite3
+stdout:
+#1 2026-12-14｜超市购物｜-128.50 元｜超市购物｜未归属
+stderr:
+
+(empty)
+CLI 支出分类拆分交互端到端冒烟通过
+
+=== exit code: 0 ===

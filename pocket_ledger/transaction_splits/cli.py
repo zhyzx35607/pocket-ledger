@@ -83,7 +83,7 @@ def add_split_commands(commands, add_db_argument) -> None:
     set_parser = commands.add_parser("split-set", help="新增或修改交易拆分")
     set_parser.add_argument("transaction_id", type=int, help="交易编号")
     set_parser.add_argument("--item", action="append", metavar="分类=金额[:备注]",
-                            help="拆分明细，可重复填写；金额单位为元。用于脚本时须同时指定 --yes")
+                            help="拆分明细，可重复填写（仅支出，至少两项，每项为正且合计须等于原支出）；金额单位为元，最多两位小数。用于脚本时须同时指定 --yes")
     set_parser.add_argument("--yes", action="store_true", help="确认保存预览（脚本模式须与 --item 同用）")
     add_db_argument(set_parser)
 
@@ -170,7 +170,7 @@ def _prompt_split_items(transaction, existing) -> list[dict[str, object]] | None
         for row in existing:
             note = f":{row['note']}" if row["note"] else ""
             print(f"  {row['category']}={_input_money(row['amount_cents'])}{note}")
-    print("逐项输入 分类=金额[:备注]（金额单位为元）；空行结束，至少两项且合计须等于原支出。")
+    print("逐项输入 分类=金额[:备注]（金额单位为元，最多两位小数，每项须为正）；空行结束，至少两项且合计须等于原支出。")
     items: list[dict[str, object]] = []
     while True:
         try:

@@ -1,0 +1,13 @@
+Step: 月度现金流预测端到端冒烟
+Command:
+python3 scripts/smoke_cashflow_forecast.py
+
+test_cli_forecast_multiple_months_separates_flows_and_carries_balance (test_cashflow_forecast_smoke.CashflowForecastSmokeTest.test_cli_forecast_multiple_months_separates_flows_and_carries_balance) ... ok
+test_cli_forecast_tracks_bill_edits_skips_and_payment_once (test_cashflow_forecast_smoke.CashflowForecastSmokeTest.test_cli_forecast_tracks_bill_edits_skips_and_payment_once) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 9.347s
+
+OK
+
+=== exit code: 0 ===

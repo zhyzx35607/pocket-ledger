@@ -1,0 +1,8 @@
+Step: 模板交易关联跨月退款端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  bash scripts/smoke_linked_refund.sh
+
+关联退款冒烟通过：模板消费、两笔部分退款、全额退款、跨月分类抵扣与新进程持久化均正确。
+
+=== exit code: 0 ===

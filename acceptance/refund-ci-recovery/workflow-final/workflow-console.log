@@ -1,0 +1,168 @@
+Started: 2026-12-14T19:45:19.743071+00:00
+Exact run blocks from .github/workflows/ci.yml; Python 3.12.3
+checkout/setup-python actions are supplied by the existing checkout/local Python 3.12
+Temporary directories and an isolated pip cache replace machine-specific stale cache paths
+Environment prerequisite: actions/checkout@v4
+Environment prerequisite: actions/setup-python@v5
+
+[01] 安装账本 CLI
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+exit=0; seconds=29.71; log=workflow-01.log
+
+[02] 编译检查
+python3 -m compileall -q pocket_ledger scripts
+exit=0; seconds=1.08; log=workflow-02.log
+
+[03] 已安装网页导入资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.import_transactions_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.33; log=workflow-03.log
+
+[04] 已安装流水核对页面资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.statement_reconciliation_ui as ui; root = Path(next(iter(ui.__path__))); assert all((root / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.56; log=workflow-04.log
+
+[05] 已安装聚餐旅行结算页面资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.shared_expenses_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.21; log=workflow-05.log
+
+[06] 已安装储蓄目标页面资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.savings_goals_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.39; log=workflow-06.log
+
+[07] 已安装年度汇总页面资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.annual_tax_summary_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.41; log=workflow-07.log
+
+[08] 已安装分类预算页面资源检查
+cd "${RUNNER_TEMP:-/tmp}"
+"${TMPDIR:-/tmp}/venv/bin/python" -c \
+  'from pathlib import Path; import pocket_ledger.category_budgets_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+exit=0; seconds=0.31; log=workflow-08.log
+
+[09] 分类月预算网页与命令行端到端冒烟
+python3 scripts/smoke_category_budgets.py
+exit=0; seconds=11.18; log=workflow-09.log
+
+[10] 储蓄目标网页与重启恢复端到端冒烟
+python3 scripts/smoke_savings_goals.py
+exit=0; seconds=4.31; log=workflow-10.log
+
+[11] 聚餐旅行分摊与重启恢复端到端冒烟
+python3 scripts/smoke_shared_expenses.py
+exit=0; seconds=3.70; log=workflow-11.log
+
+[12] 银行 CSV 导入与网页预览端到端冒烟
+python3 scripts/smoke_import_transactions.py
+exit=0; seconds=4.38; log=workflow-12.log
+
+[13] 银行流水与账本核对及恢复端到端冒烟
+python3 scripts/smoke_statement_reconciliation.py
+exit=0; seconds=3.62; log=workflow-13.log
+
+[14] 已安装 CLI 账户转账演示
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+exit=0; seconds=3.89; log=workflow-14.log
+
+[15] 已安装 CLI 与网页账户转账端到端冒烟
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+  "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
+exit=0; seconds=10.90; log=workflow-15.log
+
+[16] 本地 HTTP 退款流程冒烟
+python3 scripts/smoke_refunds.py
+exit=0; seconds=2.91; log=workflow-16.log
+
+[17] 主账本退款关联端到端冒烟
+python3 scripts/smoke_refund_ledger.py
+exit=0; seconds=3.09; log=workflow-17.log
+
+[18] 购物退款关联端到端冒烟
+python3 scripts/smoke_purchase_refund.py
+exit=0; seconds=56.08; log=workflow-18.log
+
+[19] 购物退款关联与网页重启恢复端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_linked_purchase_refund_recovery.py
+exit=0; seconds=7.01; log=workflow-19.log
+
+[20] 交易分类拆分端到端冒烟
+python3 scripts/smoke_split.py
+exit=0; seconds=10.01; log=workflow-20.log
+
+[21] 交易详情拆分、统计与余额冒烟
+python3 scripts/smoke_transaction_splits.py
+exit=0; seconds=2.17; log=workflow-21.log
+
+[22] CLI 支出分类拆分交互端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_split_expense.py
+exit=0; seconds=10.33; log=workflow-22.log
+
+[23] CLI 购物支出拆分与重启核对冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_split_purchase.py
+exit=0; seconds=9.09; log=workflow-23.log
+
+[24] 每日收支月历端到端冒烟
+python3 scripts/smoke_spending_calendar.py
+exit=0; seconds=3.10; log=workflow-24.log
+
+[25] 年度收支分类汇总与 CSV 导出端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_annual_summary.py
+exit=0; seconds=5.43; log=workflow-25.log
+
+[26] 固定账单网页与命令行冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_bills.py
+exit=0; seconds=3.99; log=workflow-26.log
+
+[27] 固定收支生成与预算持久化端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_transactions.py
+exit=0; seconds=16.28; log=workflow-27.log
+
+[28] 交易模板端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_transaction_templates.py
+exit=0; seconds=7.33; log=workflow-28.log
+
+[29] 模板交易关联跨月退款端到端冒烟
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  bash scripts/smoke_linked_refund.sh
+exit=0; seconds=5.40; log=workflow-29.log
+
+[30] 月度现金流预测端到端冒烟
+python3 scripts/smoke_cashflow_forecast.py
+exit=0; seconds=9.54; log=workflow-30.log
+
+[31] 两月分类净支出比较端到端冒烟
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  bash scripts/smoke_month_comparison.sh
+exit=0; seconds=5.50; log=workflow-31.log
+
+[32] 账本功能与网页冒烟测试
+python3 -m unittest discover -s tests -v
+exit=0; seconds=86.62; log=workflow-32.log
+
+[33] 已安装 CLI 中文帮助检查
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 -m unittest discover -s tests -p 'test_smoke.py' \
+    -k test_cli_help_uses_simplified_chinese -v
+exit=0; seconds=2.28; log=workflow-33.log
+
+PASS: all 33 workflow run blocks, no skipped checks
+Finished: 2026-12-14T19:50:40.932666+00:00

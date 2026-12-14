@@ -1,0 +1,7 @@
+Step: 聚餐旅行分摊与重启恢复端到端冒烟
+Command:
+python3 scripts/smoke_shared_expenses.py
+
+通过：真实网页/API、四人三笔开销、分摊到分、改价重算、结清、重启持久化及个人账本隔离均正常。
+
+=== exit code: 0 ===

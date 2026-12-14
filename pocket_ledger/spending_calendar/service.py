@@ -22,7 +22,14 @@ def _iso_date(value: str) -> date:
     return parsed
 
 
-def _load_month(ledger: Ledger, month: str) -> tuple[list[dict[str, Any]], list[dict[str, int]], list[dict[str, Any]]]:
+def _load_month(
+    ledger: Ledger, month: str
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     """读取主账本交易、退款关联和拆分，预计账单不参与实际消费。"""
     with ledger._connection() as db:
         transactions, links = ledger._refund_state(db)
@@ -36,7 +43,14 @@ def _load_month(ledger: Ledger, month: str) -> tuple[list[dict[str, Any]], list[
                 (month,),
             )
         ]
-    return transactions, links, splits
+        allocations = [
+            dict(row)
+            for row in db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id"
+            )
+        ]
+    return transactions, links, splits, allocations
 
 
 def month_data(ledger: Ledger, month: str) -> dict[str, Any]:
@@ -47,7 +61,7 @@ def month_data(ledger: Ledger, month: str) -> dict[str, Any]:
     """
     month = _month(month)
     year, month_number = map(int, month.split("-"))
-    transactions, links, splits = _load_month(ledger, month)
+    transactions, links, splits, allocations = _load_month(ledger, month)
     by_id = {str(item["id"]): item for item in transactions}
     expense_ids_by_date: dict[str, set[str]] = {}
     raw_by_date: dict[str, list[dict[str, Any]]] = {}
@@ -75,7 +89,9 @@ def month_data(ledger: Ledger, month: str) -> dict[str, Any]:
             relevant_ids.update(refund_ids_by_expense.get(expense_id, set()))
         day_transactions = [by_id[transaction_id] for transaction_id in relevant_ids if transaction_id in by_id]
         day_splits = [split for split in splits if str(split["transaction_id"]) in expense_ids]
-        consumption = calculate_summary(day_transactions, links, month, day_splits)["consumption"]
+        consumption = calculate_summary(
+            day_transactions, links, month, day_splits, allocations
+        )["consumption"]
 
         gross_expense_cents = int(consumption["gross_expense_cents"])
         refund_cents = int(consumption["refund_cents"])

@@ -8,9 +8,11 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from pocket_ledger.account_transfers import Ledger as AccountLedger
+from pocket_ledger import database
 from pocket_ledger.category_budgets.service import monthly_progress
 from pocket_ledger.recurring_bills import Ledger
 from pocket_ledger.store import Ledger as TransactionLedger
+from pocket_ledger.transaction_splits import service as split_service
 
 _CADENCE_LABEL = {"weekly": "每周", "monthly": "每月", "yearly": "每年"}
 
@@ -23,6 +25,23 @@ def _cents(value):
     if not amount.is_finite() or amount * 100 != (amount * 100).to_integral_value():
         raise argparse.ArgumentTypeError("金额最多保留两位小数")
     return int(amount * 100)
+
+
+def _refund_allocation_argument(value):
+    """解析退款分类分配项，金额单位为元。"""
+    category, separator, raw_amount = value.partition("=")
+    category = category.strip()
+    if not separator or not category or not raw_amount.strip():
+        raise argparse.ArgumentTypeError("退款分类分配须采用 分类=金额 格式")
+    try:
+        amount = Decimal(raw_amount.strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise argparse.ArgumentTypeError("退款分类金额请输入数字，例如 食品=12.50") from exc
+    if not amount.is_finite() or amount <= 0:
+        raise argparse.ArgumentTypeError("退款分类金额须为大于零的金额")
+    if amount * 100 != (amount * 100).to_integral_value():
+        raise argparse.ArgumentTypeError("退款分类金额最多保留两位小数")
+    return {"category": category, "amount_cents": int(amount * 100)}
 
 
 def _money(amount_cents):
@@ -220,6 +239,13 @@ def add_recurring_commands(commands):
     refund_tx.add_argument("--date", required=True, help="到账日期；待退款填写登记日期，例如 2026-12-08")
     refund_tx.add_argument("--description", default="", help="退款说明；省略时按原消费生成")
     refund_tx.add_argument("--pending", action="store_true", help="登记尚未到账的待退款，不计入现金流或抵扣实际支出")
+    refund_tx.add_argument(
+        "--item", action="append", type=_refund_allocation_argument, metavar="分类=金额",
+        help="为拆分消费指定退款分类金额，可重复填写；金额单位为元",
+    )
+    refund_tx.add_argument(
+        "--yes", action="store_true", help="显示预览并确认登记；非交互模式须指定"
+    )
     _db_option(refund_tx)
     link_refund_tx = actions.add_parser("refund-link", help="将已导入的退款关联到原消费")
     link_refund_tx.add_argument("refund_id", type=int, metavar="退款编号", help="已导入的退款交易编号")
@@ -629,7 +655,7 @@ def print_refund_detail(detail: dict) -> None:
     )
     for refund in detail.get("linked_refunds", []):
         print(
-            f"到账退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
+            f"已到账退款 #{refund['id']}｜{refund['date']}｜{refund['description']}｜"
             f"{_money(refund['amount_cents'])}"
         )
     for refund in detail.get("pending_refunds", []):
@@ -644,6 +670,48 @@ def print_refund_detail(detail: dict) -> None:
         f"实际支出 {_money(detail['remaining_net_expense_cents'])}｜"
         f"还可登记 {_money(detail['refundable_cents'])}"
     )
+
+
+def _show_refund_preview(expense: dict, amount_cents: int, tx_date: date,
+                         description: str, pending: bool, allocations: list[dict] | None) -> None:
+    """显示退款写入前的交易、账户和分类影响。"""
+    state = "待退款" if pending else "已到账"
+    account = expense.get("account_name") or "未归属账户"
+    account_impact = "无即时变动" if pending else f"增加 {_money(amount_cents)}"
+    print("退款登记预览：")
+    print(
+        f"  原消费：#{expense['id']}｜{expense['date']}｜{expense['description']}｜"
+        f"{expense['category']}｜{_money(abs(int(expense['amount_cents'])))}"
+    )
+    print(f"  退款：{_money(amount_cents)}｜{tx_date.isoformat()}｜{state}｜{description}")
+    print(f"  账户影响：{account}｜{account_impact}")
+    if pending:
+        print(f"  分类预算影响：待退款不改变原消费月份（{expense['date'][:7]}）的净支出")
+    else:
+        print(f"  分类预算影响：按下列分配抵扣原消费月份（{expense['date'][:7]}）的净支出")
+    print("  分类分配：")
+    if allocations:
+        for item in allocations:
+            print(f"    {item['category']}  {_money(item['amount_cents'])}")
+    else:
+        print(f"    {expense['category']}  {_money(amount_cents)}")
+
+
+def _confirm_refund() -> bool:
+    try:
+        answer = input("确认登记这笔退款？请输入“确认”登记，其他输入取消：").strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n已取消登记，账本未修改")
+        return False
+    return answer == "确认"
+
+
+def _refund_splits(db_path: str | Path, expense_id: int) -> list[dict]:
+    conn = database.connect(db_path)
+    try:
+        return split_service.get_splits(conn, expense_id)
+    finally:
+        conn.close()
 
 
 def _print_reimbursement_record(record: dict) -> None:
@@ -743,10 +811,44 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 _print_reimbursement_record(linked)
         elif args.transaction_action == "refund":
             ledger = TransactionLedger(db_path)
+            if args.amount <= 0:
+                raise ValueError("退款金额须为大于零的金额")
+            tx_date = date.fromisoformat(args.date)
+            detail = ledger.refund_detail(args.expense_id)
+            expense = detail.get("linked_expense")
+            if expense is None or expense.get("kind") != "expense":
+                raise ValueError("退款只能关联到支出记录")
+            if args.amount > int(detail["refundable_cents"]):
+                raise ValueError("累计退款不能超过原支出金额")
+
+            allocations = args.item
+            source_splits = _refund_splits(db_path, args.expense_id)
+            if source_splits and not allocations:
+                raise ValueError("拆分消费退款须使用 --item 指定各分类金额")
+            if not source_splits and allocations:
+                raise ValueError("原消费未拆分，不能指定退款分类分配")
+            if allocations and sum(int(item["amount_cents"]) for item in allocations) != args.amount:
+                raise ValueError("退款分类分配金额之和须与退款金额相等")
+
+            description = args.description.strip() or f"{expense['description']}退款"
+            _show_refund_preview(
+                expense, args.amount, tx_date, description, args.pending, allocations
+            )
+            confirmed = args.yes
+            if not confirmed:
+                if sys.stdin.isatty():
+                    confirmed = _confirm_refund()
+                else:
+                    print("当前为非交互模式，未登记退款；请加 --yes 确认登记")
+            if not confirmed:
+                print("已取消登记，账本未修改")
+                return 0
+
             refund = ledger.register_refund(
-                args.expense_id, args.amount, tx_date=args.date,
+                args.expense_id, args.amount, tx_date=tx_date,
                 pending=args.pending,
-                description=args.description,
+                description=description,
+                allocations=allocations,
             )
             state = "待退款" if refund.get("status") == "pending" else "已到账"
             print(f"已登记{state} #{refund['id']}：{_money(refund['amount_cents'])}，原消费 #{args.expense_id}")

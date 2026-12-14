@@ -1,0 +1,8 @@
+Step: 购物退款关联与网页重启恢复端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_linked_purchase_refund_recovery.py
+
+导入退款关联与网页重启恢复冒烟通过；完整日志：/tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-linked-purchase-refund-jragnf1f.log
+
+=== exit code: 0 ===

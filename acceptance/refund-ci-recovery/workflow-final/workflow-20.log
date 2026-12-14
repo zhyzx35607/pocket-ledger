@@ -1,0 +1,7 @@
+Step: 交易分类拆分端到端冒烟
+Command:
+python3 scripts/smoke_split.py
+
+通过：CSV 导入、网页拆分、预算刷新、双入口导出、重启持久化、撤销及 CLI 均正常。
+
+=== exit code: 0 ===

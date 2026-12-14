@@ -1,0 +1,8 @@
+Step: 交易模板端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_transaction_templates.py
+
+交易模板 CLI 冒烟通过：取消不入账、确认后入账、重启持久化及删除模板保留交易。
+
+=== exit code: 0 ===

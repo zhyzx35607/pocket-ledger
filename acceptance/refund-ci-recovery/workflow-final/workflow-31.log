@@ -1,0 +1,81 @@
+Step: 两月分类净支出比较端到端冒烟
+Command:
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  bash scripts/smoke_month_comparison.sh
+
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction add --date 2026-11-15 --description 上月拆分消费 --amount -1000 --category 临时 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已记录真实交易 #1：上月拆分消费，-1,000.00 元
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger split-set 1 --item 餐饮=800 --item 杂货=200 --yes --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+拆分预览：
+  交易编号：1
+  日期：2026-11-15
+  商户：上月拆分消费
+  原分类：临时
+  原金额：¥1,000.00
+  拆分明细：
+    餐饮  ¥800.00
+    杂货  ¥200.00
+合计：¥1,000.00 / 原支出：¥1,000.00
+差额（合计－原支出）：¥0.00
+说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。
+交易 1 的拆分已保存
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction refund 1 --amount 100 --date 2026-12-01 --description 本月到账退款 --item 餐饮=80 --item 杂货=20 --yes --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+退款登记预览：
+  原消费：#1｜2026-11-15｜上月拆分消费｜临时｜1,000.00 元
+  退款：100.00 元｜2026-12-01｜已到账｜本月到账退款
+  账户影响：未归属账户｜增加 100.00 元
+  分类预算影响：按下列分配抵扣原消费月份（2026-11）的净支出
+  分类分配：
+    餐饮  80.00 元
+    杂货  20.00 元
+已登记已到账 #2：100.00 元，原消费 #1
+原消费 #1｜2026-11-15｜上月拆分消费｜1,000.00 元｜临时
+已到账退款 #2｜2026-12-01｜本月到账退款｜100.00 元
+原金额 1,000.00 元｜已到账 100.00 元｜待退款 0.00 元｜实际支出 900.00 元｜还可登记 900.00 元
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction add --date 2026-11-20 --description 上月餐饮补充消费 --amount -80 --category 餐饮 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已记录真实交易 #3：上月餐饮补充消费，-80.00 元
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction add --date 2026-12-10 --description 本月餐饮消费 --amount -600 --category 餐饮 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已记录真实交易 #4：本月餐饮消费，-600.00 元
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction add --date 2026-12-11 --description 新增分类消费 --amount -50 --category 新增分类 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已记录真实交易 #5：新增分类消费，-50.00 元
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget set --month 2026-11 --category 餐饮 --amount 1000 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已保存 2026-11 餐饮 月预算 1,000.00 元
+2026-11 分类预算进度：
+餐饮｜预算 1,000.00 元｜已用 800.00 元｜剩余 200.00 元｜进度 80.0%｜接近预算
+杂货｜实际消费 180.00 元｜未设置预算
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget set --month 2026-12 --category 餐饮 --amount 1000 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+已保存 2026-12 餐饮 月预算 1,000.00 元
+2026-12 分类预算进度：
+餐饮｜预算 1,000.00 元｜已用 600.00 元｜剩余 400.00 元｜进度 60.0%｜进行中
+新增分类｜实际消费 50.00 元｜未设置预算
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction compare-months --months 2026-11 2026-12 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+月度实际支出对比（按原消费月份）：2026-11 → 2026-12
+分类 | 2026-11（基准） | 2026-12（对比） | 差额（对比-基准） | 变化率（相对基准月）
+-- | ----------- | ----------- | --------- | ----------
+总计 | 980.00 元 | 650.00 元 | 减少 330.00 元 | 下降 33.7%
+餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
+杂货 | 180.00 元 | 0.00 元 | 减少 180.00 元 | 下降 100.0%
+新增分类 | 0.00 元 | 50.00 元 | 增加 50.00 元 | 新增支出
+月份状态：2026-11 已结束；2026-12 尚未结束，数据可能不完整。
+口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction compare-months --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+月度实际支出对比（按原消费月份）：2026-11 → 2026-12
+分类 | 2026-11（基准） | 2026-12（对比） | 差额（对比-基准） | 变化率（相对基准月）
+-- | ----------- | ----------- | --------- | ----------
+总计 | 980.00 元 | 650.00 元 | 减少 330.00 元 | 下降 33.7%
+餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
+杂货 | 180.00 元 | 0.00 元 | 减少 180.00 元 | 下降 100.0%
+新增分类 | 0.00 元 | 50.00 元 | 增加 50.00 元 | 新增支出
+月份状态：2026-11 已结束；2026-12 尚未结束，数据可能不完整。
+口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
++ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction compare-months --months 2000-01 2000-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-month-comparison.WWyEf3/ledger.sqlite3
+月度实际支出对比（按原消费月份）：2000-01 → 2000-02
+分类 | 2000-01（基准） | 2000-02（对比） | 差额（对比-基准） | 变化率（相对基准月）
+-- | ----------- | ----------- | --------- | ----------
+总计 | 0.00 元 | 0.00 元 | 无变化 | 无变化
+月份状态：2000-01 已结束；2000-02 已结束。
+口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
+两月分类净支出比较冒烟通过：月份选择、拆分退款归属、变化率、零基数及只读行为均正确。
+
+=== exit code: 0 ===

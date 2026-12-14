@@ -1,0 +1,330 @@
+Step: 固定收支生成与预算持久化端到端冒烟
+Command:
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_transactions.py
+
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill add --name '房租' --amount 128.50 --cadence monthly --next-due 2099-02-15 --category '住房' --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已创建固定支出 #1：房租，下次账期 2099-02-15
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill add --name '工资' --amount 3200.00 --kind income --cadence monthly --next-due 2099-02-20 --category '工资' --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已创建固定收入 #2：工资，下次账期 2099-02-20
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+#1 房租｜支出 128.50 元｜每月｜下次 2099-02-15｜进行中
+#2 工资｜收入 3,200.00 元｜每月｜下次 2099-02-20｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget set --month 2099-02 --category '住房' --amount 200.00 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已保存 2099-02 住房 月预算 200.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill month --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 周期账单｜待支付预计支出 128.50 元｜已支付实际支出 0.00 元
+2099-02-15｜房租｜住房｜每月｜支出 128.50 元｜待支付
+2099-02-20｜工资｜工资｜每月｜收入 3,200.00 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger overview --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 固定账单：预计支出 128.50 元，预计收入 3,200.00 元，预计净收支 3,071.50 元；已关联实际收支 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger upcoming --from-date 2099-02-15 --days 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02-15｜房租｜预计支出 128.50 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger upcoming --from-date 2099-02-20 --days 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02-20｜工资｜预计收入 3,200.00 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 0.00 元｜净现金流 0.00 元
+消费（归原消费月份）原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill pause 2 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已停用固定账单 #2
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+#1 房租｜支出 128.50 元｜每月｜下次 2099-02-15｜进行中
+#2 工资｜收入 3,200.00 元｜每月｜下次 2099-02-20｜已暂停
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill month --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 周期账单｜待支付预计支出 128.50 元｜已支付实际支出 0.00 元
+2099-02-15｜房租｜住房｜每月｜支出 128.50 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger upcoming --from-date 2099-02-20 --days 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger overview --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 固定账单：预计支出 128.50 元，预计收入 0.00 元，预计净收支 -128.50 元；已关联实际收支 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill generate 2 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+错误：固定账单已暂停，无法生成交易
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill resume 2 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已启用固定账单 #2
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+#1 房租｜支出 128.50 元｜每月｜下次 2099-02-15｜进行中
+#2 工资｜收入 3,200.00 元｜每月｜下次 2099-02-20｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill month --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 周期账单｜待支付预计支出 128.50 元｜已支付实际支出 0.00 元
+2099-02-15｜房租｜住房｜每月｜支出 128.50 元｜待支付
+2099-02-20｜工资｜工资｜每月｜收入 3,200.00 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger overview --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 固定账单：预计支出 128.50 元，预计收入 3,200.00 元，预计净收支 3,071.50 元；已关联实际收支 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger upcoming --from-date 2099-02-15 --days 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02-15｜房租｜预计支出 128.50 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger upcoming --from-date 2099-02-20 --days 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02-20｜工资｜预计收入 3,200.00 元｜待支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 月度现金流（按发生日期）
+普通收入 0.00 元｜到账退款 0.00 元｜总支出 0.00 元｜净现金流 0.00 元
+消费（归原消费月份）原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 0.00 元｜剩余 200.00 元｜进度 0.0%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill generate 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已生成账单 #1 的真实交易 #1：2099-02-15｜房租｜-128.50 元
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill generate 2 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已生成账单 #2 的真实交易 #2：2099-02-20｜工资｜3,200.00 元
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+#2 2099-02-20｜工资｜3,200.00 元｜工资｜未归属
+#1 2099-02-15｜房租｜-128.50 元｜住房｜未归属
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 月度现金流（按发生日期）
+普通收入 3,200.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 3,071.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+住房｜原消费 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+工资｜原消费 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 128.50 元｜剩余 71.50 元｜进度 64.2%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill month --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 周期账单｜待支付预计支出 0.00 元｜已支付实际支出 128.50 元
+2099-02-15｜房租｜住房｜每月｜支出 128.50 元｜已支付
+2099-02-20｜工资｜工资｜每月｜收入 3,200.00 元｜已支付
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill history --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02-20｜工资｜已支付 3,200.00 元｜真实交易 #2
+2099-02-15｜房租｜已支付 128.50 元｜真实交易 #1
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 128.50 元｜剩余 71.50 元｜进度 64.2%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill edit 1 --next-due 2099-02-15 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+已更新固定账单 #1
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger bill generate 1 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+
+(empty)
+stderr:
+错误：这期账单已经生成或关联了实际交易
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction list --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+#2 2099-02-20｜工资｜3,200.00 元｜工资｜未归属
+#1 2099-02-15｜房租｜-128.50 元｜住房｜未归属
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger transaction summary --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 月度现金流（按发生日期）
+普通收入 3,200.00 元｜到账退款 0.00 元｜总支出 128.50 元｜净现金流 3,071.50 元
+消费（归原消费月份）原额 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+住房｜原消费 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元
+工资｜原消费 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 128.50 元｜剩余 71.50 元｜进度 64.2%｜进行中
+stderr:
+
+(empty)
+
+$ /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/venv/bin/pocket-ledger budget --month 2099-02 --db /tmp/pocket-ledger-ci-green-final.JMcIxn/run-tmp/pocket-ledger-recurring-transactions-iytewf71/ledger.sqlite3
+stdout:
+2099-02 分类预算进度：
+住房｜预算 200.00 元｜已用 128.50 元｜剩余 71.50 元｜进度 64.2%｜进行中
+stderr:
+
+(empty)
+固定收支交易冒烟通过：预览、暂停/恢复、确认入账、预算、重启持久化与重复防护均正常。
+
+=== exit code: 0 ===
