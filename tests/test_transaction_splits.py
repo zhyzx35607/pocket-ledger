@@ -46,6 +46,35 @@ class TransactionSplitsTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_cli_split_preserves_reimbursement_expense_and_income_link(self):
+        reimbursement_income = self.ledger.add_transaction(
+            "2026-12-14", "超市购物报销", 4000, "收入", self.account["id"], "income"
+        )
+        self.ledger.mark_reimbursable(self.expense["id"], "工作用品垫付")
+        before = self.ledger.link_reimbursement(self.expense["id"], reimbursement_income["id"])
+        transactions_before = self.ledger.transactions()
+        balance_before = self.ledger.list_accounts()[0]["balance_cents"]
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main([
+                "split-set", str(self.expense["id"]),
+                "--item", "食品=70", "--item", "日用品=50",
+                "--yes", "--db", str(self.db_path),
+            ])
+
+        self.assertEqual(result, 0)
+        self.assertIn("拆分已保存", output.getvalue())
+        after = self.ledger.list_reimbursements(self.expense["id"])[0]
+        self.assertEqual(after["expense_id"], self.expense["id"])
+        self.assertEqual(after["purpose"], before["purpose"])
+        self.assertEqual(after["expense_amount_cents"], 12000)
+        self.assertEqual(after["linked_amount_cents"], 4000)
+        self.assertEqual(after["remaining_amount_cents"], 8000)
+        self.assertEqual(after["income_transactions"], before["income_transactions"])
+        self.assertEqual(self.ledger.transactions(), transactions_before)
+        self.assertEqual(self.ledger.list_accounts()[0]["balance_cents"], balance_before)
+
     def test_split_amount_must_equal_original_and_failed_edit_keeps_saved_rows(self):
         conn = database.connect(self.db_path)
         try:
@@ -93,12 +122,54 @@ class TransactionSplitsTests(unittest.TestCase):
 
         output = StringIO()
         errors = StringIO()
-        with patch("builtins.input", side_effect=["食品=70", "日用品=40", "", "确认"]):
+        with patch("builtins.input", side_effect=["食品=70", "日用品=40", ""]):
             with redirect_stdout(output), redirect_stderr(errors):
                 result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
 
         self.assertEqual(result, 2)
-        self.assertIn("拆分金额之和", errors.getvalue())
+        self.assertIn("差额（合计－原支出）：-¥10.00", output.getvalue())
+        self.assertNotIn("确认保存这份拆分", output.getvalue())
+        self.assertIn(
+            "错误：拆分金额合计与原支出金额不符，差额（合计－原支出）：-¥10.00；未写入账本",
+            errors.getvalue(),
+        )
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(
+                [(row["category"], row["amount_cents"]) for row in service.get_splits(conn, self.expense["id"])],
+                [("食品", 7000), ("日用品", 5000)],
+            )
+        finally:
+            conn.close()
+
+    def test_split_set_yes_rejects_mismatch_before_confirmation_and_preserves_saved_rows(self):
+        conn = database.connect(self.db_path)
+        try:
+            service.set_splits(conn, self.expense["id"], [
+                {"category": "食品", "amount_cents": 7000},
+                {"category": "日用品", "amount_cents": 5000},
+            ])
+        finally:
+            conn.close()
+
+        output = StringIO()
+        errors = StringIO()
+        with patch("builtins.input", side_effect=AssertionError("金额不符时不应要求确认")):
+            with redirect_stdout(output), redirect_stderr(errors):
+                result = main([
+                    "split-set", str(self.expense["id"]),
+                    "--item", "食品=70", "--item", "日用品=40",
+                    "--yes", "--db", str(self.db_path),
+                ])
+
+        self.assertEqual(result, 2)
+        self.assertIn("合计：¥110.00 / 原支出：¥120.00", output.getvalue())
+        self.assertIn("差额（合计－原支出）：-¥10.00", output.getvalue())
+        self.assertIn(
+            "错误：拆分金额合计与原支出金额不符，差额（合计－原支出）：-¥10.00；未写入账本",
+            errors.getvalue(),
+        )
+        self.assertNotIn("确认保存这份拆分", output.getvalue())
         conn = database.connect(self.db_path)
         try:
             self.assertEqual(
