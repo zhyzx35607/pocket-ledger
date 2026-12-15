@@ -407,26 +407,47 @@ python3 scripts/smoke_shared_expenses.py
 
 ## 周期账单与未来收支
 
-固定账单适合记录房租、订阅、保险等周期支出，也可安排工资等固定收入。网页和命令行共用同一份本地账本；未确认的安排只是预计收支，不会提前写入交易或影响分类预算。
+固定账单是可重复使用的周期模板，适合记录房租、订阅、保险等周期支出，也可安排工资等固定收入。网页和命令行共用同一份本地账本；未确认的安排只是预计收支，不会提前写入交易或影响分类预算。
 
 在首页进入“固定账单”（`/bills`），选择新增并填写名称、每期金额、账户、分类、频率（每周、每月或每年）和下次到期日。保存后可在账单页按月查看到期日、金额、分类及待支付、即将到期、逾期、已支付或已跳过状态；首页也会列出未来三十天的安排。修改账单可编辑这些信息；暂停后不会继续出现在未来安排中，也不能确认生成，恢复后会按原周期继续。若只需取消一期，可跳过该账期，之后需要时再重开。
 
 账单到期后，打开该期预览，核对或调整实际交易日期、金额、账户和分类，再明确确认入账。确认后只生成一笔关联该账期的真实交易：支出以支出交易记录，收入以收入交易记录，均会出现在交易列表和账单记录中；同一期不会重复入账。确认的支出按交易日期和分类计入对应月份的分类预算，尚未确认的预计金额不计入预算。
 
+网页确认流程是：在 `/bills` 选择月份和账期，点击该期的“生成前核对”，修改实际日期、实付金额、账户或分类后点击“确认生成交易”。网页和命令行 `pocket-ledger bill generate` 使用同一套账期生成与防重复逻辑；命令行可用 `--date` 和 `--amount` 覆盖实际日期和金额，网页核对页还可调整账户和分类。确认前只显示预计项目，交易列表不会出现这笔账；确认后才会出现一笔关联账期的真实交易。如果同一账期已经确认或关联过交易，重复提交会被拒绝，并且不会再增加交易或重复占用预算。
+
 命令行也可创建、查看、暂停、恢复和确认账单，例如：
 
 ```bash
-bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本账单-XXXXXX")"
+bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本账单-XXXXXX.sqlite3")"
 today="$(date +%F)"
 month="$(date +%Y-%m)"
 pocket-ledger bill add --kind expense --name "房租" --amount 2500 \
   --category 房租 --cadence monthly --next-due "$today" --db "$bill_db"
+pocket-ledger bill add --kind income --name "工资" --amount 12000 \
+  --category 工资 --cadence monthly --next-due "$today" --db "$bill_db"
+pocket-ledger bill list --db "$bill_db"
 pocket-ledger bill month --month "$month" --db "$bill_db"
-pocket-ledger bill generate 1 --date "$today" --db "$bill_db"
+pocket-ledger transaction list --db "$bill_db"  # 确认前不会有预计账单交易
+pocket-ledger bill generate 1 --date "$today" --amount 2550 --db "$bill_db"
+pocket-ledger bill generate 2 --date "$today" --amount 11800 --db "$bill_db"
+pocket-ledger bill month --month "$month" --db "$bill_db"
 pocket-ledger transaction list --db "$bill_db"
 pocket-ledger bill pause 1 --db "$bill_db"
 pocket-ledger bill resume 1 --db "$bill_db"
 ```
+
+上例中的 `bill 1` 是固定支出、`bill 2` 是固定收入；`bill generate --amount` 填写实际发生金额（单位为元，固定支出和固定收入都填写正数），`--date` 填写实际交易日期，省略时才使用账期日期。确认前的 `bill month` 只会显示待支付预计金额，确认后会转为已支付实际金额；`transaction list` 只会显示已经确认的真实交易。
+
+如需验证同一账期的重复保护，可在临时账本中把已确认账单的下次账期临时改回原日期后重试：
+
+```bash
+pocket-ledger bill edit 1 --next-due "$today" --db "$bill_db"
+pocket-ledger bill generate 1 --date "$today" --amount 2550 --db "$bill_db"
+```
+
+第二条命令会以退出码 2 失败，并提示“这期账单已经生成或关联了实际交易”；再次查看 `pocket-ledger transaction list --db "$bill_db"`，该账期仍只有原来的一笔交易。实际使用中无需手动修改日期，网页或命令行在同一账期重复确认时都会执行相同的防重复检查。
+
+`link_payment()` 中的 `BEGIN IMMEDIATE` 是一个有意的单行并发保护：此前该路径在读取账期、交易和既有付款记录后才写入，并发关联可能同时通过检查，再竞争插入 `bill_payments` 或推进 `next_due_date`。现在函数一开始取得 SQLite 写锁，检查、写入关联及推进下次到期日处于同一串行事务；后到请求会在前一事务提交后基于最新状态命中已有账期或交易的防重复校验，避免重复关联和不一致的下次账期。该行只收紧服务层事务边界，不改变 CLI、网页入口或正常单进程行为。
 
 ## 月度现金流预测
 
@@ -744,6 +765,19 @@ bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sq
 ```bash
 python3 scripts/smoke_recurring_bills.py
 ```
+
+固定收支生成与预算持久化的精简验收使用安装后的真实 CLI；每次命令都在独立子进程中打开同一个临时账本，因此也覆盖重新启动后的读取：
+
+```bash
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_transactions.py
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_transaction_templates.py
+```
+
+两条脚本的断言结果分别是：临时账本创建固定支出后，`bill list`、`bill month`、`overview` 和 `upcoming` 展示当期预计收支且交易列表为空；首次 `bill generate` 只生成一笔对应真实交易并更新账单历史和预算；把下次账期改回原日期后再次确认退出码为 2，提示已生成或关联，交易总数及该支出仍各只有一笔。模板脚本则验证取消预览不入账，`--yes` 确认后新 CLI 进程仍能读到模板、交易详情、月度汇总和备注，删除模板不会删除已确认交易；脚本最后输出“重启持久化”通过。
 
 运行本地 HTTP 冒烟流程，实际启动应用、导入示例、关联和解除退款、核对统计，并重启验证保存状态：
 
