@@ -686,7 +686,7 @@ demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-refunds-XXXXXX.sqlite3")"
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
+启动网页后打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
 
 也可在命令行中按编号关联或解除关联已导入的退款；替换下面的编号为账本中的退款和原消费编号：
 
@@ -861,6 +861,27 @@ python3 scripts/smoke_category_budgets.py
 ```bash
 python3 scripts/smoke_refund_ledger.py
 ```
+
+运行真实 Chromium 退款关联验收流程时，在项目根目录的干净虚拟环境安装浏览器冒烟可选依赖和 Chromium，然后执行以下命令。
+
+```bash
+browser_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-browser-XXXXXX")"
+python3 -m venv "$browser_venv"
+"$browser_venv/bin/python" -m pip install '.[browser-smoke]'
+"$browser_venv/bin/python" -m playwright install chromium
+"$browser_venv/bin/python" scripts/smoke_refund_browser.py
+```
+
+如需复现基础安装缺少 Playwright 的情况，可在另一个隔离环境只安装主包并运行同一入口。该命令预期因未安装 Playwright 而报错。
+
+```bash
+base_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-base-XXXXXX")"
+python3 -m venv "$base_venv"
+"$base_venv/bin/python" -m pip install .
+"$base_venv/bin/python" scripts/smoke_refund_browser.py
+```
+
+浏览器流程会启动实际网页服务，导入退款 CSV，关联、解除并重新关联退款，验证月度统计、CSV 导出和服务重启后的数据。截图、页面和导出文件保存在 `artifacts/refunds/`。安装 `browser-smoke` extra 后可按上面的命令完成验收。
 
 完整 CI 还会执行以下检查：
 
