@@ -355,9 +355,14 @@ def add_recurring_commands(commands):
     month = bill_actions.add_parser("month", help="查看指定月份账单及支付状态")
     month.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(month)
-    backfill = bill_actions.add_parser("backfill", help="预览或确认补记指定月份的固定账单")
-    backfill.add_argument("--month", required=True, type=_month_argument, help="要补记的月份 YYYY-MM")
-    backfill.add_argument("--confirm", action="store_true", help="确认将待补账期记入真实交易")
+    backfill = bill_actions.add_parser(
+        "backfill",
+        help="预览或确认补记指定月份漏记的固定账单",
+        description="默认只预览指定月份的漏记账单，不修改账本；加 --confirm 后才会为待补账期创建真实交易。",
+        epilog="预览：pocket-ledger bill backfill --month 2025-01；确认补记：pocket-ledger bill backfill --month 2025-01 --confirm。",
+    )
+    backfill.add_argument("--month", required=True, type=_month_argument, help="要预览或补记的月份 YYYY-MM")
+    backfill.add_argument("--confirm", action="store_true", help="写入待补账期并创建真实交易；默认仅预览")
     _db_option(backfill)
     link = bill_actions.add_parser("link", help="将真实交易关联为已支付")
     link.add_argument("id", type=int, help="账单编号")

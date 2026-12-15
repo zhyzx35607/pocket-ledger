@@ -120,6 +120,16 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(len(transactions), 1)
         self.assertEqual(transactions[0]["date"], "2025-01-31")
 
+    def test_backfill_help_explains_preview_and_confirmation_in_chinese(self):
+        result = self.run_cli("bill", "backfill", "--help")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("默认只预览指定月份的漏记账单，不修改账本", result.stdout)
+        self.assertIn("--confirm", result.stdout)
+        self.assertIn("写入待补账期并创建真实交易；默认仅预览", result.stdout)
+        self.assertIn("月份 YYYY-MM", result.stdout)
+        self.assertIn("预览：pocket-ledger bill backfill", result.stdout)
+
     def test_backfill_service_only_creates_missing_weekly_occurrences(self):
         """已支付和已跳过的账期应保留状态，确认只补缺失账期。"""
         ledger = RecurringLedger(self.db)
@@ -156,6 +166,66 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         repeated = ledger.backfill_month("2025-01")
         self.assertEqual(repeated["created"], [])
         self.assertEqual(len(ledger.list_payments(1)), 3)
+
+    def test_backfill_cli_records_historical_expense_and_income_without_advancing_schedule(self):
+        """历史补记应正确计入月度收支，并保留账单当前计划日期。"""
+        expense = self.cli(
+            "bill", "add", "--name", "历史房租", "--amount", "120.00",
+            "--cadence", "monthly", "--next-due", "2024-01-31", "--category", "住房",
+        )
+        self.assertIn("已创建固定支出 #1：历史房租", expense)
+        income = self.cli(
+            "bill", "add", "--name", "历史工资", "--amount", "500.00",
+            "--kind", "income", "--cadence", "monthly", "--next-due", "2024-01-31",
+            "--category", "工资",
+        )
+        self.assertIn("已创建固定收入 #2：历史工资", income)
+
+        preview = self.cli("bill", "backfill", "--month", "2025-02")
+        self.assertIn("2025-02-28｜历史房租｜住房｜支出 120.00 元｜待补记", preview)
+        self.assertIn("2025-02-28｜历史工资｜工资｜收入 500.00 元｜待补记", preview)
+        self.assertIn("待补合计 620.00 元｜待补支出 120.00 元｜待补收入 500.00 元", preview)
+        self.assertIn("本月暂无交易", self.cli("transaction", "summary", "--month", "2025-02"))
+
+        confirmed = self.cli("bill", "backfill", "--month", "2025-02", "--confirm")
+        self.assertIn("已补记 2 笔真实交易", confirmed)
+        transactions = Ledger(self.db).transactions(month="2025-02")
+        self.assertEqual(
+            {(item["date"], item["description"], item["category"], item["amount_cents"])
+             for item in transactions},
+            {
+                ("2025-02-28", "历史房租", "住房", -12000),
+                ("2025-02-28", "历史工资", "工资", 50000),
+            },
+        )
+
+        summary = self.cli("transaction", "summary", "--month", "2025-02")
+        self.assertIn("工资｜收入 500.00 元｜支出 0.00 元", summary)
+        self.assertIn("住房｜收入 0.00 元｜支出 120.00 元", summary)
+        recurring = RecurringLedger(self.db)
+        monthly = recurring.monthly_summary(2025, 2)
+        self.assertEqual(monthly["actual_expense_cents"], 12000)
+        self.assertEqual(monthly["actual_income_cents"], 50000)
+        self.assertEqual(recurring.get_bill(1)["next_due_date"], "2024-01-31")
+        self.assertEqual(recurring.get_bill(2)["next_due_date"], "2024-01-31")
+
+    def test_backfill_month_end_anchor_recovers_after_short_month(self):
+        """月末截短只影响当期，后续账期恢复原始日锚点。"""
+        ledger = RecurringLedger(self.db)
+        ledger.create_bill("月末账单", 2500, "monthly", "2024-01-31")
+
+        february = ledger.preview_backfill("2025-02")
+        march = ledger.preview_backfill("2025-03")
+
+        self.assertEqual([item["due_date"] for item in february["occurrences"]], ["2025-02-28"])
+        self.assertEqual([item["due_date"] for item in march["occurrences"]], ["2025-03-31"])
+
+        february_backfill = ledger.backfill_month("2025-02")
+        march_backfill = ledger.backfill_month("2025-03")
+
+        self.assertEqual(february_backfill["created"][0]["occurrence_date"], "2025-02-28")
+        self.assertEqual(march_backfill["created"][0]["occurrence_date"], "2025-03-31")
+        self.assertEqual(ledger.get_bill(1)["next_due_date"], "2024-01-31")
 
 
 if __name__ == "__main__":

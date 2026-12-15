@@ -675,6 +675,9 @@ class Ledger:
         ).fetchall()
         paid_by_key = {(row["bill_id"], row["occurrence_date"]): row for row in paid_rows}
         skipped_dates = {(row["bill_id"], row["occurrence_date"]) for row in skipped_rows}
+        recorded_dates_by_bill: dict[int, set[str]] = {}
+        for bill_id, occurrence_date in paid_by_key.keys() | skipped_dates:
+            recorded_dates_by_bill.setdefault(bill_id, set()).add(occurrence_date)
 
         occurrences: list[dict] = []
         total_pending = 0
@@ -682,13 +685,18 @@ class Ledger:
         total_income = 0
         for bill in bills:
             first_due = _date(bill["first_due_date"] or bill["next_due_date"])
-            for due in Ledger._backfill_occurrences(
-                first_due,
-                start,
-                end,
-                bill["cadence"],
-                bill["anchor_day"],
-            ):
+            recorded_dates = recorded_dates_by_bill.get(bill["id"], set())
+            if bill["cadence"] in {"monthly", "yearly"} and recorded_dates:
+                due_dates = (_date(value) for value in sorted(recorded_dates))
+            else:
+                due_dates = Ledger._backfill_occurrences(
+                    first_due,
+                    start,
+                    end,
+                    bill["cadence"],
+                    bill["anchor_day"],
+                )
+            for due in due_dates:
                 due_text = due.isoformat()
                 key = (bill["id"], due_text)
                 item = {

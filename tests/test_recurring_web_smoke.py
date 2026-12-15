@@ -13,13 +13,15 @@ import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from pocket_ledger.recurring_bills import Ledger as RecurringLedger
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecurringWebSmokeTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.temp = tempfile.TemporaryDirectory()
         self.db = str(Path(self.temp.name) / "账本.sqlite3")
         self.env = os.environ.copy()
         self.env["PYTHONPATH"] = str(ROOT) + os.pathsep + self.env.get("PYTHONPATH", "")
@@ -303,6 +305,127 @@ class RecurringWebSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("暂停的订阅".encode(), page)
         self.assertIn("已暂停".encode(), page)
+
+    def test_historical_backfill_preview_and_confirmation_across_year_boundary(self):
+        ledger = RecurringLedger(self.db)
+        expense = ledger.create_bill(
+            "跨年服务费", 2500, "weekly", "2024-12-30", category="服务费",
+        )
+        income = ledger.create_bill(
+            "月末工资", 50000, "monthly", "2024-12-31", kind="income", category="工资",
+        )
+        ledger.generate_payment(expense["id"])
+        paid = ledger.generate_payment(
+            expense["id"], amount_cents=2400, transaction_date="2025-01-07", category="其他支出",
+        )
+        month = "2025-01"
+        before = self.dashboard(month)
+        current_month = dt.date.today().strftime("%Y-%m")
+        current_before = self.dashboard(current_month)
+        transactions_before = ledger.list_transactions()
+        payments_before = ledger.list_payments()
+        bills_before = ledger.list_bills()
+
+        status, _, page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(page), month)
+        self.assertIn(f'action="/bills/backfill/preview?month={month}"'.encode(), page)
+        status, _, december = self.get("/bills/backfill/preview?month=2024-12")
+        self.assertEqual(status, 200)
+        self.assertIn("2024-12-30".encode(), december)
+        self.assertIn("已支付".encode(), december)
+
+        for method in ("GET", "POST"):
+            with self.subTest(method=method):
+                status, _, body = self.request(method, f"/bills/backfill/preview?month={month}")
+                self.assertEqual(status, 200)
+                preview = body.decode("utf-8")
+                self.assertIn("预览 2025-01 补记", preview)
+                for due_date in ("2025-01-06", "2025-01-13", "2025-01-20", "2025-01-27", "2025-01-31"):
+                    self.assertIn(due_date, preview)
+                self.assertNotIn("2024-12-30", preview)
+                self.assertIn("跨年服务费", preview)
+                self.assertIn("服务费", preview)
+                self.assertIn("−¥25.00", preview)
+                self.assertIn("+¥500.00", preview)
+                self.assertIn("已支付", preview)
+                self.assertIn("待补记", preview)
+                self.assertIn(f'交易 #{paid["transaction_id"]}', preview)
+                self.assertIn("2025-01-07 · −¥24.00 · 其他支出", preview)
+                self.assertIn("待补记合计 ¥575.00，其中支出 ¥75.00，收入 ¥500.00", preview)
+                self.assertIn(f'action="/bills/backfill/confirm?month={month}"', preview)
+                self.assertEqual(ledger.list_transactions(), transactions_before)
+                self.assertEqual(ledger.list_payments(), payments_before)
+                self.assertEqual(ledger.list_bills(), bills_before)
+                self.assertEqual(self.dashboard(month)["summary"], before["summary"])
+
+        # A payment made after preview must be retained when confirmation recomputes.
+        ledger.generate_payment(expense["id"], amount_cents=2300, transaction_date="2025-01-14")
+        due_before = {
+            bill["id"]: bill["next_due_date"] for bill in ledger.list_bills()
+        }
+        status, headers, _ = self.request("POST", f"/bills/backfill/confirm?month={month}")
+        self.assert_month_redirect(status, headers, month)
+        self.assertEqual(parse_qs(urlparse(headers["Location"]).query)["notice"], ["已补记 3 笔交易"])
+        status, _, page = self.get(headers["Location"])
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(page), month)
+        monthly_section = self.monthly_section(page, month)
+        self.assertEqual(monthly_section.count('class="status paid"'), 5)
+        self.assertIn("跨年服务费", monthly_section)
+        self.assertIn("月末工资", monthly_section)
+
+        after = self.dashboard(month)
+        self.assertEqual(after["summary"]["expenses"], 97)
+        self.assertEqual(after["summary"]["income"], 500)
+        self.assertEqual(after["recurring_bills"]["summary"]["actual_expense_cents"], 9700)
+        self.assertEqual(after["recurring_bills"]["summary"]["actual_income_cents"], 50000)
+        self.assertEqual(
+            {(tx["date"], tx["amount_cents"], tx["category"]) for tx in after["transactions"]},
+            {
+                ("2025-01-07", -2400, "其他支出"),
+                ("2025-01-14", -2300, "服务费"),
+                ("2025-01-20", -2500, "服务费"),
+                ("2025-01-27", -2500, "服务费"),
+                ("2025-01-31", 50000, "工资"),
+            },
+        )
+        self.assertEqual(self.dashboard("2024-12")["summary"]["expenses"], 25)
+        current_after = self.dashboard(current_month)
+        self.assertEqual(current_after["summary"], current_before["summary"])
+        self.assertEqual(current_after["recurring_bills"]["summary"], current_before["recurring_bills"]["summary"])
+        self.assertEqual(
+            {bill["id"]: bill["next_due_date"] for bill in ledger.list_bills()}, due_before,
+        )
+        self.assertEqual(ledger.get_bill(income["id"])["next_due_date"], "2024-12-31")
+
+        transactions_after = ledger.list_transactions()
+        payments_after = ledger.list_payments()
+        status, headers, _ = self.request("POST", "/bills/backfill/confirm", {"month": month})
+        self.assert_month_redirect(status, headers, month)
+        self.assertEqual(parse_qs(urlparse(headers["Location"]).query)["notice"], ["已补记 0 笔交易"])
+        self.assertEqual(ledger.list_transactions(), transactions_after)
+        self.assertEqual(ledger.list_payments(), payments_after)
+        status, _, preview = self.get(f"/bills/backfill/preview?month={month}")
+        self.assertEqual(status, 200)
+        self.assertIn("待补记合计 ¥0.00".encode(), preview)
+        self.assertNotIn(b'action="/bills/backfill/confirm', preview)
+
+    def test_backfill_requires_an_explicit_valid_month(self):
+        ledger = RecurringLedger(self.db)
+        ledger.create_bill("历史订阅", 1000, "monthly", "2024-12-31")
+        for query in ("", "?month=", "?month=2025-1", "?month=2025-13"):
+            with self.subTest(query=query):
+                status, _, _ = self.get("/bills/backfill/preview" + query)
+                self.assertEqual(status, 400)
+                for action in ("preview", "confirm"):
+                    status, headers, _ = self.request("POST", f"/bills/backfill/{action}" + query)
+                    self.assertEqual(status, 303)
+                    notice = parse_qs(urlparse(headers["Location"]).query)["notice"][0]
+                    self.assertIn("操作失败", notice)
+                self.assertEqual(ledger.list_transactions(), [])
+                self.assertEqual(ledger.list_payments(), [])
+                self.assertEqual(ledger.get_bill(1)["next_due_date"], "2024-12-31")
 
 
 if __name__ == "__main__":
