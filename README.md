@@ -181,6 +181,37 @@ pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 
 月份筛选按交易日期进行：普通收入、原始支出和到账退款现金流分别按其发生或到账日期统计；关联退款抵扣则归回原消费月份和分类，待退款不抵扣实际支出。拆分支出按拆分分类统计，转账不计入收支。输出会同时区分现金流与按原消费月份计算的实际消费，避免把跨月到账退款误认为当月消费减少。
 
+需要核对逐笔记录时，可按月导出交易 CSV。文件包含交易编号、日期、摘要、分类、收支类型、金额、账户和备注，按交易日期筛选，金额保留原交易正负号（支出为负数）。交易按原始记录逐笔导出，不会展开拆分分类；如需拆分项目，请另用“导出拆分 CSV”。
+
+下面从仓库根目录开始，在临时虚拟环境中安装当前项目，并用独立临时账本演示导出。所有账目均为虚构数据；隔离账本可避免读取或改动个人数据：
+
+```bash
+export_demo_dir="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-monthly-export-XXXXXX")"
+python3 -m venv "$export_demo_dir/venv"
+"$export_demo_dir/venv/bin/python" -m pip install .
+export PATH="$export_demo_dir/venv/bin:$PATH"
+export_db="$export_demo_dir/demo.sqlite3"
+export_csv="$export_demo_dir/2026-01.csv"
+
+pocket-ledger transaction add --date 2025-12-20 --description "工资" \
+  --amount 5000 --category 工资 --db "$export_db"
+pocket-ledger transaction add --date 2025-12-22 --description "房租" \
+  --amount -1200 --category 居住 --db "$export_db"
+pocket-ledger transaction add --date 2026-01-05 --description "工资" \
+  --amount 5200 --category 工资 --db "$export_db"
+pocket-ledger transaction add --date 2026-01-08 --description "午餐" \
+  --amount -28 --category 餐饮 --db "$export_db"
+
+pocket-ledger transaction export "$export_csv" --month 2026-01 --db "$export_db"
+printf 'CSV 文件：%s\n' "$export_csv"
+```
+
+命令会把 2026 年 1 月的两笔交易写入 `$export_csv`，不会导出 2025 年 12 月的记录。网页也可读取同一个临时账本：在上述同一终端运行以下命令，服务启动后打开 <http://127.0.0.1:8000>，将“统计月份”选为 2026 年 1 月，再点击交易明细旁的“导出交易 CSV”；按 `Ctrl+C` 停止服务。
+
+```bash
+pocket-ledger serve --db "$export_db"
+```
+
 ## 按月对比分类实际支出
 
 网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”和“对比月份”后点击“开始对比”；默认选择上月和本月。结果表列出两月实际支出、差额和相对基准月的变化率，按差额绝对值从高到低排列。点击分类可查看两个所选月份内该分类的交易明细，再点击交易进入现有详情页核对记录。
