@@ -11,6 +11,21 @@ def _ledger(value: Ledger | str | Path) -> Ledger:
     return value if isinstance(value, Ledger) else Ledger(value)
 
 
+def _validated_month(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("月份格式应为 YYYY-MM")
+    return _month(value)
+
+
+def _category(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("分类格式无效")
+    category = value.strip()
+    if not category:
+        raise ValueError("分类不能为空")
+    return category
+
+
 def _budget_row(
     month: str,
     category: str,
@@ -18,6 +33,8 @@ def _budget_row(
     spent_cents: int,
     active: bool,
 ) -> dict[str, object]:
+    if amount_cents <= 0:
+        raise ValueError("预算金额必须大于 0")
     remaining_cents = amount_cents - spent_cents
     progress = spent_cents / amount_cents
     over_budget = remaining_cents < 0
@@ -48,7 +65,7 @@ def monthly_progress(
     include_inactive: bool = False,
 ) -> list[dict[str, object]]:
     """返回指定月份已设预算分类的预算、净消费、剩余额度和状态。"""
-    month = _month(month)
+    month = _validated_month(month)
     ledger = _ledger(ledger_or_path)
     spent_by_category = {
         str(item["category"]): int(item["net_expense_cents"])
@@ -78,7 +95,7 @@ def copy_previous_month(
     target_month: str,
 ) -> dict[str, int]:
     """将上月启用的预算复制到目标月，不覆盖目标月已有预算。"""
-    target_month = _month(target_month)
+    target_month = _validated_month(target_month)
     year, month_number = int(target_month[:4]), int(target_month[5:7])
     if month_number == 1:
         year -= 1
@@ -111,10 +128,8 @@ def save_budget(
     amount: object,
 ) -> dict[str, object]:
     """新增或更新分类月预算，并返回该分类按真实交易计算的当前进度。"""
-    month = _month(month)
-    category = str(category or "").strip()
-    if not category:
-        raise ValueError("分类不能为空")
+    month = _validated_month(month)
+    category = _category(category)
     ledger = _ledger(ledger_or_path)
     ledger.set_budget(month, category, amount)
     return next(
@@ -126,10 +141,8 @@ def save_budget(
 
 def delete_budget(ledger_or_path: Ledger | str | Path, month: str, category: str) -> bool:
     """删除指定分类的月预算，返回是否删除了一行。"""
-    month = _month(month)
-    category = str(category or "").strip()
-    if not category:
-        raise ValueError("分类不能为空")
+    month = _validated_month(month)
+    category = _category(category)
     ledger = _ledger(ledger_or_path)
     with ledger._connection() as db:
         cursor = db.execute(
@@ -146,10 +159,10 @@ def set_budget_active(
     active: bool,
 ) -> bool:
     """设置指定分类月预算的启用状态，返回是否匹配到预算记录。"""
-    month = _month(month)
-    category = str(category or "").strip()
-    if not category:
-        raise ValueError("分类不能为空")
+    month = _validated_month(month)
+    category = _category(category)
+    if not isinstance(active, bool):
+        raise ValueError("预算状态无效")
     ledger = _ledger(ledger_or_path)
     with ledger._connection() as db:
         cursor = db.execute(
