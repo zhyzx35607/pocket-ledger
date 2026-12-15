@@ -447,6 +447,8 @@ pocket-ledger bill generate 1 --date "$today" --amount 2550 --db "$bill_db"
 
 第二条命令会以退出码 2 失败，并提示“这期账单已经生成或关联了实际交易”；再次查看 `pocket-ledger transaction list --db "$bill_db"`，该账期仍只有原来的一笔交易。实际使用中无需手动修改日期，网页或命令行在同一账期重复确认时都会执行相同的防重复检查。
 
+`link_payment()` 中的 `BEGIN IMMEDIATE` 是一个有意的单行并发保护：此前该路径在读取账期、交易和既有付款记录后才写入，并发关联可能同时通过检查，再竞争插入 `bill_payments` 或推进 `next_due_date`。现在函数一开始取得 SQLite 写锁，检查、写入关联及推进下次到期日处于同一串行事务；后到请求会在前一事务提交后基于最新状态命中已有账期或交易的防重复校验，避免重复关联和不一致的下次账期。该行只收紧服务层事务边界，不改变 CLI、网页入口或正常单进程行为。
+
 ## 月度现金流预测
 
 首页的“本月余额预测”会按所选月份逐日列出实际交易和计划账单，并显示月初余额、计划收入、计划支出及预计月末余额。预测从现有账本余额开始：汇总账户期初余额和所选月份之前的真实交易，再按日期应用本月真实交易及尚未支付、未跳过的周期账单。已支付账单只通过关联的真实交易计入一次；跳过或暂停的账单不作为计划收支。计划账单只是预测项目，不会写入交易记录或改写账本数据。
@@ -763,6 +765,19 @@ bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sq
 ```bash
 python3 scripts/smoke_recurring_bills.py
 ```
+
+固定收支生成与预算持久化的精简验收使用安装后的真实 CLI；每次命令都在独立子进程中打开同一个临时账本，因此也覆盖重新启动后的读取：
+
+```bash
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_recurring_transactions.py
+POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+  python3 scripts/smoke_transaction_templates.py
+```
+
+两条脚本的断言结果分别是：临时账本创建固定支出后，`bill list`、`bill month`、`overview` 和 `upcoming` 展示当期预计收支且交易列表为空；首次 `bill generate` 只生成一笔对应真实交易并更新账单历史和预算；把下次账期改回原日期后再次确认退出码为 2，提示已生成或关联，交易总数及该支出仍各只有一笔。模板脚本则验证取消预览不入账，`--yes` 确认后新 CLI 进程仍能读到模板、交易详情、月度汇总和备注，删除模板不会删除已确认交易；脚本最后输出“重启持久化”通过。
 
 运行本地 HTTP 冒烟流程，实际启动应用、导入示例、关联和解除退款、核对统计，并重启验证保存状态：
 
