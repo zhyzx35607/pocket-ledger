@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pocket_ledger.recurring_bills import Ledger as RecurringLedger
 from pocket_ledger.store import Ledger
 
 
@@ -82,6 +83,79 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(budgets[0]["category"], "住房")
         self.assertEqual(budgets[0]["spent_cents"], 12850)
         self.assertEqual(budgets[0]["remaining_cents"], 7150)
+
+    def test_backfill_cli_preview_is_pure_and_confirm_is_idempotent_across_year_boundary(self):
+        """历史月份补记应归属目标月份，并且重复确认不能重复记账。"""
+        self.cli(
+            "bill", "add", "--name", "年末房租", "--amount", "100.00",
+            "--cadence", "monthly", "--next-due", "2024-12-31", "--category", "住房",
+        )
+        self.cli("bill", "generate", "1")
+
+        december = self.cli("bill", "backfill", "--month", "2024-12")
+        self.assertIn("2024-12-31｜年末房租｜住房｜支出 100.00 元｜已支付", december)
+
+        preview = self.cli("bill", "backfill", "--month", "2025-01")
+        self.assertIn("2025-01-31｜年末房租｜住房｜支出 100.00 元｜待补记", preview)
+        self.assertIn("待补合计 100.00 元", preview)
+        self.assertNotIn("2024-12-31", preview)
+
+        # Preview must not write either a transaction or a bill payment.
+        self.assertIn("本月暂无交易", self.cli("transaction", "summary", "--month", "2025-01"))
+        pending = self.cli("bill", "month", "--month", "2025-01")
+        self.assertIn("待支付预计支出 100.00 元", pending)
+        self.assertIn("已支付实际支出 0.00 元", pending)
+
+        confirmed = self.cli("bill", "backfill", "--month", "2025-01", "--confirm")
+        self.assertIn("已补记 1 笔真实交易", confirmed)
+        summary = self.cli("transaction", "summary", "--month", "2025-01")
+        self.assertIn("总支出 100.00 元", summary)
+        paid = self.cli("bill", "month", "--month", "2025-01")
+        self.assertIn("待支付预计支出 0.00 元", paid)
+        self.assertIn("已支付实际支出 100.00 元", paid)
+
+        repeated = self.cli("bill", "backfill", "--month", "2025-01", "--confirm")
+        self.assertIn("已补记 0 笔真实交易", repeated)
+        transactions = Ledger(self.db).transactions(month="2025-01")
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]["date"], "2025-01-31")
+
+    def test_backfill_service_only_creates_missing_weekly_occurrences(self):
+        """已支付和已跳过的账期应保留状态，确认只补缺失账期。"""
+        ledger = RecurringLedger(self.db)
+        ledger.create_bill(
+            "每周服务费", 5000, "weekly", "2025-01-06", category="服务费",
+        )
+        ledger.generate_payment(1)
+        ledger.skip_occurrence(1)
+
+        preview = ledger.preview_backfill("2025-01")
+        occurrences = {
+            item["due_date"]: item
+            for item in preview["occurrences"]
+            if item["bill_id"] == 1
+        }
+        self.assertEqual(occurrences["2025-01-06"]["status"], "paid")
+        self.assertEqual(occurrences["2025-01-13"]["status"], "skipped")
+        self.assertEqual(occurrences["2025-01-20"]["status"], "missing")
+        self.assertEqual(occurrences["2025-01-27"]["status"], "missing")
+        self.assertEqual(preview["total_pending_cents"], 10000)
+
+        result = ledger.backfill_month("2025-01")
+        self.assertEqual(len(result["created"]), 2)
+        self.assertEqual(
+            {item["occurrence_date"] for item in result["created"]},
+            {"2025-01-20", "2025-01-27"},
+        )
+        after = ledger.preview_backfill("2025-01")
+        self.assertEqual(after["total_pending_cents"], 0)
+        self.assertEqual(
+            {item["status"] for item in after["occurrences"]},
+            {"paid", "skipped"},
+        )
+        repeated = ledger.backfill_month("2025-01")
+        self.assertEqual(repeated["created"], [])
+        self.assertEqual(len(ledger.list_payments(1)), 3)
 
 
 if __name__ == "__main__":

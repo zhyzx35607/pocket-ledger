@@ -438,6 +438,34 @@ pocket-ledger bill resume 1 --db "$bill_db"
 
 上例中的 `bill 1` 是固定支出、`bill 2` 是固定收入；`bill generate --amount` 填写实际发生金额（单位为元，固定支出和固定收入都填写正数），`--date` 填写实际交易日期，省略时才使用账期日期。确认前的 `bill month` 只会显示待支付预计金额，确认后会转为已支付实际金额；`transaction list` 只会显示已经确认的真实交易。
 
+### 补记历史月份
+
+使用 `pocket-ledger bill backfill --month YYYY-MM` 预览指定月份的固定账单。预览从账单的首个付款日起按周期计算账期，标出已支付、已跳过和待补记的账期。暂停的账单恢复后可补记。编辑下次付款日后，补记仍从首个付款日起计算账期。
+
+加上 `--confirm` 后，每个待补记账期生成一笔真实交易。交易日期取账期日期，金额、收支类型、分类和账户取自账单。以下示例在独立临时账本中预览并确认 2024 年 12 月和 2025 年 1 月。
+
+```bash
+backfill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本历史补记-XXXXXX.sqlite3")"
+pocket-ledger bill add --kind expense --name "历史房租" --amount 2500 \
+  --category 房租 --cadence monthly --next-due 2024-12-15 --db "$backfill_db"
+
+# 预览 2024-12，只读，不会写入交易
+pocket-ledger bill backfill --month 2024-12 --db "$backfill_db"
+pocket-ledger transaction list --db "$backfill_db"
+
+# 明确确认后才补记 2024-12
+pocket-ledger bill backfill --month 2024-12 --confirm --db "$backfill_db"
+
+# 跨年补记时仍先预览，再确认 2025-01
+pocket-ledger bill backfill --month 2025-01 --db "$backfill_db"
+pocket-ledger bill backfill --month 2025-01 --confirm --db "$backfill_db"
+pocket-ledger bill month --month 2024-12 --db "$backfill_db"
+pocket-ledger bill month --month 2025-01 --db "$backfill_db"
+pocket-ledger transaction list --db "$backfill_db"
+```
+
+补记后，两个月的账期均显示已支付，交易列表中有两笔房租，日期分别为 2024-12-15 和 2025-01-15。对任一月份再次执行 `--confirm` 会显示补记 0 笔。
+
 如需验证同一账期的重复保护，可在临时账本中把已确认账单的下次账期临时改回原日期后重试：
 
 ```bash
@@ -764,6 +792,12 @@ bash examples/account_transfer_demo.sh "${TMPDIR:-/tmp}/account-transfer-demo.sq
 
 ```bash
 python3 scripts/smoke_recurring_bills.py
+```
+
+运行固定账单历史月份补记的命令行冒烟流程。流程使用临时账本，先预览再确认跨年两个月，验证预览只读、已确认账期防重复、重启后仍可读取和两月分类汇总：
+
+```bash
+python3 scripts/smoke_recurring_month_backfill.py
 ```
 
 固定收支生成与预算持久化的精简验收使用安装后的真实 CLI；每次命令都在独立子进程中打开同一个临时账本，因此也覆盖重新启动后的读取：
