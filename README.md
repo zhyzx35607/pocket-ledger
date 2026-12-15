@@ -181,39 +181,46 @@ pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 
 月份筛选按交易日期进行：普通收入、原始支出和到账退款现金流分别按其发生或到账日期统计；关联退款抵扣则归回原消费月份和分类，待退款不抵扣实际支出。拆分支出按拆分分类统计，转账不计入收支。输出会同时区分现金流与按原消费月份计算的实际消费，避免把跨月到账退款误认为当月消费减少。
 
-## 比较两个月分类净支出
+## 按月对比分类实际支出
 
-`pocket-ledger transaction compare-months` 比较两个月各分类的净支出；省略月份时比较上月和本月，也可用 `--months YYYY-MM YYYY-MM` 指定月份，按参数顺序展示。只读查看示例：
+网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”和“对比月份”后点击“开始对比”；默认选择上月和本月。结果表列出两月实际支出、差额和相对基准月的变化率，按差额绝对值从高到低排列。点击分类可查看两个所选月份内该分类的交易明细，再点击交易进入现有详情页核对记录。
 
-```bash
-pocket-ledger transaction compare-months
-pocket-ledger transaction compare-months --months 2026-11 2026-12
-```
+命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
 
-例如，餐饮上期净支出 800 元、本期 600 元时，会明确显示减少 200 元、下降 25%；如果上期为 0，本期有支出会显示“新增支出”，而不计算误导性的比例。下面的命令在独立临时账本中录入两笔支出并比较；示例日期对应 2026 年 11 月和 12 月：
+下面在临时账本中录入四笔虚构支出，比较 2025 年 11 月和 12 月。金额为负数表示支出：
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度对比-XXXXXX.sqlite3")"
-pocket-ledger transaction add --date 2026-11-15 --description "午餐" \
+pocket-ledger transaction add --date 2025-11-15 --description "午餐" \
   --amount -800 --category 餐饮 --db "$demo_db"
-pocket-ledger transaction add --date 2026-12-08 --description "午餐" \
+pocket-ledger transaction add --date 2025-11-18 --description "地铁" \
+  --amount -120 --category 交通 --db "$demo_db"
+pocket-ledger transaction add --date 2025-12-08 --description "午餐" \
   --amount -600 --category 餐饮 --db "$demo_db"
-pocket-ledger transaction compare-months --months 2026-11 2026-12 --db "$demo_db"
+pocket-ledger transaction add --date 2025-12-12 --description "书籍" \
+  --amount -250 --category 购物 --db "$demo_db"
+pocket-ledger transaction compare-months --months 2025-11 2025-12 --db "$demo_db"
 ```
 
-在当前月份为 2026 年 12 月时，比较结果如下；未结束月份会提示数据可能不完整：
+比较结果如下。上期没有消费而本期有消费时显示“新增支出”；两期均无支出的分类不会列出。当前月份尚未结束时，输出会提示数据可能不完整：
 
 ```text
-月度实际支出对比（按原消费月份）：2026-11 → 2026-12
-分类 | 2026-11（基准） | 2026-12（对比） | 差额（对比-基准） | 变化率（相对基准月）
--- | -- | -- | -- | --
-总计 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
+月度实际支出对比（按原消费月份）：2025-11 → 2025-12
+分类 | 2025-11（基准） | 2025-12（对比） | 差额（对比-基准） | 变化率（相对基准月）
+-- | ----------- | ----------- | --------- | ----------
+总计 | 920.00 元 | 850.00 元 | 减少 70.00 元 | 下降 7.6%
+购物 | 0.00 元 | 250.00 元 | 增加 250.00 元 | 新增支出
 餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
-月份状态：2026-11 已结束；2026-12 尚未结束，数据可能不完整。
+交通 | 120.00 元 | 0.00 元 | 减少 120.00 元 | 下降 100.0%
+月份状态：2025-11 已结束；2025-12 已结束。
 口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
 ```
 
-净支出按原消费月份统计：已到账退款即使在次月到账，也归回原消费月份抵扣；待退款不抵扣。新登记的拆分消费退款按保存的分类分配计入各分类；没有保存分类分配的历史退款按原拆分金额比例分摊。该命令只读账本，不会新增、修改或删除交易，也不会更改分类月预算。
+实际支出按原消费月份统计。已到账退款即使在次月到账，也归回原消费月份抵扣；待退款不抵扣。拆分交易按拆分分类计算，关联退款按分类分配抵扣原消费。页面对比与 CLI 命令都只读账本，不会新增、修改或删除交易，也不会更改分类月预算。运行对比页面、分类明细和命令行的端到端冒烟流程，可使用临时账本验证结果与只读行为：
+
+```bash
+python3 scripts/smoke_month_category_compare.py
+```
 
 ## 分类月预算
 

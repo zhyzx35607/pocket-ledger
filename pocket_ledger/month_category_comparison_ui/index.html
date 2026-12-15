@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>月度分类对比 · 口袋账本</title>
+  <link rel="stylesheet" href="/month-category-comparison/assets/style.css">
+  <script defer src="/month-category-comparison/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">口袋账本</a>
+    <nav aria-label="主导航"><a href="/">收支概览</a><a class="active" href="/month-category-comparison" aria-current="page">月度分类对比</a></nav>
+    <span class="local">数据保存在本机</span>
+  </header>
+  <main>
+    <section class="intro">
+      <div><p class="eyebrow">按原消费月份归集</p><h1>月度分类对比</h1><p class="subtitle">比较两个月各分类的实际消费差额，点击分类查看支出来源和退款明细。</p></div>
+    </section>
+    <section class="panel" aria-labelledby="filtersTitle">
+      <h2 id="filtersTitle">选择对比月份</h2>
+      <form id="comparisonForm">
+        <label>基准月份<input id="baseMonth" name="base_month" type="month" value="__BASE_MONTH__" required></label>
+        <label>对比月份<input id="comparisonMonth" name="month" type="month" value="__COMPARISON_MONTH__" required></label>
+        <button id="compareButton" type="submit">比较月份</button>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="cards" aria-label="月度实际消费对比" aria-live="polite">
+      <article class="card"><span id="baseTotalLabel">基准月</span><strong id="baseTotal">¥0.00</strong></article>
+      <article class="card"><span id="comparisonTotalLabel">对比月</span><strong id="comparisonTotal">¥0.00</strong></article>
+      <article class="card"><span>实际消费差额</span><strong id="totalDelta">¥0.00</strong></article>
+    </section>
+    <section class="panel" aria-labelledby="comparisonTitle">
+      <div class="section-heading"><h2 id="comparisonTitle">分类消费差额</h2><p>按差额绝对值从高到低排列</p></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>分类</th><th class="amount">基准月（元）</th><th class="amount">对比月（元）</th><th class="amount">差额（元）</th><th class="amount">变化比例</th></tr></thead>
+        <tbody id="comparisonResults"></tbody>
+      </table></div>
+    </section>
+    <section class="panel" aria-labelledby="transactionsTitle">
+      <div class="section-heading"><h2 id="transactionsTitle">分类交易明细</h2><p id="selectedCategory">选择上方分类查看两个月的明细</p></div>
+      <div id="categoryTransactions" class="transaction-columns" aria-live="polite">
+        <p class="empty-state">点击分类名称，查看原始支出及其退款记录。</p>
+      </div>
+    </section>
+    <footer><a href="/">返回收支概览</a><span>退款按原消费月份归属，明细同时显示实际到账日期。</span></footer>
+  </main>
+</body>
+</html>

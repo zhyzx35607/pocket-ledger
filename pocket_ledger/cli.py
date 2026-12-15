@@ -10,6 +10,10 @@ from pathlib import Path
 from pocket_ledger.account_transfers import Ledger as AccountLedger
 from pocket_ledger import database
 from pocket_ledger.category_budgets.service import monthly_progress
+from pocket_ledger.month_category_comparison.service import (
+    category_transactions,
+    compare_months,
+)
 from pocket_ledger.recurring_bills import Ledger
 from pocket_ledger.store import Ledger as TransactionLedger
 from pocket_ledger.transaction_splits import service as split_service
@@ -288,6 +292,9 @@ def add_recurring_commands(commands):
     compare_months_tx.add_argument(
         "--months", nargs=2, type=_month_argument, metavar=("基准月", "对比月"),
         help="依次指定基准月和对比月 YYYY-MM；变化率以基准月为分母，默认上个自然月与当前月",
+    )
+    compare_months_tx.add_argument(
+        "--category", metavar="分类", help="展开该分类在基准月和对比月中的支出及退款明细",
     )
     _db_option(compare_months_tx)
 
@@ -970,20 +977,13 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 comparison_month = current_month
 
             transaction_ledger = TransactionLedger(db_path)
-            previous_summary = transaction_ledger.summary(previous_month)
-            comparison_summary = transaction_ledger.summary(comparison_month)
-            previous_total = int(previous_summary["consumption"]["net_expense_cents"])
-            comparison_total = int(comparison_summary["consumption"]["net_expense_cents"])
+            comparison = compare_months(
+                transaction_ledger, comparison_month, base_month=previous_month
+            )
+            previous_total = int(comparison["base_total_cents"])
+            comparison_total = int(comparison["total_cents"])
             print(f"月度实际支出对比（按原消费月份）：{previous_month} → {comparison_month}")
 
-            previous_categories = {
-                item["category"]: int(item["net_expense_cents"])
-                for item in previous_summary["categories"]
-            }
-            comparison_categories = {
-                item["category"]: int(item["net_expense_cents"])
-                for item in comparison_summary["categories"]
-            }
             headers = (
                 "分类", f"{previous_month}（基准）", f"{comparison_month}（对比）",
                 "差额（对比-基准）", "变化率（相对基准月）",
@@ -998,17 +998,14 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 ))
             )
 
-            categories = previous_categories.keys() | comparison_categories.keys()
             ranked_categories = sorted(
-                categories,
-                key=lambda category: (
-                    -abs(comparison_categories.get(category, 0) - previous_categories.get(category, 0)),
-                    category,
-                ),
+                comparison["categories"],
+                key=lambda item: (-abs(int(item["delta_cents"])), item["category"]),
             )
-            for category in ranked_categories:
-                previous_amount = previous_categories.get(category, 0)
-                comparison_amount = comparison_categories.get(category, 0)
+            for item in ranked_categories:
+                category = item["category"]
+                previous_amount = int(item["base_cents"])
+                comparison_amount = int(item["current_cents"])
                 if previous_amount == 0 and comparison_amount == 0:
                     continue
                 print(
@@ -1018,6 +1015,35 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                         _comparison_change(previous_amount, comparison_amount),
                     ))
                 )
+
+            if args.category:
+                print(f"分类明细：{args.category}")
+                for selected_month, month_label in (
+                    (previous_month, "基准月"),
+                    (comparison_month, "对比月"),
+                ):
+                    details = category_transactions(
+                        transaction_ledger, selected_month, args.category
+                    )
+                    month_total = sum(int(item["amount_cents"]) for item in details)
+                    print(
+                        f"{selected_month}（{month_label}）｜分类净支出 {_money(month_total)}"
+                    )
+                    if not details:
+                        print("  无分类交易")
+                    for item in details:
+                        print(
+                            f"  交易 #{item['id']}｜{item['date']}｜{item['description']}｜"
+                            f"原支出 {_money(item['gross_expense_cents'])}｜"
+                            f"退款抵扣 {_money(item['refund_cents'])}｜"
+                            f"分类净贡献 {_money(item['amount_cents'])}"
+                        )
+                        for refund in item["refunds"]:
+                            print(
+                                f"    退款抵扣 #{refund['id']}｜{refund['date']}｜"
+                                f"{refund['description']}｜{_money(refund['amount_cents'])}"
+                            )
+
             month_statuses = []
             for selected_month in (previous_month, comparison_month):
                 status = "尚未结束，数据可能不完整" if selected_month >= current_month else "已结束"
