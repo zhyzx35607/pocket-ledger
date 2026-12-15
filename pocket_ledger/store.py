@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
-from typing import Iterable, Iterator, Mapping
+from typing import Iterable, Iterator, Mapping, TextIO
 
 from pocket_ledger.refund_linking import (
     calculate_summary as calculate_refund_summary,
@@ -870,7 +870,36 @@ class Ledger:
     @staticmethod
     def _format_csv_money(amount_cents: int) -> str:
         cents = int(amount_cents)
-        return f"{cents // 100}.{cents % 100:02d}"
+        sign = "-" if cents < 0 else ""
+        cents = abs(cents)
+        return f"{sign}{cents // 100}.{cents % 100:02d}"
+
+    def export_csv(self, destination: str | Path | TextIO, month: str) -> int:
+        """导出指定月份的逐笔交易明细为 CSV。"""
+        month = _month(month)
+        records = self.transactions(month=month)
+        close_stream = not hasattr(destination, "write")
+        if close_stream:
+            path = Path(destination).expanduser()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            stream = path.open("w", encoding="utf-8-sig", newline="")
+        else:
+            stream = destination
+        try:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"))
+            labels = {"income": "收入", "expense": "支出", "refund": "退款", "refund_pending": "待退款"}
+            for record in records:
+                writer.writerow((
+                    record["id"], record["date"], record["description"], record["category"],
+                    labels.get(str(record["kind"]), record["kind"]),
+                    self._format_csv_money(int(record["amount_cents"])),
+                    record.get("account_name") or "", record.get("note") or "",
+                ))
+            return len(records)
+        finally:
+            if close_stream:
+                stream.close()
 
     def transactions(
         self,
