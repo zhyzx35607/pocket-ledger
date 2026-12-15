@@ -51,6 +51,15 @@ jobs:
           cd "${RUNNER_TEMP:-/tmp}"
           "${TMPDIR:-/tmp}/venv/bin/python" -c \
             'from pathlib import Path; import pocket_ledger.category_budgets_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装两月分类比较页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.month_category_comparison_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 两月分类支出比较 CLI 与网页端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_month_category_compare.py
       - name: 分类月预算网页与命令行端到端冒烟
         run: python3 scripts/smoke_category_budgets.py
       - name: 储蓄目标网页与重启恢复端到端冒烟

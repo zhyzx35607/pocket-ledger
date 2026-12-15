@@ -11,7 +11,7 @@ import io
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from html import escape
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,6 +36,7 @@ from .annual_tax_summary import build_annual_summary, export_annual_csv
 from .merchant_summary import list_merchants, merchant_detail
 from .merchant_summary.ui import render_merchant_detail, render_merchant_list
 from . import receipt_attachments
+from .month_category_comparison.service import category_transactions, compare_months
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
@@ -47,6 +48,7 @@ _SHARED_EXPENSES_UI = Path(__file__).resolve().parent / "shared_expenses_ui"
 _SAVINGS_GOALS_UI = Path(__file__).resolve().parent / "savings_goals_ui"
 _ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_ui"
 _CATEGORY_BUDGETS_UI = Path(__file__).resolve().parent / "category_budgets_ui"
+_MONTH_CATEGORY_COMPARISON_UI = Path(__file__).resolve().parent / "month_category_comparison_ui"
 _RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 
 
@@ -312,7 +314,7 @@ _PAGE = r'''<!doctype html>
 <body>
   <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
-    <div class="toolbar"><h2>收支概览</h2><label>统计月份<input id="month" type="month"></label></div>
+    <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
     <p class="refund-status" id="refundStatus" aria-live="polite">本月到账退款 ¥0.00 · 原消费关联待退款 ¥0.00（待退款不计入已到账现金）</p>
     <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div></article><article class="panel"><h3>本月分类净消费</h3><p class="category-note">按各分类支出扣除关联退款后展示；达到预算 80% 或超额时会标记。</p><div class="category-list" id="categories"></div></article></section>
@@ -432,6 +434,7 @@ async function refreshSavingsGoals() {
   }
 }
 async function refresh() {
+  $('month-category-comparison-link').href='/month-category-comparison?month='+encodeURIComponent(month.value);
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
   const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
   try {
@@ -631,6 +634,12 @@ def _month(value: str | None) -> str:
         raise ValueError("月份格式应为 YYYY-MM")
     datetime.strptime(month, "%Y-%m")
     return month
+
+
+def _previous_month(month: str) -> str:
+    """返回指定月份的上一个自然月。"""
+    year, month_number = (int(part) for part in month.split("-"))
+    return (date(year, month_number, 1) - timedelta(days=1)).strftime("%Y-%m")
 
 
 def _parse_split_rows(raw_splits: object) -> list[dict[str, object]]:
@@ -848,6 +857,70 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if parsed.path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
+                return
+            if parsed.path == "/month-category-comparison":
+                query = parse_qs(parsed.query)
+                try:
+                    comparison_month = _month(query.get("month", [None])[0])
+                    base_month = _month(
+                        query.get("base_month", [_previous_month(comparison_month)])[0]
+                    )
+                    page = (_MONTH_CATEGORY_COMPARISON_UI / "index.html").read_text(encoding="utf-8")
+                    page = page.replace("__BASE_MONTH__", base_month)
+                    page = page.replace("__COMPARISON_MONTH__", comparison_month)
+                    self._send_html(page)
+                except (ValueError, OverflowError) as error:
+                    self._send_html(
+                        f"<p>{escape(str(error))}</p><p><a href='/'>返回账本</a></p>", status=400
+                    )
+                return
+            if parsed.path.startswith("/month-category-comparison/assets/"):
+                name = parsed.path.removeprefix("/month-category-comparison/assets/")
+                resources = {
+                    "app.js": "text/javascript; charset=utf-8",
+                    "style.css": "text/css; charset=utf-8",
+                }
+                if name not in resources:
+                    self._send_json({"error": "未找到页面资源"}, 404)
+                    return
+                body = (_MONTH_CATEGORY_COMPARISON_UI / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", resources[name])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/month-category-comparison":
+                query = parse_qs(parsed.query)
+                try:
+                    comparison_month = _month(query.get("month", [None])[0])
+                    base_month = _month(
+                        query.get("base_month", [None])[0]
+                    ) if query.get("base_month") else None
+                    self._send_json(compare_months(ledger, comparison_month, base_month))
+                except (ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            if parsed.path == "/api/month-category-comparison/transactions":
+                query = parse_qs(parsed.query)
+                try:
+                    comparison_month = _month(query.get("month", [None])[0])
+                    base_month = _month(query.get("base_month", [None])[0])
+                    category = query.get("category", [""])[0]
+                    self._send_json({
+                        "month": comparison_month,
+                        "base_month": base_month,
+                        "category": category.strip(),
+                        "comparison_transactions": category_transactions(
+                            ledger, comparison_month, category
+                        ),
+                        "base_transactions": category_transactions(
+                            ledger, base_month, category
+                        ),
+                    })
+                except (ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
                 return
             if parsed.path == "/category-budgets":
                 self._send_html((_CATEGORY_BUDGETS_UI / "index.html").read_text(encoding="utf-8"))
