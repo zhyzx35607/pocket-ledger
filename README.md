@@ -39,7 +39,15 @@ export PATH="$ledger_venv/bin:$PATH"
 pocket-ledger serve
 ```
 
-打开 <http://127.0.0.1:8000>。首次运行会在本地创建 SQLite 数据库；按 `Ctrl+C` 停止服务。安装后直接运行无参数的 `pocket-ledger` 与 `pocket-ledger serve` 一样会启动真实网页服务。也可以不安装命令行入口，在项目根目录直接运行 `python3 -m pocket_ledger` 启动网页。基础安装不需要 Playwright 或 Chromium；只有后文的真实浏览器验收需要浏览器可选依赖。
+打开 <http://127.0.0.1:8000>。首次运行会在本地创建 SQLite 数据库；按 `Ctrl+C` 停止服务。安装后可用下面任一命令一键启动同一个网页服务：
+
+```bash
+pocket-ledger serve
+pocket-ledger
+python3 -m pocket_ledger
+```
+
+其中前两条使用已安装的命令行入口，最后一条可在项目根目录直接运行。基础安装不需要 Playwright 或 Chromium；只有后文的真实浏览器验收需要浏览器可选依赖。
 
 命令行与网页共用同一份数据：
 
@@ -51,7 +59,15 @@ pocket-ledger transaction --help
 pocket-ledger import --help
 ```
 
-帮助和界面文案使用简体中文。也可通过 `--db 路径` 指定账本文件，方便在命令行与网页间共用独立的演示数据。
+帮助和界面文案使用简体中文。网页服务支持 `--db 路径`、`--host 地址` 和 `--port 端口`；也可使用 `POCKET_LEDGER_DB`、`POCKET_LEDGER_HOST` 和 `POCKET_LEDGER_PORT` 环境变量设置默认值。显式命令行参数优先于环境变量，例如：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-demo-XXXXXX.sqlite3")"
+POCKET_LEDGER_DB="$demo_db" POCKET_LEDGER_HOST=127.0.0.1 \
+  POCKET_LEDGER_PORT=8000 pocket-ledger
+```
+
+命令行与网页都可通过 `--db 路径` 指定账本文件，方便共用独立的演示数据。
 
 ## 本地启动与交易模板
 
@@ -856,6 +872,18 @@ python3 scripts/smoke_statement_reconciliation.py
 
 ```bash
 python3 scripts/smoke_category_budgets.py
+```
+
+运行精简的月度分类预算实跑冒烟测试。脚本在临时 SQLite 账本中启动真实网页服务，通过 HTTP API 写入预算和交易，再用命令行读取同一账本，核对指定月份的分类支出、剩余额度、超支状态以及跨月交易隔离：
+
+```bash
+python3 scripts/smoke_monthly_category_budget.py
+```
+
+运行分类月预算的精简单元测试，覆盖预算保存、真实交易计入、退款抵扣、月份复制以及停用/恢复等核心口径：
+
+```bash
+python3 -m unittest tests.test_budget_envelopes -v
 ```
 
 运行主账本退款关联真实网页冒烟流程。它使用临时 SQLite 账本启动网页服务，录入 2026 年 11 月的 300 元消费，分两次登记 80 元和 40 元到账退款及 25 元待退款；重启后检查退款关系和待退款状态，修改退款金额后再核对现金流与实际支出。流程结束时会清理临时账本：
