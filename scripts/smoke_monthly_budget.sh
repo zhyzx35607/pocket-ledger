@@ -76,7 +76,7 @@ run_cli budget list --month "$JANUARY"
 assert_contains "$CATEGORY｜预算 1,000.00 元｜已用 300.00 元｜剩余 700.00 元｜进度 30.0%｜进行中"
 
 run_cli transaction summary --month "$JANUARY"
-assert_contains "原额 300.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 300.00 元"
+assert_contains "消费总计（归原消费月份）｜原始支出 300.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 300.00 元"
 
 run_cli transaction refund "$EXPENSE_ID" --amount 50 --date 2099-02-02 --description "二月退款" --yes
 REFUND_ID="$(extract_id '已登记已到账 #([0-9]+)' "退款")"
@@ -87,11 +87,11 @@ assert_contains "$CATEGORY｜预算 1,000.00 元｜已用 250.00 元｜剩余 75
 
 run_cli transaction summary --month "$JANUARY"
 assert_contains "到账退款 0.00 元｜总支出 300.00 元｜净现金流 -300.00 元"
-assert_contains "原额 300.00 元｜已退款 50.00 元｜待退款 0.00 元｜实际支出 250.00 元"
+assert_contains "消费总计（归原消费月份）｜原始支出 300.00 元｜已退款 50.00 元｜待退款 0.00 元｜实际支出 250.00 元"
 
 run_cli transaction summary --month "$FEBRUARY"
 assert_contains "到账退款 50.00 元｜总支出 0.00 元｜净现金流 50.00 元"
-assert_contains "原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元"
+assert_contains "消费总计（归原消费月份）｜原始支出 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元"
 
 run_cli transaction refund-unlink "$REFUND_ID"
 assert_contains "已解除退款 #$REFUND_ID 与原消费 #$EXPENSE_ID 的关联"
@@ -120,7 +120,7 @@ run_cli transaction list
 assert_not_contains "不应入账的午餐"
 
 run_cli transaction summary --month "$JANUARY"
-assert_contains "原额 1,100.00 元｜已退款 50.00 元｜待退款 0.00 元｜实际支出 1,050.00 元"
+assert_contains "消费总计（归原消费月份）｜原始支出 1,100.00 元｜已退款 50.00 元｜待退款 0.00 元｜实际支出 1,050.00 元"
 
 run_cli budget list --month "$JANUARY"
 assert_contains "$CATEGORY｜预算 1,000.00 元｜已用 1,050.00 元｜剩余 -50.00 元｜进度 105.0%｜超支提醒"

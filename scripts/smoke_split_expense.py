@@ -90,7 +90,11 @@ def check_original_state(db_path: Path, transaction_id: int, month: str, day: st
 
     summary = run_cli(db_path, "transaction", "summary", "--month", month)
     contains(summary, "总支出 128.50 元", "月度总支出应等于原始交易金额")
-    contains(summary, f"{ORIGINAL_CATEGORY}｜原消费 128.50 元", "分类支出未恢复原分类")
+    contains(
+        summary,
+        f"{ORIGINAL_CATEGORY}｜收入 0.00 元｜支出 128.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.50 元",
+        "分类支出未恢复原分类",
+    )
     contains(summary, "食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元", "食品预算不应被未拆分支出占用")
     contains(summary, "日用品｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元", "日用品预算不应被未拆分支出占用")
 
@@ -119,10 +123,18 @@ def check_split_state(
 
     summary = run_cli(db_path, "transaction", "summary", "--month", month)
     contains(summary, "总支出 128.50 元", "拆分不应改变月度总支出")
-    contains(summary, f"食品｜原消费 {food_amount} 元", "食品分类统计金额错误")
-    contains(summary, f"日用品｜原消费 {household_amount} 元", "日用品分类统计金额错误")
+    contains(
+        summary,
+        f"食品｜收入 0.00 元｜支出 {food_amount} 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 {food_amount} 元",
+        "食品分类统计金额错误",
+    )
+    contains(
+        summary,
+        f"日用品｜收入 0.00 元｜支出 {household_amount} 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 {household_amount} 元",
+        "日用品分类统计金额错误",
+    )
     require(
-        f"{ORIGINAL_CATEGORY}｜原消费" not in summary,
+        f"{ORIGINAL_CATEGORY}｜收入" not in summary,
         f"拆分后原分类不应继续承担分类支出：\n{summary}",
     )
     contains(

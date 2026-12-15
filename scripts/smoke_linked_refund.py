@@ -150,9 +150,10 @@ def main() -> None:
             db_path, "transaction", "summary", "--month", EXPENSE_MONTH
         )
         assert "到账退款 0.00 元｜总支出 4.50 元｜净现金流 -4.50 元" in expense_month_summary
-        assert "原额 4.50 元｜已退款 2.00 元｜待退款 0.00 元｜实际支出 2.50 元" in expense_month_summary
+        assert "消费总计（归原消费月份）｜原始支出 4.50 元｜已退款 2.00 元｜待退款 0.00 元｜实际支出 2.50 元" in expense_month_summary
         assert (
-            f"{CATEGORY}｜原消费 4.50 元｜已退款 2.00 元｜待退款 0.00 元｜实际支出 2.50 元"
+            f"{CATEGORY}｜收入 0.00 元｜支出 4.50 元｜已退款 2.00 元｜"
+            "待退款 0.00 元｜实际支出 2.50 元"
             in expense_month_summary
         )
 
@@ -160,15 +161,16 @@ def main() -> None:
             db_path, "transaction", "summary", "--month", REFUND_MONTH
         )
         assert "到账退款 2.00 元｜总支出 0.00 元｜净现金流 2.00 元" in refund_month_summary
-        assert "原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元" in refund_month_summary
+        assert "消费总计（归原消费月份）｜原始支出 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元" in refund_month_summary
 
         second_expense_month_summary = run_cli(
             db_path, "transaction", "summary", "--month", SECOND_EXPENSE_MONTH
         )
         assert "到账退款 0.00 元｜总支出 4.50 元｜净现金流 -4.50 元" in second_expense_month_summary
-        assert "原额 4.50 元｜已退款 4.50 元｜待退款 0.00 元｜实际支出 0.00 元" in second_expense_month_summary
+        assert "消费总计（归原消费月份）｜原始支出 4.50 元｜已退款 4.50 元｜待退款 0.00 元｜实际支出 0.00 元" in second_expense_month_summary
         assert (
-            f"{CATEGORY}｜原消费 4.50 元｜已退款 4.50 元｜待退款 0.00 元｜实际支出 0.00 元"
+            f"{CATEGORY}｜收入 0.00 元｜支出 4.50 元｜已退款 4.50 元｜"
+            "待退款 0.00 元｜实际支出 0.00 元"
             in second_expense_month_summary
         )
 
@@ -176,7 +178,7 @@ def main() -> None:
             db_path, "transaction", "summary", "--month", FULL_REFUND_MONTH
         )
         assert "到账退款 4.50 元｜总支出 0.00 元｜净现金流 4.50 元" in full_refund_month_summary
-        assert "原额 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元" in full_refund_month_summary
+        assert "消费总计（归原消费月份）｜原始支出 0.00 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 0.00 元" in full_refund_month_summary
 
         listing = run_cli(db_path, "transaction", "list")
         for transaction_id, transaction_date in (
