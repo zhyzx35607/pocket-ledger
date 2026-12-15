@@ -427,6 +427,7 @@ class Ledger:
     ) -> dict:
         """关联真实交易并推进下次付款日；交易本身不会被重复创建。"""
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
             tx = db.execute("SELECT * FROM transactions WHERE id = ?", (transaction_id,)).fetchone()
             if bill is None:
