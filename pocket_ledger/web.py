@@ -923,6 +923,21 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 except (ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
                 return
+            if parsed.path == "/api/category-budgets/transactions":
+                query = parse_qs(parsed.query)
+                try:
+                    month = _month(query.get("month", [None])[0])
+                    category = query.get("category", [""])[0]
+                    self._send_json({
+                        "month": month,
+                        "category": category.strip(),
+                        "transactions": category_budget_service.category_transactions(
+                            ledger, month, category
+                        ),
+                    })
+                except (ValueError, OverflowError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
             if parsed.path == "/category-budgets":
                 self._send_html((_CATEGORY_BUDGETS_UI / "index.html").read_text(encoding="utf-8"))
                 return
