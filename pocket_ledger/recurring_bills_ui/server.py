@@ -225,7 +225,7 @@ def _backfill_preview_page(base_path, result):
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>预览补记 · 固定账单</title>
 <style>body{{max-width:1040px;margin:36px auto;padding:0 18px;background:#f4f6f8;color:#192a3a;font:16px/1.6 system-ui,sans-serif}}section{{background:white;border:1px solid #e1e7eb;border-radius:10px;padding:20px;margin:16px 0}}.table-wrap{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.7rem .5rem;text-align:left;border-bottom:1px solid #edf0f2;vertical-align:top}}th,small,.muted{{color:#657684}}.money{{white-space:nowrap}}.status{{font-size:.84rem;font-weight:650;border-radius:20px;padding:.2rem .55rem;white-space:nowrap}}.paid{{color:#17633c;background:#e6f5ec}}.pending{{color:#865615;background:#fff2d8}}.skipped{{color:#526574;background:#edf0f2}}.empty{{text-align:center;color:#657684;padding:1.4rem}}.actions{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px}}a,button{{font:inherit;border-radius:6px;padding:9px 13px}}a{{color:#22516b}}button{{border:0;background:#17638b;color:white;cursor:pointer}}</style></head>
 <body><p><a href="{_esc(base_path or '/')}{month_query}">← 返回固定账单</a></p><section><h1>预览 {month_label} 补记</h1>
-<p>确认后按账期日期补记待补记交易。确认时会重新检查待补记账期。</p>
+<p>此页仅供预览，不会写入账本。点击确认后才会按账期日期补记交易；确认时会重新检查待补记账期，避免重复补记。</p>
 <p>待补记合计 {_money(result['total_pending_cents'])}，其中支出 {_money(result['total_expense_cents'])}，收入 {_money(result['total_income_cents'])}。</p>
 <div class="table-wrap"><table><thead><tr><th>账期</th><th>固定账单</th><th>分类</th><th>账单金额</th><th>状态</th><th>已关联交易</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 <div class="actions">{action}<a href="{_esc(base_path or '/')}{month_query}">返回账单</a></div></section></body></html>'''

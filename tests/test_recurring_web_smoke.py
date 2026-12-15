@@ -341,6 +341,8 @@ class RecurringWebSmokeTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 preview = body.decode("utf-8")
                 self.assertIn("预览 2025-01 补记", preview)
+                self.assertIn("此页仅供预览，不会写入账本", preview)
+                self.assertIn("确认时会重新检查待补记账期，避免重复补记", preview)
                 for due_date in ("2025-01-06", "2025-01-13", "2025-01-20", "2025-01-27", "2025-01-31"):
                     self.assertIn(due_date, preview)
                 self.assertNotIn("2024-12-30", preview)
@@ -401,6 +403,20 @@ class RecurringWebSmokeTest(unittest.TestCase):
 
         transactions_after = ledger.list_transactions()
         payments_after = ledger.list_payments()
+        self.stop_server()
+        self.start_server()
+        status, _, page = self.get(f"/bills?month={month}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(page), month)
+        for transaction in after["transactions"]:
+            self.assertIn(f'交易 #{transaction["id"]}'.encode(), page)
+        restarted = self.dashboard(month)
+        self.assertEqual(restarted["summary"], after["summary"])
+        self.assertEqual(
+            {tx["id"] for tx in restarted["transactions"]},
+            {tx["id"] for tx in after["transactions"]},
+        )
+
         status, headers, _ = self.request("POST", "/bills/backfill/confirm", {"month": month})
         self.assert_month_redirect(status, headers, month)
         self.assertEqual(parse_qs(urlparse(headers["Location"]).query)["notice"], ["已补记 0 笔交易"])
