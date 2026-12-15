@@ -85,7 +85,11 @@ def check_unsplit_state(
 
     summary = run_cli(db_path, "transaction", "summary", "--month", month).stdout
     contains(summary, "总支出 128.60 元", "未拆分交易的月支出金额错误")
-    contains(summary, f"{ORIGINAL_CATEGORY}｜原消费 128.60 元", "原分类支出金额错误")
+    contains(
+        summary,
+        f"{ORIGINAL_CATEGORY}｜收入 0.00 元｜支出 128.60 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 128.60 元",
+        "原分类支出金额错误",
+    )
     contains(
         summary,
         "食品｜预算 100.00 元｜已用 0.00 元｜剩余 100.00 元",
@@ -117,10 +121,18 @@ def check_split_state(
 
     summary = run_cli(db_path, "transaction", "summary", "--month", month).stdout
     contains(summary, "总支出 128.60 元", "拆分不应改变月度总支出")
-    contains(summary, "食品｜原消费 80.10 元", "食品月度支出金额错误")
-    contains(summary, "日用品｜原消费 48.50 元", "日用品月度支出金额错误")
+    contains(
+        summary,
+        "食品｜收入 0.00 元｜支出 80.10 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 80.10 元",
+        "食品月度支出金额错误",
+    )
+    contains(
+        summary,
+        "日用品｜收入 0.00 元｜支出 48.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 48.50 元",
+        "日用品月度支出金额错误",
+    )
     require(
-        f"{ORIGINAL_CATEGORY}｜原消费" not in summary,
+        f"{ORIGINAL_CATEGORY}｜收入" not in summary,
         f"拆分后原分类不应继续承担分类支出：\n{summary}",
     )
     contains(

@@ -278,10 +278,10 @@ def add_recurring_commands(commands):
     edit_refund.add_argument("--description", help="修改后的退款说明")
     edit_refund.add_argument("--status", choices=("received", "pending"), help="received 已到账；pending 待退款")
     _db_option(edit_refund)
-    summary_tx = actions.add_parser("summary", help="分别查看月度现金流、退款抵扣与实际消费")
+    summary_tx = actions.add_parser("summary", help="按月查看收支现金流、分类金额与实际消费")
     summary_tx.add_argument(
         "--month", type=_month_argument,
-        help="月份 YYYY-MM，默认当前月；现金流按发生日期，退款抵扣归原消费月份",
+        help="月份 YYYY-MM，默认当前月；显示分类收支，现金流按发生日期，退款抵扣归原消费月份",
     )
     _db_option(summary_tx)
     compare_months_tx = actions.add_parser("compare-months", help="比较两个月的分类实际支出")
@@ -893,28 +893,63 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             print_refund_detail(TransactionLedger(db_path).refund_detail(args.id))
         elif args.transaction_action == "summary":
             month = args.month or date.today().strftime("%Y-%m")
-            summary = TransactionLedger(db_path).summary(month)
+            transaction_ledger = TransactionLedger(db_path)
+            summary = transaction_ledger.summary(month)
             cashflow = summary["cashflow"]
             consumption = summary["consumption"]
-            print(f"{month} 月度现金流（按发生日期）")
+            month_transactions = transaction_ledger.transactions(month=month)
+            print(f"{month} 月度交易摘要")
+            print(f"筛选条件：交易日期 {month}；退款现金流按实际到账日期计入。")
             print(
-                f"普通收入 {_money(cashflow['income_cents'])}｜到账退款 {_money(cashflow['refund_cents'])}｜"
+                "统计口径：实际消费按原消费月份统计；已到账退款抵扣原消费分类，"
+                "待退款不抵扣实际支出；拆分支出按拆分分类计入。"
+            )
+            print(
+                f"现金流总计｜普通收入 {_money(cashflow['income_cents'])}｜"
+                f"到账退款 {_money(cashflow['refund_cents'])}｜"
                 f"总支出 {_money(abs(cashflow['expense_cents']))}｜净现金流 {_money(cashflow['net_cents'])}"
             )
             print(
-                f"消费（归原消费月份）原额 {_money(consumption['gross_expense_cents'])}｜"
+                f"消费总计（归原消费月份）｜原始支出 {_money(consumption['gross_expense_cents'])}｜"
                 f"已退款 {_money(consumption['refund_cents'])}｜"
                 f"待退款 {_money(consumption['pending_refund_cents'])}｜"
                 f"实际支出 {_money(consumption['net_expense_cents'])}"
             )
-            for item in summary["categories"]:
-                gross_expense_cents = int(Decimal(str(item["expenses"])) * 100)
-                print(
-                    f"{item['category']}｜原消费 {_money(gross_expense_cents)}｜"
-                    f"已退款 {_money(item['refund_cents'])}｜"
-                    f"待退款 {_money(item['pending_refund_cents'])}｜"
-                    f"实际支出 {_money(item['net_expense_cents'])}"
-                )
+            print("分类汇总：")
+            if not month_transactions:
+                print("本月暂无交易")
+            else:
+                categories = summary["categories"]
+                for item in categories:
+                    income_cents = int(Decimal(str(item["income"])) * 100)
+                    gross_expense_cents = int(Decimal(str(item["expenses"])) * 100)
+                    print(
+                        f"{item['category']}｜收入 {_money(income_cents)}｜"
+                        f"支出 {_money(gross_expense_cents)}｜已退款 {_money(item['refund_cents'])}｜"
+                        f"待退款 {_money(item['pending_refund_cents'])}｜"
+                        f"实际支出 {_money(item['net_expense_cents'])}"
+                    )
+                if categories:
+                    print(
+                        f"分类合计｜收入 {_money(cashflow['income_cents'])}｜"
+                        f"支出 {_money(consumption['gross_expense_cents'])}｜"
+                        f"已退款 {_money(consumption['refund_cents'])}｜"
+                        f"待退款 {_money(consumption['pending_refund_cents'])}｜"
+                        f"实际支出 {_money(consumption['net_expense_cents'])}"
+                    )
+                else:
+                    pending_cents = sum(
+                        abs(int(item["amount_cents"]))
+                        for item in month_transactions
+                        if item["kind"] == "refund_pending"
+                    )
+                    if pending_cents:
+                        print(
+                            f"本月待退款记录 {_money(pending_cents)}；"
+                            "待退款按原消费月份归类统计。"
+                        )
+                    else:
+                        print("本月无分类收入或原消费支出。")
             _print_budget_progress(monthly_progress(db_path, month), month, db_path)
         elif args.transaction_action == "compare-months":
             today = date.today()

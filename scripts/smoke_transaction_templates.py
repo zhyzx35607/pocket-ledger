@@ -63,8 +63,11 @@ def assert_transaction_views(db_path: Path, transaction_id: str) -> None:
 
     summary = run_cli(db_path, "transaction", "summary", "--month", MONTH)
     assert "总支出 4.50 元" in summary, summary
-    assert "消费（归原消费月份）原额 4.50 元" in summary, summary
-    assert f"{CATEGORY}｜原消费 4.50 元" in summary, summary
+    assert "消费总计（归原消费月份）｜原始支出 4.50 元｜已退款 0.00 元｜待退款 0.00 元｜实际支出 4.50 元" in summary, summary
+    assert (
+        f"{CATEGORY}｜收入 0.00 元｜支出 4.50 元｜已退款 0.00 元｜"
+        "待退款 0.00 元｜实际支出 4.50 元"
+    ) in summary, summary
 
     with sqlite3.connect(db_path) as connection:
         row = connection.execute(
