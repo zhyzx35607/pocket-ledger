@@ -148,7 +148,7 @@ jobs:
               -k test_cli_help_uses_simplified_chinese -v
 
   browser-download-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
