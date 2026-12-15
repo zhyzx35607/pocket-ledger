@@ -1,7 +1,9 @@
 """真实网页入口的固定账单冒烟测试。"""
 
 import datetime as dt
+import csv
 import http.client
+import io
 import json
 import os
 import socket
@@ -14,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from pocket_ledger.recurring_bills import Ledger as RecurringLedger
+from pocket_ledger.store import Ledger as TransactionLedger
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +106,42 @@ class RecurringWebSmokeTest(unittest.TestCase):
         status, _, body = self.get("/api/accounts")
         self.assertEqual(status, 200)
         return json.loads(body)["accounts"]
+
+    def test_monthly_transaction_csv_download(self):
+        ledger = TransactionLedger(self.db)
+        ledger.add_transaction("2026-04-30", "上月消费", -9900, "旧分类")
+        ledger.add_transaction("2026-05-01", "工资", 350000, "收入")
+        ledger.add_transaction("2026-05-02", "咖啡", -1234, "餐饮", note="早晨")
+        ledger.add_transaction("2026-06-01", "下月消费", -4500, "新分类")
+
+        status, headers, body = self.get("/export.csv?month=2026-05")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get_content_type(), "text/csv")
+        self.assertEqual(headers.get_content_charset(), "utf-8")
+        self.assertEqual(headers["Content-Disposition"], 'attachment; filename="ledger-2026-05.csv"')
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"), newline="")))
+        self.assertEqual(
+            rows[0],
+            ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"],
+        )
+        self.assertEqual([row[2] for row in rows[1:]], ["咖啡", "工资"])
+        self.assertEqual(rows[1][7], "早晨")
+
+        page_status, _, page = self.get("/")
+        self.assertEqual(page_status, 200)
+        page_text = page.decode("utf-8")
+        self.assertIn('id="exportTransactions"', page_text)
+        self.assertIn("/export.csv?month='+encodeURIComponent(month.value)", page_text)
+
+        for path in ("/export.csv?month=2026-13", "/export.csv"):
+            with self.subTest(path=path):
+                error_status, error_headers, error_body = self.get(path)
+                self.assertEqual(error_status, 400)
+                self.assertEqual(error_headers.get_content_type(), "application/json")
+                self.assertIn("error", json.loads(error_body))
 
     def selected_month(self, body):
         page = body.decode("utf-8")

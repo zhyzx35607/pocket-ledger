@@ -288,6 +288,10 @@ def add_recurring_commands(commands):
         help="月份 YYYY-MM，默认当前月；显示分类收支，现金流按发生日期，退款抵扣归原消费月份",
     )
     _db_option(summary_tx)
+    export_tx = actions.add_parser("export", help="导出指定月份的逐笔交易 CSV")
+    export_tx.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
+    export_tx.add_argument("--month", required=True, type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
+    _db_option(export_tx)
     compare_months_tx = actions.add_parser("compare-months", help="比较两个月的分类实际支出")
     compare_months_tx.add_argument(
         "--months", nargs=2, type=_month_argument, metavar=("基准月", "对比月"),
@@ -967,6 +971,9 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     else:
                         print("本月无分类收入或原消费支出。")
             _print_budget_progress(monthly_progress(db_path, month), month, db_path)
+        elif args.transaction_action == "export":
+            count = TransactionLedger(db_path).export_csv(args.path, args.month)
+            print(f"已导出 {args.month} 月 {count} 条交易明细至 {args.path}")
         elif args.transaction_action == "compare-months":
             today = date.today()
             current_month = today.strftime("%Y-%m")

@@ -27,18 +27,19 @@
 
 ## 安装与运行
 
-需要 Python 3.10 或更新版本。克隆仓库后，在项目根目录安装主命令行工具并启动网页：
+需要 Git、Python 3.10 或更新版本，以及该 Python 的 `venv` 和 `pip` 支持。以下命令适用于 Linux/macOS 终端；安装时需要访问 Python 包源。克隆仓库后，在项目根目录创建独立临时虚拟环境，安装主命令行工具并启动网页：
 
 ```bash
 git clone https://github.com/zhyzx35607/pocket-ledger.git
 cd pocket-ledger
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install .
-export PATH="${TMPDIR:-/tmp}/venv/bin:$PATH"
+ledger_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-venv-XXXXXX")"
+python3 -m venv "$ledger_venv"
+"$ledger_venv/bin/python" -m pip install .
+export PATH="$ledger_venv/bin:$PATH"
 pocket-ledger serve
 ```
 
-打开 <http://127.0.0.1:8000>。首次运行会在本地创建 SQLite 数据库。也可以不安装命令行入口，直接运行 `python3 -m pocket_ledger` 启动网页。
+打开 <http://127.0.0.1:8000>。首次运行会在本地创建 SQLite 数据库；按 `Ctrl+C` 停止服务。安装后直接运行无参数的 `pocket-ledger` 与 `pocket-ledger serve` 一样会启动真实网页服务。也可以不安装命令行入口，在项目根目录直接运行 `python3 -m pocket_ledger` 启动网页。基础安装不需要 Playwright 或 Chromium；只有后文的真实浏览器验收需要浏览器可选依赖。
 
 命令行与网页共用同一份数据：
 
@@ -320,7 +321,7 @@ curl -o 2026-12-每日汇总.csv \
   "http://127.0.0.1:8000/spending-calendar.csv?month=2026-12"
 ```
 
-运行日历端到端冒烟流程，可用真实 CLI 导入临时账本、启动网页服务，并核对跨月切换、每日收入与支出、退款和拆分的日汇总，以及从当日账单打开现有交易详情：
+运行日历 CLI/HTTP 端到端冒烟流程，可用真实 CLI 导入临时账本、启动网页服务，并核对不同月份的响应、每日收入与支出、退款和拆分的日汇总、交易详情地址，以及逐日汇总 CSV 的列名、完整自然日与合计。此入口通过 HTTP 请求验证，不会启动 Chromium 或点击浏览器下载按钮：
 
 ```bash
 python3 scripts/smoke_spending_calendar.py
@@ -686,7 +687,7 @@ demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-refunds-XXXXXX.sqlite3")"
 pocket-ledger serve --db "$demo_db"
 ```
 
-打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
+启动网页后打开 <http://127.0.0.1:8000/refund-links>，导入 [`examples/refund_example.csv`](examples/refund_example.csv)，再把“咖啡机部分退款”和次月到账的“咖啡机第二次退款”都关联到“咖啡机”消费。文件需包含 `date,description,category,kind,amount` 列，日期格式为 `YYYY-MM-DD`，金额用正数填写；`kind` 可填 `income`、`expense`、`refund`，也可填“收入”“支出”“退款”。示例中两笔退款共 500 元，关联后原消费实际支出为 700 元；退款现金流仍按到账月份记录，消费抵扣回到原消费月份。未关联的历史退款不会自动猜测原消费。
 
 也可在命令行中按编号关联或解除关联已导入的退款；替换下面的编号为账本中的退款和原消费编号：
 
@@ -718,10 +719,11 @@ pocket-ledger transaction summary --month 2026-12 --db "$demo_db"
 
 详情应显示原消费 120 元、已到账退款 30 元、实际支出 90 元；11 月消费统计抵扣 30 元，12 月现金流记录到账退款 30 元。自己的账本中请先用 `transaction list` 按说明和日期核对交易编号，再替换示例中的 `2` 和 `1`。若退款没有被识别为退款，检查 CSV 的 `kind`/“交易类型”列及其值；若关联到错误消费，可先用 `transaction refund-unlink 退款编号` 解除，再关联正确编号。不要对已导入的退款再次执行 `transaction refund`，以免重复登记；同一消费的已到账和待退款累计也不能超过原支出金额。
 
-可运行退款 CSV 关联恢复冒烟入口及相关单元测试：
+可运行退款 CSV 关联恢复冒烟入口及相关单元测试；设置 `POCKET_LEDGER_CLI` 后会使用已安装的真实命令行入口，并在独立目录验证新进程读取同一账本：
 
 ```bash
-python3 scripts/smoke_linked_purchase_refund_recovery.py
+POCKET_LEDGER_CLI="$(command -v pocket-ledger)" \
+  python3 scripts/smoke_linked_purchase_refund_recovery.py
 python3 -m unittest tests.test_refund_links -v
 python3 -m unittest tests.test_import_transactions -v
 ```
@@ -862,7 +864,39 @@ python3 scripts/smoke_category_budgets.py
 python3 scripts/smoke_refund_ledger.py
 ```
 
-完整 CI 还会执行以下检查：
+运行真实 Chromium 退款关联验收流程时，先在项目根目录创建干净虚拟环境，安装主包及 `browser-smoke` 可选依赖。该 extra 提供 Playwright Python 包，浏览器程序与系统共享库另行准备：
+
+```bash
+browser_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-browser-XXXXXX")"
+python3 -m venv "$browser_venv"
+"$browser_venv/bin/python" -m pip install '.[browser-smoke]'
+export PATH="$browser_venv/bin:$PATH"
+```
+
+仅在从未安装 Chromium 的冷机器上执行一次浏览器安装。Linux 可使用以下命令同时安装 Chromium 及所需系统库；系统包安装需要相应权限。其他支持的平台可用 `python -m playwright install chromium`，其中 `python` 应替换为同一个虚拟环境的解释器：
+
+```bash
+"$browser_venv/bin/python" -m playwright install --with-deps chromium
+```
+
+本机已有与该 Playwright 版本匹配的 Chromium 缓存时，不要重复下载安装，直接执行下面的验收入口。默认复用当前用户的浏览器缓存；缓存位于自定义目录时，先将 `PLAYWRIGHT_BROWSERS_PATH` 设为现有缓存目录，并保持运行用户一致：
+
+```bash
+"$browser_venv/bin/python" scripts/smoke_refund_browser.py
+```
+
+如需复现基础安装缺少 Playwright 的情况，可在另一个隔离环境只安装主包并运行同一入口。该命令预期因未安装 Playwright 而报错。
+
+```bash
+base_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-base-XXXXXX")"
+python3 -m venv "$base_venv"
+"$base_venv/bin/python" -m pip install .
+"$base_venv/bin/python" scripts/smoke_refund_browser.py
+```
+
+浏览器流程会启动实际网页服务，导入退款 CSV，关联、解除并重新关联退款，验证月度统计、全账本明细 CSV 下载和服务重启后的数据。退款页的 `/api/export.csv` 是全账本明细导出，不是月历的 `/spending-calendar.csv?month=YYYY-MM` 逐日汇总导出；仅运行退款浏览器入口不能代替月历下载验证。截图、页面和导出文件保存在 `artifacts/refunds/`，运行时会重建专用测试账本。这里只提供复现命令，不代表已执行或通过本次验收，既有材料也不能替代本次运行日志。
+
+原有 CI 的完整步骤以 `.github/workflows/ci.yml` 为准；浏览器依赖单独安装，不应为了本地浏览器验收而删减、跳过或改写原工作流。以下保留常用的基础安装、编译、真实 CLI、退款冒烟及单元测试命令：
 
 ```bash
 python3 -m venv "${TMPDIR:-/tmp}/venv"
