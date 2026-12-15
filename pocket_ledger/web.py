@@ -323,7 +323,7 @@ _PAGE = r'''<!doctype html>
     <section class="panel" aria-label="储蓄目标进度"><div class="section-head"><h3>储蓄目标</h3><a class="bill-link" href="/savings-goals">管理储蓄目标</a></div><div class="savings-goal-list" id="savingsGoals" aria-live="polite"><p class="empty">正在加载储蓄目标…</p></div></section>
     <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
     <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><p class="transaction-split-total">已拆分金额：<output id="transactionSplitTotal">¥0.00</output></p><p id="transactionSplitStatus" role="status" aria-live="polite">输入交易金额和各分类金额后自动核对。</p><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
-    <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
+    <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportTransactions" href="/export.csv">导出交易 CSV</a><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactions"></tbody></table></div></article>
       <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
       <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
     </section>
@@ -435,6 +435,7 @@ async function refreshSavingsGoals() {
 }
 async function refresh() {
   $('month-category-comparison-link').href='/month-category-comparison?month='+encodeURIComponent(month.value);
+  $('exportTransactions').href='/export.csv?month='+encodeURIComponent(month.value);
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
   const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
   try {
@@ -1408,6 +1409,27 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     self.end_headers()
                     self.wfile.write(body)
                 except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                return
+            if parsed.path == "/export.csv":
+                try:
+                    query = parse_qs(parsed.query)
+                    raw_month = query.get("month", [""])[0]
+                    if not raw_month:
+                        raise ValueError("月份须采用有效的 YYYY-MM 日期")
+                    month = _month(raw_month)
+                    with TemporaryDirectory(prefix=".ledger-export-") as folder:
+                        export_path = Path(folder) / f"ledger-{month}.csv"
+                        ledger.export_csv(export_path, month)
+                        body = export_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="ledger-{month}.csv"')
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (TypeError, ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
                 return
             if parsed.path != "/api/dashboard":
