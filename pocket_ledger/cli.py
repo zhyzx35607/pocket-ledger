@@ -355,6 +355,15 @@ def add_recurring_commands(commands):
     month = bill_actions.add_parser("month", help="查看指定月份账单及支付状态")
     month.add_argument("--month", type=_month_argument, help="月份 YYYY-MM，默认当前月")
     _db_option(month)
+    backfill = bill_actions.add_parser(
+        "backfill",
+        help="预览或确认补记指定月份漏记的固定账单",
+        description="默认只预览指定月份的漏记账单，不修改账本；加 --confirm 后才会为待补账期创建真实交易。",
+        epilog="预览：pocket-ledger bill backfill --month 2025-01；确认补记：pocket-ledger bill backfill --month 2025-01 --confirm。",
+    )
+    backfill.add_argument("--month", required=True, type=_month_argument, help="要预览或补记的月份 YYYY-MM")
+    backfill.add_argument("--confirm", action="store_true", help="写入待补账期并创建真实交易；默认仅预览")
+    _db_option(backfill)
     link = bill_actions.add_parser("link", help="将真实交易关联为已支付")
     link.add_argument("id", type=int, help="账单编号")
     link.add_argument("transaction_id", type=int, help="真实交易编号")
@@ -1173,6 +1182,49 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     f"{item['due_date']}｜{item['name']}｜{item['category']}｜{cadence}｜"
                     f"{kind} {_money(abs(amount))}｜{state}"
                 )
+        elif args.bill_action == "backfill":
+            result = (
+                ledger.backfill_month(args.month)
+                if args.confirm
+                else ledger.preview_backfill(args.month)
+            )
+            print(f"{result['month']} 固定账单补记{'确认结果' if args.confirm else '预览'}")
+            status_labels = {
+                "missing": "待补记",
+                "paid": "已支付",
+                "skipped": "已跳过",
+            }
+            for item in result["occurrences"]:
+                status = item["status"]
+                state = status_labels[status]
+                kind = item["kind"]
+                amount = item["amount_cents"]
+                category = item["category"]
+                if status == "paid":
+                    amount = item["transaction_amount_cents"]
+                    category = item["transaction_category"]
+                    kind = "income" if amount > 0 else "expense"
+                    state += (
+                        f"｜已有交易 #{item['transaction_id']}"
+                        f"｜交易日期 {item['transaction_date']}"
+                    )
+                kind_label = "收入" if kind == "income" else "支出"
+                print(
+                    f"{item['due_date']}｜{item['name']}｜{category or '未分类'}｜"
+                    f"{kind_label} {_money(abs(amount))}｜{state}"
+                )
+            print(
+                f"待补合计 {_money(result['total_pending_cents'])}｜"
+                f"待补支出 {_money(result['total_expense_cents'])}｜"
+                f"待补收入 {_money(result['total_income_cents'])}"
+            )
+            if args.confirm:
+                created = result["created"]
+                print(f"已补记 {len(created)} 笔真实交易")
+                for item in created:
+                    print(f"已补记真实交易 #{item['transaction_id']}｜{item['transaction_date']}｜{item['name']}")
+            else:
+                print("添加 --confirm 将待补账期记入真实交易")
         elif args.bill_action == "history":
             for payment in ledger.list_payments():
                 print(f"{payment['transaction_date']}｜{payment['bill_name']}｜已支付 "

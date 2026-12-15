@@ -136,6 +136,7 @@ class Ledger:
                 category TEXT NOT NULL DEFAULT '固定支出',
                 cadence TEXT NOT NULL CHECK(cadence IN ('weekly', 'monthly', 'yearly')),
                 next_due_date TEXT NOT NULL,
+                first_due_date TEXT NOT NULL,
                 anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
                 account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
                 source_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -168,6 +169,29 @@ class Ledger:
             db.execute("ALTER TABLE bills ADD COLUMN category TEXT NOT NULL DEFAULT '固定支出'")
         if "account_id" not in columns:
             db.execute("ALTER TABLE bills ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
+        # ``first_due_date`` records the immutable beginning of a bill's
+        # schedule.  Older databases did not have this column, so add it as
+        # nullable first and backfill it from the earliest known occurrence.
+        # A bill with no payment or skip history has no stronger evidence than
+        # its current next due date.
+        if "first_due_date" not in columns:
+            db.execute("ALTER TABLE bills ADD COLUMN first_due_date TEXT")
+        rows = db.execute(
+            "SELECT id, next_due_date FROM bills WHERE first_due_date IS NULL OR first_due_date = ''"
+        ).fetchall()
+        for row in rows:
+            earliest = db.execute(
+                """SELECT MIN(occurrence_date) AS occurrence_date FROM (
+                       SELECT occurrence_date FROM bill_payments WHERE bill_id = ?
+                       UNION ALL
+                       SELECT occurrence_date FROM bill_skips WHERE bill_id = ?
+                   )""",
+                (row["id"], row["id"]),
+            ).fetchone()["occurrence_date"]
+            db.execute(
+                "UPDATE bills SET first_due_date = ? WHERE id = ?",
+                (earliest or row["next_due_date"], row["id"]),
+            )
 
     @staticmethod
     def _dict(row: sqlite3.Row | None) -> dict | None:
@@ -259,11 +283,11 @@ class Ledger:
                 if source["amount_cents"] == 0 or (source["amount_cents"] < 0) != (kind == "expense"):
                     raise ValueError("来源交易的收支类型与固定账单不一致")
             cursor = db.execute(
-                """INSERT INTO bills(name, amount_cents, kind, category, cadence, next_due_date, anchor_day,
-                                      account_id, source_transaction_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (name, amount_cents, kind, category, cadence, due.isoformat(), due.day, account_id,
-                 source_transaction_id),
+                """INSERT INTO bills(name, amount_cents, kind, category, cadence, next_due_date,
+                                      first_due_date, anchor_day, account_id, source_transaction_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, amount_cents, kind, category, cadence, due.isoformat(), due.isoformat(), due.day,
+                 account_id, source_transaction_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -595,6 +619,192 @@ class Ledger:
         query += " ORDER BY t.date DESC, p.id DESC"
         with self._connect() as db:
             return [dict(row) for row in db.execute(query, params).fetchall()]
+
+    @staticmethod
+    def _month_bounds(month: str) -> tuple[date, date]:
+        """Return the first and last day for a ``YYYY-MM`` month value."""
+        if not isinstance(month, str) or len(month) != 7 or month[4] != "-":
+            raise ValueError("月份须采用 YYYY-MM 格式")
+        try:
+            year = int(month[:4])
+            month_number = int(month[5:])
+            start = date(year, month_number, 1)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("月份须采用 YYYY-MM 格式") from exc
+        return start, date(year, month_number, calendar.monthrange(year, month_number)[1])
+
+    @staticmethod
+    def _backfill_occurrences(
+        first_due: date,
+        start: date,
+        end: date,
+        cadence: str,
+        anchor_day: int,
+    ) -> Iterator[date]:
+        """Yield the schedule dates that fall within one calendar month."""
+        due = _first_due_on_or_after(first_due, start, cadence, anchor_day)
+        while due <= end:
+            yield due
+            due = next_due_date(due, cadence, anchor_day)
+
+    @staticmethod
+    def _backfill_preview(
+        db: sqlite3.Connection,
+        month: str,
+    ) -> dict:
+        start, end = Ledger._month_bounds(month)
+        bills = db.execute(
+            "SELECT * FROM bills WHERE paused = 0 ORDER BY next_due_date, id"
+        ).fetchall()
+        paid_rows = db.execute(
+            """SELECT p.bill_id, p.occurrence_date, p.transaction_id,
+                      t.date AS transaction_date, t.description AS transaction_description,
+                      t.amount_cents AS transaction_amount_cents,
+                      t.category AS transaction_category, t.account_id AS transaction_account_id
+               FROM bill_payments p
+               JOIN bills b ON b.id = p.bill_id
+               JOIN transactions t ON t.id = p.transaction_id
+               WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?""",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+        skipped_rows = db.execute(
+            """SELECT s.bill_id, s.occurrence_date
+               FROM bill_skips s JOIN bills b ON b.id = s.bill_id
+               WHERE b.paused = 0 AND s.occurrence_date BETWEEN ? AND ?""",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+        paid_by_key = {(row["bill_id"], row["occurrence_date"]): row for row in paid_rows}
+        skipped_dates = {(row["bill_id"], row["occurrence_date"]) for row in skipped_rows}
+        recorded_dates_by_bill: dict[int, set[str]] = {}
+        for bill_id, occurrence_date in paid_by_key.keys() | skipped_dates:
+            recorded_dates_by_bill.setdefault(bill_id, set()).add(occurrence_date)
+
+        occurrences: list[dict] = []
+        total_pending = 0
+        total_expense = 0
+        total_income = 0
+        for bill in bills:
+            first_due = _date(bill["first_due_date"] or bill["next_due_date"])
+            recorded_dates = recorded_dates_by_bill.get(bill["id"], set())
+            if bill["cadence"] in {"monthly", "yearly"} and recorded_dates:
+                due_dates = (_date(value) for value in sorted(recorded_dates))
+            else:
+                due_dates = Ledger._backfill_occurrences(
+                    first_due,
+                    start,
+                    end,
+                    bill["cadence"],
+                    bill["anchor_day"],
+                )
+            for due in due_dates:
+                due_text = due.isoformat()
+                key = (bill["id"], due_text)
+                item = {
+                    "bill_id": bill["id"],
+                    "name": bill["name"],
+                    "amount_cents": bill["amount_cents"],
+                    "kind": bill["kind"],
+                    "category": bill["category"],
+                    "cadence": bill["cadence"],
+                    "due_date": due_text,
+                }
+                paid = paid_by_key.get(key)
+                if paid is not None:
+                    item.update(
+                        {
+                            "status": "paid",
+                            "transaction_id": paid["transaction_id"],
+                            "transaction_date": paid["transaction_date"],
+                            "transaction_description": paid["transaction_description"],
+                            "transaction_amount_cents": paid["transaction_amount_cents"],
+                            "transaction_category": paid["transaction_category"],
+                            "transaction_account_id": paid["transaction_account_id"],
+                        }
+                    )
+                elif key in skipped_dates:
+                    item["status"] = "skipped"
+                else:
+                    item["status"] = "missing"
+                    total_pending += bill["amount_cents"]
+                    if bill["kind"] == "expense":
+                        total_expense += bill["amount_cents"]
+                    else:
+                        total_income += bill["amount_cents"]
+                occurrences.append(item)
+        occurrences.sort(key=lambda item: (item["due_date"], item["bill_id"]))
+        return {
+            "month": month,
+            "occurrences": occurrences,
+            "total_pending_cents": total_pending,
+            "total_expense_cents": total_expense,
+            "total_income_cents": total_income,
+        }
+
+    def preview_backfill(self, month: str) -> dict:
+        """Preview missing historical bill occurrences for one calendar month."""
+        # Validate before opening the database so malformed input has no side
+        # effects and reports the same error for both preview and confirmation.
+        self._month_bounds(month)
+        with self._connect() as db:
+            return self._backfill_preview(db, month)
+
+    def backfill_month(self, month: str) -> dict:
+        """Create transactions for every missing occurrence in ``month``.
+
+        The schedule is recomputed while holding an immediate SQLite write
+        lock.  Existing payments and skips therefore remain authoritative if a
+        caller retries after another process has completed the same month.
+        """
+        self._month_bounds(month)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            preview = self._backfill_preview(db, month)
+            bills = {
+                row["id"]: row
+                for row in db.execute("SELECT * FROM bills WHERE paused = 0").fetchall()
+            }
+            created: list[dict] = []
+            for item in preview["occurrences"]:
+                if item["status"] != "missing":
+                    continue
+                bill = bills[item["bill_id"]]
+                signed_amount = (
+                    -bill["amount_cents"] if bill["kind"] == "expense" else bill["amount_cents"]
+                )
+                cursor = db.execute(
+                    """INSERT INTO transactions(date, description, amount_cents, category, source_hash,
+                                                 account_id, kind)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        item["due_date"],
+                        bill["name"],
+                        signed_amount,
+                        bill["category"],
+                        uuid.uuid4().hex,
+                        bill["account_id"],
+                        bill["kind"],
+                    ),
+                )
+                transaction_id = cursor.lastrowid
+                db.execute(
+                    "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
+                    (bill["id"], transaction_id, item["due_date"]),
+                )
+                created_item = dict(item)
+                created_item.update(
+                    {
+                        "status": "paid",
+                        "occurrence_date": item["due_date"],
+                        "transaction_id": transaction_id,
+                        "transaction_date": item["due_date"],
+                        "transaction_description": bill["name"],
+                        "transaction_amount_cents": signed_amount,
+                        "transaction_category": bill["category"],
+                        "transaction_account_id": bill["account_id"],
+                    }
+                )
+                created.append(created_item)
+            return {**preview, "created": created}
 
     def occurrences(
         self,

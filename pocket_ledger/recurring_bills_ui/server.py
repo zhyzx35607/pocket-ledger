@@ -181,6 +181,56 @@ def _preview_page(base_path, month_value, bill, occurrence, transaction_date, am
 <button>确认生成交易</button></form><a href="{_esc(base_path or '/')}{month_query}">返回修改</a></div></section></body></html>'''
 
 
+def _backfill_preview_page(base_path, result):
+    month = result["month"]
+    month_label = _esc(month)
+    month_query = f"?month={_esc(month)}"
+    rows = []
+    missing_count = 0
+    for item in result["occurrences"]:
+        status = item["status"]
+        transaction = "—"
+        if status == "missing":
+            status_label = '<span class="status pending">待补记</span>'
+            missing_count += 1
+        elif status == "paid":
+            status_label = '<span class="status paid">已支付</span>'
+            paid_amount = int(item["transaction_amount_cents"])
+            transaction = (
+                f'交易 #{_esc(item["transaction_id"])} · {_esc(item["transaction_description"])}'
+                f'<br><small>{_esc(item["transaction_date"])} · '
+                f'{"+" if paid_amount >= 0 else "−"}{_money(abs(paid_amount))} · '
+                f'{_esc(item["transaction_category"])}</small>'
+            )
+        else:
+            status_label = '<span class="status skipped">已跳过</span>'
+        kind = item["kind"]
+        amount = f'{"+" if kind == "income" else "−"}{_money(item["amount_cents"])}'
+        rows.append(
+            f'<tr><td>{_esc(item["due_date"])}</td>'
+            f'<td>{_esc(item["name"])}</td><td>{_esc(item["category"])}</td>'
+            f'<td class="money">{amount}</td><td>{status_label}</td><td>{transaction}</td></tr>'
+        )
+    if not rows:
+        rows.append('<tr><td colspan="6" class="empty">该月没有固定账单账期。</td></tr>')
+    if missing_count:
+        action = (
+            f'<form method="post" action="{_esc(base_path)}/backfill/confirm{month_query}">'
+            f'<input type="hidden" name="month" value="{month_label}">'
+            '<button>确认补记待补账期</button></form>'
+        )
+    else:
+        action = '<p class="empty">该月没有待补记账期。</p>'
+    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>预览补记 · 固定账单</title>
+<style>body{{max-width:1040px;margin:36px auto;padding:0 18px;background:#f4f6f8;color:#192a3a;font:16px/1.6 system-ui,sans-serif}}section{{background:white;border:1px solid #e1e7eb;border-radius:10px;padding:20px;margin:16px 0}}.table-wrap{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.7rem .5rem;text-align:left;border-bottom:1px solid #edf0f2;vertical-align:top}}th,small,.muted{{color:#657684}}.money{{white-space:nowrap}}.status{{font-size:.84rem;font-weight:650;border-radius:20px;padding:.2rem .55rem;white-space:nowrap}}.paid{{color:#17633c;background:#e6f5ec}}.pending{{color:#865615;background:#fff2d8}}.skipped{{color:#526574;background:#edf0f2}}.empty{{text-align:center;color:#657684;padding:1.4rem}}.actions{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px}}a,button{{font:inherit;border-radius:6px;padding:9px 13px}}a{{color:#22516b}}button{{border:0;background:#17638b;color:white;cursor:pointer}}</style></head>
+<body><p><a href="{_esc(base_path or '/')}{month_query}">← 返回固定账单</a></p><section><h1>预览 {month_label} 补记</h1>
+<p>此页仅供预览，不会写入账本。点击确认后才会按账期日期补记交易；确认时会重新检查待补记账期，避免重复补记。</p>
+<p>待补记合计 {_money(result['total_pending_cents'])}，其中支出 {_money(result['total_expense_cents'])}，收入 {_money(result['total_income_cents'])}。</p>
+<div class="table-wrap"><table><thead><tr><th>账期</th><th>固定账单</th><th>分类</th><th>账单金额</th><th>状态</th><th>已关联交易</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+<div class="actions">{action}<a href="{_esc(base_path or '/')}{month_query}">返回账单</a></div></section></body></html>'''
+
+
 def _month_start(value):
     if value is None:
         today = dt.date.today()
@@ -406,11 +456,11 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None, account
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>固定账单 · 口袋账本</title>
 <style>
-:root{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#192a3a;background:#f4f6f8}}body{{margin:0}}header{{background:#163b55;color:white;padding:1.5rem max(calc((100% - 1040px)/2),1.25rem)}}header h1{{margin:0 0 .25rem;font-size:1.6rem}}header p{{margin:0;color:#d5e5ee}}main{{max-width:1040px;margin:1.5rem auto;padding:0 1rem 3rem}}section,.metric{{background:#fff;border:1px solid #e1e7eb;border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}}h2{{font-size:1.18rem;margin:.1rem 0 1rem}}.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem}}.metric{{margin:0}}.metric span{{display:block;color:#526574;font-size:.9rem}}.metric strong{{font-size:1.5rem}}.money{{white-space:nowrap;font-variant-numeric:tabular-nums}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.7rem .5rem;text-align:left;border-bottom:1px solid #edf0f2;vertical-align:top}}th{{font-size:.87rem;color:#526574}}small,.muted{{color:#657684}}.empty{{text-align:center;color:#657684;padding:1.4rem}}.status{{font-size:.84rem;font-weight:650;border-radius:20px;padding:.2rem .55rem;white-space:nowrap}}.paid{{color:#17633c;background:#e6f5ec}}.pending{{color:#865615;background:#fff2d8}}.overdue{{color:#9b3131;background:#fde9e5}}.skipped{{color:#526574;background:#edf0f2}}form{{margin:.35rem 0}}.month-picker{{display:flex;align-items:end;gap:.6rem}}.inline{{display:flex;gap:.4rem;align-items:center;min-width:260px}}.generate-form{{display:grid;grid-template-columns:repeat(2,minmax(100px,1fr));gap:.35rem;min-width:250px}}.generate-form button{{grid-column:1/-1}}input,select,button{{font:inherit;border-radius:6px;border:1px solid #b8c5cd;padding:.48rem .6rem}}button{{background:#17638b;color:white;border-color:#17638b;cursor:pointer;white-space:nowrap}}button:hover{{filter:brightness(.94)}}button.secondary{{background:white;color:#22516b}}button.danger{{background:white;color:#a13232;border-color:#d9aaaa}}.create-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem}}label{{display:flex;flex-direction:column;gap:.25rem;font-size:.9rem;color:#405462}}.create-grid button{{align-self:end;height:42px}}details summary{{cursor:pointer;color:#17638b}}.edit-form{{display:grid;gap:.5rem;margin:.75rem 0}}.edit-form button{{justify-self:start}}.notice{{padding:.75rem 1rem;margin:1rem 0;background:#e9f4fa;border-left:4px solid #2182ad;border-radius:4px}}.total{{font-weight:650}}@media(max-width:720px){{table,tbody,tr,td{{display:block}}thead{{display:none}}tr{{border-bottom:1px solid #dfe5e9;padding:.4rem 0}}td{{border:0;padding:.3rem}}td:nth-child(1)::before{{content:"日期/名称：";font-weight:600}}}}
+:root{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#192a3a;background:#f4f6f8}}body{{margin:0}}header{{background:#163b55;color:white;padding:1.5rem max(calc((100% - 1040px)/2),1.25rem)}}header h1{{margin:0 0 .25rem;font-size:1.6rem}}header p{{margin:0;color:#d5e5ee}}main{{max-width:1040px;margin:1.5rem auto;padding:0 1rem 3rem}}section,.metric{{background:#fff;border:1px solid #e1e7eb;border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}}h2{{font-size:1.18rem;margin:.1rem 0 1rem}}.metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem}}.metric{{margin:0}}.metric span{{display:block;color:#526574;font-size:.9rem}}.metric strong{{font-size:1.5rem}}.money{{white-space:nowrap;font-variant-numeric:tabular-nums}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.7rem .5rem;text-align:left;border-bottom:1px solid #edf0f2;vertical-align:top}}th{{font-size:.87rem;color:#526574}}small,.muted{{color:#657684}}.empty{{text-align:center;color:#657684;padding:1.4rem}}.status{{font-size:.84rem;font-weight:650;border-radius:20px;padding:.2rem .55rem;white-space:nowrap}}.paid{{color:#17633c;background:#e6f5ec}}.pending{{color:#865615;background:#fff2d8}}.overdue{{color:#9b3131;background:#fde9e5}}.skipped{{color:#526574;background:#edf0f2}}form{{margin:.35rem 0}}.month-picker{{display:flex;align-items:end;gap:.6rem;flex-wrap:wrap}}.month-picker form{{margin:0}}.inline{{display:flex;gap:.4rem;align-items:center;min-width:260px}}.generate-form{{display:grid;grid-template-columns:repeat(2,minmax(100px,1fr));gap:.35rem;min-width:250px}}.generate-form button{{grid-column:1/-1}}input,select,button{{font:inherit;border-radius:6px;border:1px solid #b8c5cd;padding:.48rem .6rem}}button{{background:#17638b;color:white;border-color:#17638b;cursor:pointer;white-space:nowrap}}button:hover{{filter:brightness(.94)}}button.secondary{{background:white;color:#22516b}}button.danger{{background:white;color:#a13232;border-color:#d9aaaa}}.create-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem}}label{{display:flex;flex-direction:column;gap:.25rem;font-size:.9rem;color:#405462}}.create-grid button{{align-self:end;height:42px}}details summary{{cursor:pointer;color:#17638b}}.edit-form{{display:grid;gap:.5rem;margin:.75rem 0}}.edit-form button{{justify-self:start}}.notice{{padding:.75rem 1rem;margin:1rem 0;background:#e9f4fa;border-left:4px solid #2182ad;border-radius:4px}}.total{{font-weight:650}}@media(max-width:720px){{table,tbody,tr,td{{display:block}}thead{{display:none}}tr{{border-bottom:1px solid #dfe5e9;padding:.4rem 0}}td{{border:0;padding:.3rem}}td:nth-child(1)::before{{content:"日期/名称：";font-weight:600}}}}
 </style></head><body>
 <header><h1>固定账单</h1><p>查看周期收入与支出安排，确认后生成实际交易。</p></header>{category_datalist}
 <main>{notice_html}
-<section><form method="get" action="{base_path or '/'}" class="month-picker"><label>查看月份<input type="month" name="month" value="{month_value}" required></label><button>查看账单</button></form></section>
+<section class="month-picker"><form method="get" action="{base_path or '/'}"><label>查看月份<input type="month" name="month" value="{month_value}" required></label><button>查看账单</button></form><form method="post" action="{base_path}/backfill/preview{month_query}"><button>预览并补记 {month_label} 漏记账期</button></form></section>
 <div class="metrics"><div class="metric"><span>{month_label}预计支出</span><strong>{_money(expected)}</strong></div><div class="metric"><span>{month_label}预计收入</span><strong>{_money(expected_income)}</strong></div><div class="metric"><span>{month_label}预计净收支</span><strong>{_money(expected_net)}</strong></div><div class="metric"><span>{month_label}已入账支出 / 收入</span><strong>{_money(actual)} / {_money(actual_income)}</strong></div></div>{total_line}
 <section><h2>{month_label}账单清单</h2><table><thead><tr><th>到期日</th><th>账单与分类</th><th>预计金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(monthly_rows)}</tbody></table></section>
 <section><h2>未来六个月</h2><table><thead><tr><th>账期</th><th>账单</th><th>预计金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(upcoming_rows)}</tbody></table></section>
@@ -453,10 +503,11 @@ def make_handler(db_path=None, base_path=""):
         def _ledger(self):
             return Ledger(db_path)
 
-        def _redirect(self, message="已保存"):
+        def _redirect(self, message="已保存", month=None):
             from urllib.parse import quote
 
-            month = parse_qs(urlparse(self.path).query).get("month", [""])[0]
+            if month is None:
+                month = parse_qs(urlparse(self.path).query).get("month", [""])[0]
             month_part = f"&month={quote(month)}" if month else ""
             self.send_response(303)
             self.send_header("Location", (self.bill_path or "/") + "?notice=" + quote(message) + month_part)
@@ -469,7 +520,8 @@ def make_handler(db_path=None, base_path=""):
 
         def do_GET(self):
             parsed = urlparse(self.path)
-            if parsed.path != (self.bill_path or "/"):
+            preview_path = self.bill_path + "/backfill/preview"
+            if parsed.path not in {(self.bill_path or "/"), preview_path}:
                 self.send_error(404)
                 return
             query = parse_qs(parsed.query)
@@ -481,6 +533,8 @@ def make_handler(db_path=None, base_path=""):
                 source_transaction_id = None
             selected_month = query.get("month", [None])[0]
             try:
+                if parsed.path == preview_path and not selected_month:
+                    raise ValueError("请选择需要补记的月份")
                 _month_start(selected_month)
             except ValueError as exc:
                 body = ("<!doctype html><meta charset=utf-8><p>" + _esc(exc) + "</p>").encode("utf-8")
@@ -491,11 +545,17 @@ def make_handler(db_path=None, base_path=""):
                 self.wfile.write(body)
                 return
             try:
-                accounts = AccountLedger(db_path).list_accounts()
-                body = _render(
-                    self._ledger(), notice, self.bill_path, source_transaction_id, accounts,
-                    selected_month=selected_month,
-                ).encode("utf-8")
+                ledger = self._ledger()
+                if parsed.path == preview_path:
+                    body = _backfill_preview_page(
+                        self.bill_path, ledger.preview_backfill(selected_month),
+                    ).encode("utf-8")
+                else:
+                    accounts = AccountLedger(db_path).list_accounts()
+                    body = _render(
+                        ledger, notice, self.bill_path, source_transaction_id, accounts,
+                        selected_month=selected_month,
+                    ).encode("utf-8")
             except Exception as exc:
                 body = ("<!doctype html><meta charset=utf-8><p>读取账本失败：" + _esc(exc) + "</p>").encode("utf-8")
                 self.send_response(500)
@@ -520,7 +580,26 @@ def make_handler(db_path=None, base_path=""):
             fields = self._form()
             ledger = self._ledger()
             try:
-                if path == "/create":
+                if path in {"/backfill/preview", "/backfill/confirm"}:
+                    query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+                    month = query.get("month", [fields.get("month")])[0]
+                    if not month:
+                        raise ValueError("请选择需要补记的月份")
+                    _month_start(month)
+                    if path == "/backfill/preview":
+                        body = _backfill_preview_page(
+                            self.bill_path, ledger.preview_backfill(month),
+                        ).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    result = ledger.backfill_month(month)
+                    self._redirect(f"已补记 {len(result['created'])} 笔交易", month=month)
+                    return
+                elif path == "/create":
                     source = fields.get("source_transaction_id") or None
                     ledger.create_bill(
                         name=fields["name"].strip(), amount_cents=_cents(fields["amount"]),
