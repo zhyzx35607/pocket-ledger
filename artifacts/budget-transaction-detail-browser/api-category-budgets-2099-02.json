@@ -1,0 +1,173 @@
+{
+  "month": "2099-02",
+  "categories": [
+    {
+      "month": "2099-02",
+      "category": "交通",
+      "income": 0.0,
+      "expenses": 40.0,
+      "refund_cents": 0,
+      "net_expense_cents": 4000,
+      "spent_cents": 4000,
+      "spent": 40.0,
+      "amount_cents": 10000,
+      "amount": 100.0,
+      "remaining_cents": 6000,
+      "remaining": 60.0,
+      "progress": 0.4,
+      "active": true,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": true,
+      "has_expense": true,
+      "status": "剩余 60.00 元"
+    },
+    {
+      "month": "2099-02",
+      "category": "娱乐",
+      "income": 0,
+      "expenses": 0,
+      "refund_cents": 0,
+      "net_expense_cents": 0,
+      "spent_cents": 0,
+      "spent": 0.0,
+      "amount_cents": 5000,
+      "amount": 50.0,
+      "remaining_cents": 5000,
+      "remaining": 50.0,
+      "progress": 0.0,
+      "active": true,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": true,
+      "has_expense": false,
+      "status": "剩余 50.00 元"
+    },
+    {
+      "month": "2099-02",
+      "category": "综合消费",
+      "income": 0,
+      "expenses": 0,
+      "refund_cents": 0,
+      "net_expense_cents": 0,
+      "spent_cents": 0,
+      "spent": 0.0,
+      "amount_cents": null,
+      "amount": null,
+      "remaining_cents": null,
+      "remaining": null,
+      "progress": null,
+      "active": false,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": false,
+      "has_expense": true,
+      "status": "尚未设置月预算"
+    },
+    {
+      "month": "2099-02",
+      "category": "餐饮",
+      "income": 0.0,
+      "expenses": 90.0,
+      "refund_cents": 2000,
+      "net_expense_cents": 7000,
+      "spent_cents": 7000,
+      "spent": 70.0,
+      "amount_cents": 10000,
+      "amount": 100.0,
+      "remaining_cents": 3000,
+      "remaining": 30.0,
+      "progress": 0.7,
+      "active": true,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": true,
+      "has_expense": true,
+      "status": "剩余 30.00 元"
+    }
+  ],
+  "budgets": [
+    {
+      "month": "2099-02",
+      "category": "交通",
+      "active": true,
+      "amount_cents": 10000,
+      "spent_cents": 4000,
+      "remaining_cents": 6000,
+      "amount": 100.0,
+      "spent": 40.0,
+      "remaining": 60.0,
+      "progress": 0.4,
+      "over_budget": false,
+      "near_budget": false,
+      "status": "剩余 60.00 元"
+    },
+    {
+      "month": "2099-02",
+      "category": "娱乐",
+      "active": true,
+      "amount_cents": 5000,
+      "spent_cents": 0,
+      "remaining_cents": 5000,
+      "amount": 50.0,
+      "spent": 0.0,
+      "remaining": 50.0,
+      "progress": 0.0,
+      "over_budget": false,
+      "near_budget": false,
+      "status": "剩余 50.00 元"
+    },
+    {
+      "month": "2099-02",
+      "category": "餐饮",
+      "active": true,
+      "amount_cents": 10000,
+      "spent_cents": 7000,
+      "remaining_cents": 3000,
+      "amount": 100.0,
+      "spent": 70.0,
+      "remaining": 30.0,
+      "progress": 0.7,
+      "over_budget": false,
+      "near_budget": false,
+      "status": "剩余 30.00 元"
+    }
+  ],
+  "summary": {
+    "month": "2099-02",
+    "income": 0.0,
+    "expenses": 130.0,
+    "refunds": 0.0,
+    "net": -130.0,
+    "cashflow": {
+      "income_cents": 0,
+      "refund_cents": 0,
+      "expense_cents": 13000,
+      "net_cents": -13000
+    },
+    "consumption": {
+      "gross_expense_cents": 13000,
+      "refund_cents": 2000,
+      "pending_refund_cents": 1000,
+      "net_expense_cents": 11000
+    },
+    "categories": [
+      {
+        "category": "交通",
+        "income": 0.0,
+        "expenses": 40.0,
+        "refund_cents": 0,
+        "pending_refund_cents": 0,
+        "net_expense_cents": 4000
+      },
+      {
+        "category": "餐饮",
+        "income": 0.0,
+        "expenses": 90.0,
+        "refund_cents": 2000,
+        "pending_refund_cents": 1000,
+        "net_expense_cents": 7000
+      }
+    ]
+  }
+}

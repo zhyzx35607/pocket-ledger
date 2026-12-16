@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from pocket_ledger.refund_links import link_refund
+from pocket_ledger.refund_links import link_refund  # noqa: E402
 
 ARTIFACTS = ROOT / "acceptance"
 SAMPLE = ROOT / "examples" / "refund_example.csv"

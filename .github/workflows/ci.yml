@@ -114,6 +114,8 @@ jobs:
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_annual_summary.py
+      - name: 收款方月度净支出 HTTP 端到端冒烟
+        run: python3 scripts/smoke_payee_net_spending.py --http-only
       - name: 固定账单网页与命令行冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

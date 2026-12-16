@@ -1180,7 +1180,6 @@ class Ledger:
                 transactions, links, month, split_data, allocation_data
             )
         cashflow = refund_summary["cashflow"]
-        consumption = refund_summary["consumption"]
         category_data: dict[str, dict[str, int]] = {
             category: {
                 "income_cents": income_cents,

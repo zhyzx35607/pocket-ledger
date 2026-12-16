@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "mode": "chromium",
+  "fixture_data_only": true,
+  "currency": "CNY",
+  "screenshots": [
+    "payee-list-2026-11.png",
+    "payee-detail-2026-11-1.png",
+    "payee-detail-2026-11-2.png",
+    "payee-detail-2026-11-3.png",
+    "payee-detail-2026-11-4.png",
+    "payee-list-2026-12.png",
+    "payee-detail-2026-12-6.png"
+  ],
+  "months": {
+    "2026-11": {
+      "payee_count": 4
+    },
+    "2026-12": {
+      "payee_count": 1
+    }
+  },
+  "exclusions_verified": {
+    "similar_name_is_separate_payee": true,
+    "unlinked_received_refund_excluded": true,
+    "pending_refund_excluded": true,
+    "account_transfer_excluded": true
+  },
+  "navigation": {
+    "diagnostics": {
+      "console_errors": 0,
+      "page_errors": 0,
+      "http_5xx": []
+    },
+    "detail_pages_clicked": 5
+  },
+  "ledger_fingerprint": {
+    "before_sha256": "5b3756fcd7377b4f1360f6f22094745146e5c7e7c720ec2b962b42378d03513d",
+    "after_sha256": "5b3756fcd7377b4f1360f6f22094745146e5c7e7c720ec2b962b42378d03513d",
+    "unchanged": true
+  }
+}

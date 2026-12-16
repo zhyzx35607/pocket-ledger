@@ -1,0 +1,19 @@
+{
+  "started_at_utc": "2026-12-16T05:37:18.628453+00:00",
+  "python_executable": "/data/factory-tmp/auto-20261222-ledger-payee-net-spending/budget-browser-venv/bin/python",
+  "python_version": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "playwright_version": "1.65.3",
+  "browser_cache": "/root/.cache/ms-playwright",
+  "tmpdir": "/data/factory-tmp/auto-20261222-ledger-payee-net-spending",
+  "git_revision": "38f79c555bcf5cdf1f58d4543518e8e4423aa645",
+  "viewport": {
+    "width": 1440,
+    "height": 1050
+  },
+  "locale": "zh-CN",
+  "exit_code": 0,
+  "temporary_database": "/data/factory-tmp/auto-20261222-ledger-payee-net-spending/budget-transaction-detail-2d51vc4q/ledger.sqlite3",
+  "chromium_version": "159.0.8154.6",
+  "finished_at_utc": "2026-12-16T05:37:29.011057+00:00",
+  "temporary_database_removed": true
+}

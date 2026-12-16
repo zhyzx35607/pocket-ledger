@@ -34,7 +34,13 @@ from .shared_expenses.service import SharedExpenseStore
 from .savings_goals import SavingsGoalStore
 from .annual_tax_summary import build_annual_summary, export_annual_csv
 from .merchant_summary import list_merchants, merchant_detail
-from .merchant_summary.ui import render_merchant_detail, render_merchant_list
+from .merchant_summary.service import monthly_payee_summary, payee_detail
+from .merchant_summary.ui import (
+    render_merchant_detail,
+    render_merchant_list,
+    render_payee_detail,
+    render_payee_list,
+)
 from . import receipt_attachments
 from .month_category_comparison.service import category_transactions, compare_months
 
@@ -312,7 +318,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/payee-net-spending" style="color:white;text-decoration:none;margin-right:8px">月度收款方净支出</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
@@ -858,6 +864,73 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if parsed.path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
+                return
+            if parsed.path in ("/payee-net-spending", "/api/payee-net-spending"):
+                is_api = parsed.path.startswith("/api/")
+                try:
+                    month = _month(parse_qs(parsed.query).get("month", [None])[0])
+                    summary = monthly_payee_summary(ledger, month)
+                    if is_api:
+                        self._send_json(summary)
+                    else:
+                        self._send_html(render_payee_list(summary))
+                except (ValueError, OverflowError) as error:
+                    if is_api:
+                        self._send_json({"error": str(error)}, 400)
+                    else:
+                        self._send_html(
+                            f"<p>{escape(str(error))}</p><p><a href='/payee-net-spending'>返回收款方列表</a></p>",
+                            status=400,
+                        )
+                return
+            if parsed.path in ("/payee-net-spending/detail", "/api/payee-net-spending/detail"):
+                is_api = parsed.path.startswith("/api/")
+                query = parse_qs(parsed.query)
+                try:
+                    month = _month(query.get("month", [None])[0])
+                    detail = payee_detail(ledger, query.get("payee", [""])[0], month)
+                    if is_api:
+                        self._send_json(detail)
+                    else:
+                        self._send_html(render_payee_detail(detail))
+                except (ValueError, OverflowError) as error:
+                    if is_api:
+                        self._send_json({"error": str(error)}, 400)
+                    else:
+                        self._send_html(
+                            f"<p>{escape(str(error))}</p><p><a href='/payee-net-spending'>返回收款方列表</a></p>",
+                            status=400,
+                        )
+                return
+            if parsed.path == "/merchants":
+                query = parse_qs(parsed.query)
+                start_date = query.get("start_date", [None])[0]
+                end_date = query.get("end_date", [None])[0]
+                try:
+                    merchants = list_merchants(ledger, start_date, end_date)
+                    self._send_html(render_merchant_list(merchants, start_date, end_date))
+                except (ValueError, OverflowError) as error:
+                    self._send_html(
+                        f"<p>{escape(str(error))}</p><p><a href='/merchants'>返回商家列表</a></p>",
+                        status=400,
+                    )
+                return
+            merchant_match = re.fullmatch(r"/merchants/([^/]+)", parsed.path)
+            if merchant_match:
+                query = parse_qs(parsed.query)
+                try:
+                    detail = merchant_detail(
+                        ledger,
+                        unquote(merchant_match.group(1)),
+                        query.get("start_date", [None])[0],
+                        query.get("end_date", [None])[0],
+                    )
+                    self._send_html(render_merchant_detail(detail))
+                except (ValueError, OverflowError) as error:
+                    self._send_html(
+                        f"<p>{escape(str(error))}</p><p><a href='/merchants'>返回商家列表</a></p>",
+                        status=400,
+                    )
                 return
             if parsed.path == "/month-category-comparison":
                 query = parse_qs(parsed.query)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import calendar
 import datetime as dt
 import os
 import sqlite3
@@ -97,7 +96,7 @@ class CashflowForecastSmokeTest(unittest.TestCase):
         edited_rent_day = self.month_start + dt.timedelta(days=15)
         self.cli("bill", "edit", "2", "--amount", "150.00", "--next-due", edited_rent_day.isoformat())
         edited = self.cli("forecast", "--month", self.month)
-        self.assertIn(f"预计月末余额 850.00 元", edited)
+        self.assertIn("预计月末余额 850.00 元", edited)
         self.assertIn("计划支出｜房租｜-150.00 元", edited)
         self.assertIn("日末 850.00 元", self.day_line(edited, edited_rent_day))
         self.assertNotIn("计划支出｜房租｜-120.00 元", edited)

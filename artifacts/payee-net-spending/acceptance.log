@@ -1,0 +1,12 @@
+status=passed
+mode=chromium
+report=acceptance.json
+2026-11_payee_count=4
+2026-12_payee_count=1
+screenshot=payee-list-2026-11.png
+screenshot=payee-detail-2026-11-1.png
+screenshot=payee-detail-2026-11-2.png
+screenshot=payee-detail-2026-11-3.png
+screenshot=payee-detail-2026-11-4.png
+screenshot=payee-list-2026-12.png
+screenshot=payee-detail-2026-12-6.png

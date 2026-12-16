@@ -1,0 +1,33 @@
+{
+  "month": "2099-02",
+  "category": "餐饮",
+  "transactions": [
+    {
+      "id": 1,
+      "date": "2099-02-03",
+      "description": "二月拆分聚餐",
+      "category": "餐饮",
+      "gross_expense_cents": 6000,
+      "refund_cents": 2000,
+      "amount_cents": 4000,
+      "refunds": [
+        {
+          "id": 3,
+          "date": "2099-03-04",
+          "description": "二月拆分聚餐退款",
+          "amount_cents": 2000
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "date": "2099-02-08",
+      "description": "二月午餐",
+      "category": "餐饮",
+      "gross_expense_cents": 3000,
+      "refund_cents": 0,
+      "amount_cents": 3000,
+      "refunds": []
+    }
+  ]
+}

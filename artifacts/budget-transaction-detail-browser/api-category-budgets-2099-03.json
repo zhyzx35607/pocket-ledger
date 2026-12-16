@@ -1,0 +1,99 @@
+{
+  "month": "2099-03",
+  "categories": [
+    {
+      "month": "2099-03",
+      "category": "娱乐",
+      "income": 0,
+      "expenses": 0,
+      "refund_cents": 0,
+      "net_expense_cents": 0,
+      "spent_cents": 0,
+      "spent": 0.0,
+      "amount_cents": 5000,
+      "amount": 50.0,
+      "remaining_cents": 5000,
+      "remaining": 50.0,
+      "progress": 0.0,
+      "active": true,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": true,
+      "has_expense": false,
+      "status": "剩余 50.00 元"
+    },
+    {
+      "month": "2099-03",
+      "category": "餐饮",
+      "income": 0,
+      "expenses": 0,
+      "refund_cents": 0,
+      "net_expense_cents": 0,
+      "spent_cents": 0,
+      "spent": 0.0,
+      "amount_cents": 10000,
+      "amount": 100.0,
+      "remaining_cents": 10000,
+      "remaining": 100.0,
+      "progress": 0.0,
+      "active": true,
+      "over_budget": false,
+      "near_budget": false,
+      "budgeted": true,
+      "has_expense": false,
+      "status": "剩余 100.00 元"
+    }
+  ],
+  "budgets": [
+    {
+      "month": "2099-03",
+      "category": "娱乐",
+      "active": true,
+      "amount_cents": 5000,
+      "spent_cents": 0,
+      "remaining_cents": 5000,
+      "amount": 50.0,
+      "spent": 0.0,
+      "remaining": 50.0,
+      "progress": 0.0,
+      "over_budget": false,
+      "near_budget": false,
+      "status": "剩余 50.00 元"
+    },
+    {
+      "month": "2099-03",
+      "category": "餐饮",
+      "active": true,
+      "amount_cents": 10000,
+      "spent_cents": 0,
+      "remaining_cents": 10000,
+      "amount": 100.0,
+      "spent": 0.0,
+      "remaining": 100.0,
+      "progress": 0.0,
+      "over_budget": false,
+      "near_budget": false,
+      "status": "剩余 100.00 元"
+    }
+  ],
+  "summary": {
+    "month": "2099-03",
+    "income": 0.0,
+    "expenses": 0.0,
+    "refunds": 20.0,
+    "net": 20.0,
+    "cashflow": {
+      "income_cents": 0,
+      "refund_cents": 2000,
+      "expense_cents": 0,
+      "net_cents": 2000
+    },
+    "consumption": {
+      "gross_expense_cents": 0,
+      "refund_cents": 0,
+      "pending_refund_cents": 0,
+      "net_expense_cents": 0
+    },
+    "categories": []
+  }
+}

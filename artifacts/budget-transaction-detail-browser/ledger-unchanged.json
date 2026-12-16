@@ -1,0 +1,51 @@
+{
+  "before_browser": {
+    "database_sha256": "9796d9b22b7832ea14fed9e9f1c3112b03c70ec4ad7646129d1eeb368a9fe5da",
+    "logical_dump_sha256": "be05bb4665e911db695345ab80d38182495efeef8a5616a5ba92362224a5eac0",
+    "table_row_counts": {
+      "account_transfers": 0,
+      "accounts": 0,
+      "bill_payments": 0,
+      "bill_skips": 0,
+      "bills": 0,
+      "budgets": 5,
+      "refund_allocations": 2,
+      "refund_links": 2,
+      "reimbursable_expenses": 0,
+      "reimbursement_links": 0,
+      "rules": 0,
+      "savings_deposits": 0,
+      "savings_goals": 0,
+      "shared_expense_activities": 0,
+      "splits": 2,
+      "sqlite_sequence": 0,
+      "transaction_templates": 0,
+      "transactions": 4
+    }
+  },
+  "after_browser": {
+    "database_sha256": "9796d9b22b7832ea14fed9e9f1c3112b03c70ec4ad7646129d1eeb368a9fe5da",
+    "logical_dump_sha256": "be05bb4665e911db695345ab80d38182495efeef8a5616a5ba92362224a5eac0",
+    "table_row_counts": {
+      "account_transfers": 0,
+      "accounts": 0,
+      "bill_payments": 0,
+      "bill_skips": 0,
+      "bills": 0,
+      "budgets": 5,
+      "refund_allocations": 2,
+      "refund_links": 2,
+      "reimbursable_expenses": 0,
+      "reimbursement_links": 0,
+      "rules": 0,
+      "savings_deposits": 0,
+      "savings_goals": 0,
+      "shared_expense_activities": 0,
+      "splits": 2,
+      "sqlite_sequence": 0,
+      "transaction_templates": 0,
+      "transactions": 4
+    }
+  },
+  "unchanged": true
+}

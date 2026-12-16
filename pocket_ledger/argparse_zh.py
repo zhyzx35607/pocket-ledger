@@ -4,7 +4,6 @@ import argparse
 
 
 _DEFAULT_METAVARS = {
-    "account": "账户编号",
     "amount": "金额",
     "cadence": "周期",
     "category": "分类",

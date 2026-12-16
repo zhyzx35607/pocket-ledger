@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from test_recurring_generation import RecurringGenerationSmokeTest
-from test_recurring_web_smoke import RecurringWebSmokeTest
+from test_recurring_generation import RecurringGenerationSmokeTest  # noqa: E402
+from test_recurring_web_smoke import RecurringWebSmokeTest  # noqa: E402
 
 
 def main() -> int:

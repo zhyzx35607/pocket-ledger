@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from pocket_ledger.account_transfers.service import Ledger
+from pocket_ledger.account_transfers.service import Ledger  # noqa: E402
 
 
 MONTH = "2026-12"

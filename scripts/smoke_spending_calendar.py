@@ -20,7 +20,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from pocket_ledger.store import Ledger
+from pocket_ledger.store import Ledger  # noqa: E402
 
 
 def _run_cli(*arguments: str) -> str:

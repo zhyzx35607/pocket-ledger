@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from test_cashflow_forecast_smoke import CashflowForecastSmokeTest
+from test_cashflow_forecast_smoke import CashflowForecastSmokeTest  # noqa: E402
 
 
 def main() -> int:

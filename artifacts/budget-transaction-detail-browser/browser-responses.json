@@ -1,0 +1,72 @@
+{
+  "response_count": 11,
+  "http_5xx_count": 0,
+  "responses": [
+    {
+      "url": "http://127.0.0.1:40435/category-budgets?month=2099-02",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "document"
+    },
+    {
+      "url": "http://127.0.0.1:40435/category-budgets/assets/style.css",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "stylesheet"
+    },
+    {
+      "url": "http://127.0.0.1:40435/category-budgets/assets/app.js",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "script"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets?month=2099-02",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets/transactions?month=2099-02&category=%E9%A4%90%E9%A5%AE",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets/transactions?month=2099-02&category=%E5%A8%B1%E4%B9%90",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets?month=2099-03",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets/transactions?month=2099-03&category=%E5%A8%B1%E4%B9%90",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets?month=2099-03",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets/transactions?month=2099-03&category=%E5%A8%B1%E4%B9%90",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    },
+    {
+      "url": "http://127.0.0.1:40435/api/category-budgets/transactions?month=2099-03&category=%E9%A4%90%E9%A5%AE",
+      "status": 200,
+      "method": "GET",
+      "resource_type": "fetch"
+    }
+  ]
+}
