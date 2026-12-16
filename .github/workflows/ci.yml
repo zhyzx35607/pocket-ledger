@@ -4,14 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+    branches: [main]
 
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
-    env:
-      TMPDIR: /tmp
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,27 +17,163 @@ jobs:
           python-version: "3.12"
       - name: 安装账本 CLI
         run: |
-          python3 -m venv "${TMPDIR}/venv"
-          "${TMPDIR}/venv/bin/python" -m pip install '.[browser-smoke]'
+          python3 -m venv "${TMPDIR:-/tmp}/venv"
+          "${TMPDIR:-/tmp}/venv/bin/python" -m pip install '.[browser-smoke]'
       - name: 编译检查
         run: python3 -m compileall -q pocket_ledger scripts
+      - name: 已安装网页导入资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.import_transactions_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装流水核对页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.statement_reconciliation_ui as ui; root = Path(next(iter(ui.__path__))); assert all((root / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装聚餐旅行结算页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.shared_expenses_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装储蓄目标页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.savings_goals_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装年度汇总页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.annual_tax_summary_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
       - name: 已安装分类预算页面资源检查
         run: |
           cd "${RUNNER_TEMP:-/tmp}"
-          "${TMPDIR}/venv/bin/python" -c \
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
             'from pathlib import Path; import pocket_ledger.category_budgets_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
+      - name: 已安装两月分类比较页面资源检查
+        run: |
+          cd "${RUNNER_TEMP:-/tmp}"
+          "${TMPDIR:-/tmp}/venv/bin/python" -c \
+            'from pathlib import Path; import pocket_ledger.month_category_comparison_ui as ui; assert all((Path(ui.__file__).parent / name).is_file() for name in ("index.html", "style.css", "app.js"))'
       - name: 安装 Playwright Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
-        run: "${TMPDIR}/venv/bin/python -m playwright install --with-deps chromium"
-      - name: 分类月预算 CLI、网页与浏览器端到端冒烟
+        run: |
+          "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install --with-deps chromium
+      - name: 分类月度对比 CLI、网页与真实浏览器端到端冒烟
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: |
-          PATH="${TMPDIR}/venv/bin:$PATH" \
-          POCKET_LEDGER_CLI="${TMPDIR}/venv/bin/pocket-ledger" \
-            "${TMPDIR}/venv/bin/python" scripts/smoke_category_budget.py --browser
-      - name: 月度分类预算跨月口径端到端冒烟
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_category_month_comparison.py --browser
+      - name: 分类月预算网页与命令行端到端冒烟
+        run: python3 scripts/smoke_category_budgets.py
+      - name: 月度分类预算对比 CLI 与网页端到端冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_category_budget.py --browser
+      - name: 月度分类预算与跨月口径端到端冒烟
         run: python3 scripts/smoke_monthly_category_budget.py
-      - name: 分类预算高信号回归测试
-        run: python3 -m unittest discover -s tests -p '*budget*.py' -v
+      - name: 月度分类预算 CLI 设置、进度与持久化冒烟
+        run: python3 scripts/smoke_monthly_category_budgets.py
+      - name: 储蓄目标网页与重启恢复端到端冒烟
+        run: python3 scripts/smoke_savings_goals.py
+      - name: 聚餐旅行分摊与重启恢复端到端冒烟
+        run: python3 scripts/smoke_shared_expenses.py
+      - name: 银行 CSV 导入与网页预览端到端冒烟
+        run: python3 scripts/smoke_import_transactions.py
+      - name: 银行 CSV 导入 CLI 预览、确认与去重冒烟
+        run: python3 scripts/smoke_csv_import.py
+      - name: 银行流水与账本核对及恢复端到端冒烟
+        run: python3 scripts/smoke_statement_reconciliation.py
+      - name: 已安装 CLI 账户转账演示
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+            bash examples/account_transfer_demo.sh "$RUNNER_TEMP/account-transfer-demo.sqlite3"
+      - name: 已安装 CLI 与网页账户转账端到端冒烟
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_account_transfers.py
+      - name: 本地 HTTP 退款流程冒烟
+        run: python3 scripts/smoke_refunds.py
+      - name: 主账本退款关联端到端冒烟
+        run: python3 scripts/smoke_refund_ledger.py
+      - name: 购物退款关联端到端冒烟
+        run: python3 scripts/smoke_purchase_refund.py
+      - name: 购物退款关联与网页重启恢复端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_linked_purchase_refund_recovery.py
+      - name: 交易分类拆分端到端冒烟
+        run: python3 scripts/smoke_split.py
+      - name: 交易详情拆分、统计与余额冒烟
+        run: python3 scripts/smoke_transaction_splits.py
+      - name: CLI 支出分类拆分交互端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_split_expense.py
+      - name: CLI 购物支出拆分与重启核对冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_split_purchase.py
+      - name: 每日收支月历端到端冒烟
+        run: python3 scripts/smoke_spending_calendar.py
+      - name: 月度分类收支汇总 CLI 端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_monthly_category_summary.py
+      - name: 商户消费排行、日期筛选、退款净额与账目明细冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_merchant_spending_trend.py
+      - name: 年度收支分类汇总与 CSV 导出端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_annual_summary.py
+      - name: 固定账单网页与命令行冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_bills.py
+      - name: 固定账单历史月份补记端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_month_backfill.py
+      - name: 固定收支生成与预算持久化端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_recurring_transactions.py
+      - name: 交易模板端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_transaction_templates.py
+      - name: 交易模板周期记账端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_entry_templates.py
+      - name: 模板交易关联跨月退款端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            bash scripts/smoke_linked_refund.sh
+      - name: 月度现金流预测端到端冒烟
+        run: python3 scripts/smoke_cashflow_forecast.py
+      - name: 月度现金流及跨月退款汇总端到端冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_monthly_cashflow.py
+      - name: 两月分类净支出比较端到端冒烟
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            bash scripts/smoke_month_comparison.sh
+      - name: 账本功能与网页冒烟测试
+        run: python3 -m unittest discover -s tests -v
+      - name: 已安装 CLI 中文帮助检查
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 -m unittest discover -s tests -p 'test_smoke.py' \
+              -k test_cli_help_uses_simplified_chinese -v
