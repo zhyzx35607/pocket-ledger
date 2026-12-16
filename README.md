@@ -10,7 +10,6 @@
 - 将银行 CSV 流水与指定账户的账本交易逐笔核对；按金额和可调整的日期范围查找候选，手动确认关联，逐笔确认后才补记漏项。
 - 按年度汇总收入、支出和分类金额，可筛选年度交易明细并导出 CSV，便于自行核对报税资料。
 - 在“商家汇总”按日期范围查看每家店的消费笔数、累计支出和最近消费日期；进入详情查看趋势与账单，并跳转到原交易修改。
-- 在“月度收款方净支出”按月核对各收款方的当月支出、当月到账关联退款和净支出，并从明细跳转到原交易。
 - 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
@@ -186,34 +185,6 @@ pocket-ledger serve --db "$merchant_db"
 ```
 
 打开商家汇总并选择 2026 年 12 月，青禾超市应显示 2 笔、合计 164.50 元、最近消费日期为 2026-12-08；点击商家可核对两笔交易及月度趋势。
-
-## 按月查看收款方净支出
-
-从首页导航打开“月度收款方净支出”，也可直接访问 <http://127.0.0.1:8000/payee-net-spending?month=2026-11>，使用 `month=YYYY-MM` 选择月份后查看各收款方的当月支出、当月退款和净支出。收款方按原支出交易说明（`description`）去除首尾空白后的完整文本分组。点击收款方可查看当月支出与到账退款明细，并跳转到退款或原支出交易。
-
-支出按原消费日期计入月份，退款按已关联退款交易的实际到账日期计入月份，并归入原支出的收款方。当月净支出等于当月支出减去当月到账关联退款。跨月退款在到账月份抵扣净支出，因此该月仅有退款时，净支出为负数。统计范围为支出及其已到账关联退款。
-
-金额沿用主账本已有的人民币口径，汇总和明细均以人民币元展示。
-
-下面在临时账本中记录三笔消费，并分别登记全额、部分和跨月退款。
-
-```bash
-payee_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本收款方净支出-XXXXXX.sqlite3")"
-pocket-ledger transaction add --date 2026-11-10 --description "全额退款商家" \
-  --amount -90 --category 购物 --db "$payee_db"
-pocket-ledger transaction add --date 2026-11-12 --description "部分退款商家" \
-  --amount -200 --category 购物 --db "$payee_db"
-pocket-ledger transaction add --date 2026-11-30 --description "跨月退款商家" \
-  --amount -300 --category 购物 --db "$payee_db"
-pocket-ledger transaction refund 1 --amount 90 --date 2026-11-25 --yes --db "$payee_db"
-pocket-ledger transaction refund 2 --amount 50 --date 2026-11-20 --yes --db "$payee_db"
-pocket-ledger transaction refund 3 --amount 80 --date 2026-12-02 --yes --db "$payee_db"
-pocket-ledger transaction refund 3 --amount 40 --date 2026-12-05 --yes --db "$payee_db"
-pocket-ledger transaction refund 3 --amount 25 --date 2026-12-07 --pending --yes --db "$payee_db"
-pocket-ledger serve --db "$payee_db"
-```
-
-选择 2026 年 11 月后，“全额退款商家”的当月支出、当月退款和净支出应分别为 90.00 元、90.00 元和 0.00 元。“部分退款商家”应分别为 200.00 元、50.00 元和 150.00 元，“跨月退款商家”应分别为 300.00 元、0.00 元和 300.00 元。切换到 2026 年 12 月后，“跨月退款商家”应分别为 0.00 元、120.00 元和 -120.00 元。25.00 元待退款在确认到账后参与统计。
 
 ## 按月查看分类收支汇总
 
