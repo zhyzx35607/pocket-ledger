@@ -48,15 +48,17 @@ class MonthCategoryComparisonTests(unittest.TestCase):
         self.assertEqual(result["base_total_cents"], 13000)
         self.assertEqual(result["total_cents"], 6000)
         self.assertEqual(result["delta_cents"], -7000)
+        self.assertEqual(result["summary"], self.ledger.summary("2026-02"))
+        self.assertEqual(result["base_summary"], self.ledger.summary("2026-01"))
         self.assertEqual(
             result["categories"],
             [
                 {
-                    "category": "交通",
-                    "current_cents": 0,
-                    "base_cents": 5000,
-                    "delta_cents": -5000,
-                    "change_percent": -100.0,
+                    "category": "阅读",
+                    "current_cents": 2000,
+                    "base_cents": 0,
+                    "delta_cents": 2000,
+                    "change_percent": None,
                 },
                 {
                     "category": "食品",
@@ -66,14 +68,45 @@ class MonthCategoryComparisonTests(unittest.TestCase):
                     "change_percent": -50.0,
                 },
                 {
-                    "category": "阅读",
-                    "current_cents": 2000,
-                    "base_cents": 0,
-                    "delta_cents": 2000,
-                    "change_percent": None,
+                    "category": "交通",
+                    "current_cents": 0,
+                    "base_cents": 5000,
+                    "delta_cents": -5000,
+                    "change_percent": -100.0,
                 },
             ],
         )
+
+    def test_compare_months_handles_empty_month_and_base_only_category(self):
+        self.add_expense("2026-01-10", "交通卡", 5000, "交通")
+
+        result = compare_months(self.ledger, "2026-02", "2026-01")
+
+        self.assertEqual(result["total_cents"], 0)
+        self.assertEqual(result["base_total_cents"], 5000)
+        self.assertEqual(result["delta_cents"], -5000)
+        self.assertEqual(result["summary"], self.ledger.summary("2026-02"))
+        self.assertEqual(result["base_summary"], self.ledger.summary("2026-01"))
+        self.assertEqual(
+            result["categories"],
+            [
+                {
+                    "category": "交通",
+                    "current_cents": 0,
+                    "base_cents": 5000,
+                    "delta_cents": -5000,
+                    "change_percent": -100.0,
+                }
+            ],
+        )
+
+    def test_compare_months_with_two_empty_months_returns_no_categories(self):
+        result = compare_months(self.ledger, "2026-02", "2026-01")
+
+        self.assertEqual(result["total_cents"], 0)
+        self.assertEqual(result["base_total_cents"], 0)
+        self.assertEqual(result["delta_cents"], 0)
+        self.assertEqual(result["categories"], [])
 
     def test_category_details_match_summary_for_split_and_unsplit_refunds(self):
         split_expense = self.add_expense("2026-01-05", "家居采购", 1000, "未分类")

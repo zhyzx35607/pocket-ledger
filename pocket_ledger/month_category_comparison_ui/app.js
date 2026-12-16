@@ -36,8 +36,8 @@ async function getJson(path, params) {
 }
 
 function renderComparison(data) {
-  $('baseTotalLabel').textContent = data.base_month + ' 实际消费';
-  $('comparisonTotalLabel').textContent = data.month + ' 实际消费';
+  $('baseTotalLabel').textContent = data.base_month + ' 分类净支出';
+  $('comparisonTotalLabel').textContent = data.month + ' 分类净支出';
   $('baseTotal').textContent = '¥' + money(data.base_total_cents);
   $('comparisonTotal').textContent = '¥' + money(data.total_cents);
   $('totalDelta').textContent = signedMoney(data.delta_cents);
@@ -83,7 +83,7 @@ function addExpenseRow(body, item) {
     const refundId = cell(refundRow, '');
     refundId.append(transactionLink(refund.id));
     cell(refundRow, refund.date);
-    cell(refundRow, '退款 · ' + refund.description, 'description');
+    cell(refundRow, '到账退款（关联原消费 #' + item.id + '）· ' + refund.description, 'description');
     cell(refundRow, '—', 'amount muted');
     cell(refundRow, money(refund.amount_cents), 'amount income');
     cell(refundRow, '—', 'amount muted');
@@ -108,7 +108,7 @@ function renderMonthTransactions(container, month, items) {
   const wrap = document.createElement('div');
   wrap.className = 'table-wrap';
   const table = document.createElement('table');
-  table.innerHTML = '<thead><tr><th>编号</th><th>日期</th><th>摘要</th><th class="amount">支出（元）</th><th class="amount">退款（元）</th><th class="amount">实际消费（元）</th></tr></thead>';
+  table.innerHTML = '<thead><tr><th>编号</th><th>日期</th><th>摘要</th><th class="amount">支出（元）</th><th class="amount">退款（元）</th><th class="amount">净支出（元）</th></tr></thead>';
   const body = document.createElement('tbody');
   for (const item of items) addExpenseRow(body, item);
   table.append(body);
@@ -168,7 +168,7 @@ async function compare() {
     const data = await getJson('/api/month-category-comparison', params);
     if (request !== comparisonRequest) return;
     renderComparison(data);
-    $('status').textContent = '增加表示该分类实际消费上升，减少表示下降。点击分类名称查看明细。';
+    $('status').textContent = '按净支出差额降序排列，增加优先；退款按原消费月份抵扣一次。点击分类名称查看两月明细。';
     history.replaceState(null, '', '/month-category-comparison?' + params);
   } catch (error) {
     if (request !== comparisonRequest) return;

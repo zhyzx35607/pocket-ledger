@@ -112,7 +112,7 @@ AFTER="$TEMP_DIR/after.json"
 snapshot_database "$BEFORE"
 
 run_cli transaction compare-months --months "$PREVIOUS_MONTH" "$CURRENT_MONTH"
-assert_contains "月度实际支出对比（按原消费月份）：$PREVIOUS_MONTH → $CURRENT_MONTH"
+assert_contains "月度分类净支出对比（按原消费月份）：$PREVIOUS_MONTH → $CURRENT_MONTH"
 assert_contains "月份状态：$PREVIOUS_MONTH 已结束；$CURRENT_MONTH 尚未结束，数据可能不完整。"
 assert_contains '总计 | 980.00 元 | 650.00 元 | 减少 330.00 元 | 下降 33.7%'
 assert_contains '餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%'
@@ -123,7 +123,7 @@ assert_contains '拆分交易按拆分分类计入'
 assert_contains '此命令只读，不修改账本'
 
 run_cli transaction compare-months
-assert_contains "月度实际支出对比（按原消费月份）：$PREVIOUS_MONTH → $CURRENT_MONTH"
+assert_contains "月度分类净支出对比（按原消费月份）：$PREVIOUS_MONTH → $CURRENT_MONTH"
 
 run_cli transaction compare-months --months 2000-01 2000-02
 assert_contains '月份状态：2000-01 已结束；2000-02 已结束。'

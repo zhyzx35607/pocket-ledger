@@ -20,7 +20,7 @@ def compare_months(
     """比较指定月份和基准月份的净支出，金额单位为整数分。
 
     ``month`` 是对比月，``base_month`` 是基准月。省略基准月时使用
-    对比月的上一个自然月。分类按净支出差额的绝对值降序排列。
+    对比月的上一个自然月。分类按净支出差额降序排列，增加的分类优先。
     """
     month = _month(month)
     base_month = (
@@ -56,7 +56,7 @@ def compare_months(
                 "change_percent": change_percent,
             }
         )
-    categories.sort(key=lambda item: (-abs(item["delta_cents"]), item["category"]))
+    categories.sort(key=lambda item: (-item["delta_cents"], item["category"]))
 
     return {
         "month": month,

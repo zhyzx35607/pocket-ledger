@@ -207,7 +207,7 @@ def _check_cli(cli: Path, db_path: Path) -> str:
         "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
     )
     for expected in (
-        f"月度实际支出对比（按原消费月份）：{BASE_MONTH} → {COMPARISON_MONTH}",
+        f"月度分类净支出对比（按原消费月份）：{BASE_MONTH} → {COMPARISON_MONTH}",
         "总计 | 980.00 元 | 650.00 元 | 减少 330.00 元 | 下降 33.7%",
         "餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%",
         "杂货 | 180.00 元 | 0.00 元 | 减少 180.00 元 | 下降 100.0%",
@@ -381,9 +381,9 @@ def _check_browser(
             base_month.fill(BASE_MONTH)
             comparison_month.fill(COMPARISON_MONTH)
             page.locator("#compareButton").click()
-            expect(page.locator("#baseTotalLabel")).to_have_text(f"{BASE_MONTH} 实际消费")
+            expect(page.locator("#baseTotalLabel")).to_have_text(f"{BASE_MONTH} 分类净支出")
             expect(page.locator("#comparisonTotalLabel")).to_have_text(
-                f"{COMPARISON_MONTH} 实际消费"
+                f"{COMPARISON_MONTH} 分类净支出"
             )
 
             categories = {item["category"]: item for item in comparison["categories"]}
