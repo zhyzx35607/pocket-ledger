@@ -315,13 +315,24 @@ def add_recurring_commands(commands):
     export_tx.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
     export_tx.add_argument("--month", required=True, type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
     _db_option(export_tx)
-    compare_months_tx = actions.add_parser("compare-months", help="比较两个月的分类实际支出")
+    compare_months_tx = actions.add_parser(
+        "compare-months",
+        help="比较两个月的分类净支出差额，增加项优先",
+        description=(
+            "按原消费月份比较两个月各分类净支出，差额为对比月减基准月，"
+            "按净支出差额降序排列（增加优先）。"
+        ),
+        epilog=(
+            "已到账退款只按原消费月份抵扣一次，待退款不抵扣；明细显示实际到账日期。"
+            "本命令不提供趋势或商户统计。"
+        ),
+    )
     compare_months_tx.add_argument(
         "--months", nargs=2, type=_month_argument, metavar=("基准月", "对比月"),
         help="依次指定基准月和对比月 YYYY-MM；变化率以基准月为分母，默认上个自然月与当前月",
     )
     compare_months_tx.add_argument(
-        "--category", metavar="分类", help="展开该分类在基准月和对比月中的支出及退款明细",
+        "--category", metavar="分类", help="展开该分类两个月的账目，显示日期、金额及关联退款",
     )
     _db_option(compare_months_tx)
 
@@ -1048,11 +1059,12 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             )
             previous_total = int(comparison["base_total_cents"])
             comparison_total = int(comparison["total_cents"])
-            print(f"月度实际支出对比（按原消费月份）：{previous_month} → {comparison_month}")
+            print(f"月度分类净支出对比（按原消费月份）：{previous_month} → {comparison_month}")
+            print("分类按净支出差额降序排列，增加优先；差额为对比月减基准月。")
 
             headers = (
                 "分类", f"{previous_month}（基准）", f"{comparison_month}（对比）",
-                "差额（对比-基准）", "变化率（相对基准月）",
+                "净支出差额（对比-基准）", "变化率（相对基准月）",
             )
             print(" | ".join(headers))
             print(" | ".join("-" * len(header) for header in headers))
@@ -1066,7 +1078,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
 
             ranked_categories = sorted(
                 comparison["categories"],
-                key=lambda item: (-abs(int(item["delta_cents"])), item["category"]),
+                key=lambda item: (-int(item["delta_cents"]), item["category"]),
             )
             for item in ranked_categories:
                 category = item["category"]
@@ -1106,7 +1118,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                         )
                         for refund in item["refunds"]:
                             print(
-                                f"    退款抵扣 #{refund['id']}｜{refund['date']}｜"
+                                f"    关联到账退款抵扣 #{refund['id']}｜{refund['date']}｜"
                                 f"{refund['description']}｜{_money(refund['amount_cents'])}"
                             )
 
@@ -1116,8 +1128,9 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 month_statuses.append(f"{selected_month} {status}")
             print(f"月份状态：{'；'.join(month_statuses)}。")
             print(
-                "口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；"
-                "拆分交易按拆分分类计入。此命令只读，不修改账本。"
+                "口径：已到账退款按原消费月份抵扣一次，待退款不抵扣实际支出；"
+                "拆分交易按拆分分类计入。本命令不提供趋势或商户统计。"
+                "此命令只读，不修改账本。"
             )
         elif args.transaction_action == "template":
             template_ledger = TransactionLedger(db_path)
