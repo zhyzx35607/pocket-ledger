@@ -125,6 +125,10 @@ jobs:
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_monthly_category_summary.py
+      - name: 商户消费排行、日期筛选、退款净额与账目明细冒烟
+        run: |
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_merchant_spending_trend.py
       - name: 年度收支分类汇总与 CSV 导出端到端冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

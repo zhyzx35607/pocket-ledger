@@ -14,6 +14,7 @@ from pocket_ledger.month_category_comparison.service import (
     category_transactions,
     compare_months,
 )
+from pocket_ledger.merchant_summary import list_merchants, merchant_detail
 from pocket_ledger.recurring_bills import Ledger
 from pocket_ledger.store import Ledger as TransactionLedger
 from pocket_ledger.transaction_splits import service as split_service
@@ -250,6 +251,17 @@ def add_recurring_commands(commands):
     detail_tx = actions.add_parser("detail", help="查看原消费、到账退款与待退款明细")
     detail_tx.add_argument("id", type=int, metavar="交易编号", help="可填原消费或退款记录编号")
     _db_option(detail_tx)
+    merchant_tx = actions.add_parser("merchant", help="按商家查看支出排行和退款详情")
+    merchant_actions = merchant_tx.add_subparsers(dest="merchant_action", required=True)
+    merchant_list = merchant_actions.add_parser("list", help="按净支出查看商家排行")
+    merchant_list.add_argument("--from-date", help="原消费开始日期 YYYY-MM-DD，含当天")
+    merchant_list.add_argument("--to-date", help="原消费结束日期 YYYY-MM-DD，含当天")
+    _db_option(merchant_list)
+    merchant_detail_parser = merchant_actions.add_parser("detail", help="查看商家月度趋势、消费及到账退款明细")
+    merchant_detail_parser.add_argument("merchant", metavar="商家名称", help="交易摘要中的商家名称")
+    merchant_detail_parser.add_argument("--from-date", help="原消费开始日期 YYYY-MM-DD，含当天")
+    merchant_detail_parser.add_argument("--to-date", help="原消费结束日期 YYYY-MM-DD，含当天")
+    _db_option(merchant_detail_parser)
     refund_tx = actions.add_parser("refund", help="从一笔消费登记全部或部分退款")
     refund_tx.add_argument("expense_id", type=int, metavar="原消费编号", help="原消费交易编号")
     refund_tx.add_argument("--amount", required=True, type=_cents, help="退款金额（元），填写正数，例如 80.00")
@@ -726,6 +738,92 @@ def print_refund_detail(detail: dict) -> None:
     )
 
 
+def _merchant_range_label(start_date: str | None, end_date: str | None) -> str:
+    start = start_date or "不限"
+    end = end_date or "不限"
+    return f"{start} 至 {end}（按原消费日期，含首尾日期）"
+
+
+def _print_merchant_list(merchants: list[dict[str, object]], start_date: str | None,
+                         end_date: str | None) -> None:
+    print("商家消费排行（按净支出降序）")
+    print(f"统计范围：{_merchant_range_label(start_date, end_date)}")
+    if not merchants:
+        print("暂无商家消费记录")
+        return
+
+    total_transactions = 0
+    gross_total_cents = 0
+    refund_total_cents = 0
+    net_total_cents = 0
+    for rank, item in enumerate(merchants, start=1):
+        transaction_count = int(item["transaction_count"])
+        gross_cents = int(item["gross_cents"])
+        refund_cents = int(item["refund_cents"])
+        net_cents = int(item["net_cents"])
+        total_transactions += transaction_count
+        gross_total_cents += gross_cents
+        refund_total_cents += refund_cents
+        net_total_cents += net_cents
+        print(
+            f"{rank}. {item['merchant']}｜消费 {transaction_count} 笔｜"
+            f"原始支出 {_money(gross_cents)}｜已到账退款 {_money(refund_cents)}｜"
+            f"净支出 {_money(net_cents)}｜最近消费 {item['latest_date']}"
+        )
+    print(
+        f"合计｜商家 {len(merchants)} 家｜消费 {total_transactions} 笔｜"
+        f"原始支出 {_money(gross_total_cents)}｜已到账退款 {_money(refund_total_cents)}｜"
+        f"净支出 {_money(net_total_cents)}"
+    )
+
+
+def _print_merchant_detail(detail: dict[str, object]) -> None:
+    merchant = detail["merchant"]
+    print(f"商家详情：{merchant}")
+    print(f"统计范围：{_merchant_range_label(detail['start_date'], detail['end_date'])}")
+    latest_date = detail["latest_date"] or "暂无"
+    print(
+        f"消费 {detail['transaction_count']} 笔｜原始支出 {_money(detail['gross_cents'])}｜"
+        f"已到账退款 {_money(detail['refund_cents'])}｜净支出 {_money(detail['net_cents'])}｜"
+        f"最近消费 {latest_date}"
+    )
+
+    print("月度趋势（按原消费月份，退款抵扣原消费）：")
+    trend = detail["trend"]
+    if trend:
+        for item in trend:
+            print(
+                f"{item['month']}｜消费 {item['transaction_count']} 笔｜"
+                f"原始支出 {_money(item['gross_cents'])}｜"
+                f"已到账退款 {_money(item['refund_cents'])}｜净支出 {_money(item['net_cents'])}"
+            )
+    else:
+        print("暂无月度消费")
+
+    print("消费明细：")
+    transactions = detail["transactions"]
+    if transactions:
+        for item in transactions:
+            print(
+                f"消费 #{item['id']}｜{item['date']}｜{item['description']}｜{item['category']}｜"
+                f"原始支出 {_money(abs(int(item['amount_cents'])))}｜"
+                f"已到账退款 {_money(item['refund_cents'])}｜净支出 {_money(item['net_spend_cents'])}"
+            )
+    else:
+        print("暂无消费明细")
+
+    print("关联到账退款明细（日期按实际到账日显示）：")
+    refunds = detail["refunds"]
+    if refunds:
+        for item in refunds:
+            print(
+                f"退款 #{item['id']}｜{item['date']}｜{item['description']}｜"
+                f"{_money(item['amount_cents'])}｜关联消费 #{item['expense_id']} {item['expense_date']}"
+            )
+    else:
+        print("暂无关联到账退款")
+
+
 def _show_refund_preview(expense: dict, amount_cents: int, tx_date: date,
                          description: str, pending: bool, allocations: list[dict] | None) -> None:
     """显示退款写入前的交易、账户和分类影响。"""
@@ -832,6 +930,18 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 note=args.note,
             )
             print(f"已记录真实交易 #{transaction['id']}：{args.description}，{_money(args.amount)}")
+        elif args.transaction_action == "merchant":
+            merchant_ledger = TransactionLedger(db_path)
+            if args.merchant_action == "list":
+                _print_merchant_list(
+                    list_merchants(merchant_ledger, args.from_date, args.to_date),
+                    args.from_date,
+                    args.to_date,
+                )
+            else:
+                _print_merchant_detail(
+                    merchant_detail(merchant_ledger, args.merchant, args.from_date, args.to_date)
+                )
         elif args.transaction_action == "list":
             for item in AccountLedger(db_path).transactions():
                 account = item["account_name"] or "未归属"

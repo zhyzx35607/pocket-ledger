@@ -864,6 +864,34 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.send_response(204)
                 self.end_headers()
                 return
+            if parsed.path == "/merchants":
+                query = parse_qs(parsed.query)
+                start_date = query.get("start_date", [None])[0]
+                end_date = query.get("end_date", [None])[0]
+                try:
+                    merchants = list_merchants(ledger, start_date, end_date)
+                    self._send_html(render_merchant_list(merchants, start_date, end_date))
+                except (TypeError, ValueError, OverflowError) as error:
+                    self._send_html(
+                        f"<p>{escape(str(error))}</p><p><a href='/merchants'>返回商家列表</a></p>",
+                        status=400,
+                    )
+                return
+            merchant_match = re.fullmatch(r"/merchants/([^/]+)", parsed.path)
+            if merchant_match:
+                merchant = unquote(merchant_match.group(1))
+                query = parse_qs(parsed.query)
+                start_date = query.get("start_date", [None])[0]
+                end_date = query.get("end_date", [None])[0]
+                try:
+                    detail = merchant_detail(ledger, merchant, start_date, end_date)
+                    self._send_html(render_merchant_detail(detail))
+                except (TypeError, ValueError, OverflowError) as error:
+                    self._send_html(
+                        f"<p>{escape(str(error))}</p><p><a href='/merchants'>返回商家列表</a></p>",
+                        status=400,
+                    )
+                return
             if parsed.path == "/month-category-comparison":
                 query = parse_qs(parsed.query)
                 try:
