@@ -83,6 +83,32 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         )
         return result.stdout
 
+    def test_budget_copy_help_explains_target_month(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "pocket_ledger", "budget", "copy", "--help"],
+            cwd=ROOT, env=self.env, text=True, capture_output=True, check=True,
+        )
+        self.assertIn("目标月份 YYYY-MM；复制其上一个月的预算", result.stdout)
+        result = subprocess.run(
+            [sys.executable, "-m", "pocket_ledger", "budget", "--help"],
+            cwd=ROOT, env=self.env, text=True, capture_output=True, check=True,
+        )
+        self.assertIn("复制上月预算到 2025-05", result.stdout)
+
+    def test_category_budget_page_serves_delete_action(self):
+        port = self._free_port()
+        process, url = self._start_web(port)
+        try:
+            with urllib.request.urlopen(
+                url + "category-budgets/assets/app.js", timeout=5
+            ) as response:
+                app = response.read().decode("utf-8")
+            self.assertIn("data-delete-budget=", app)
+            self.assertIn("此操作不可撤销", app)
+            self.assertIn("method:'DELETE'", app)
+        finally:
+            self._stop(process)
+
     def test_dashboard_category_budget_overview_and_budget_edit(self):
         month = "2099-02"
         ledger = Ledger(self.db)

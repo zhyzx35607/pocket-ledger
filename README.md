@@ -310,6 +310,12 @@ pocket-ledger budget activate --month 2026-12 --category 餐饮 --db "$demo_db"
 
 命令行会显示餐饮预算 300 元、已用 68.50 元、剩余 231.50 元和进度。若这笔 2026 年 12 月消费后来关联一笔 2027 年 1 月到账的 10 元退款，12 月已用金额会降为 58.50 元、剩余额度增至 241.50 元；这 10 元现金流记在 2027 年 1 月，1 月预算不会因它而抵扣。打开 <http://127.0.0.1:8000> 并选择 2026 年 12 月，首页“预算进度”面板会显示同一数据。网页与命令行共用 `$demo_db`；在网页录入交易后，月度概览会更新预算进度。命令行录入的交易也会计入预算，网页重新加载后即可查看。网页表单可编辑或删除预算，命令行也可执行相同操作：
 
+可用以下冒烟脚本在临时账本中真实运行预算设置、记账、进度查询，并通过独立 CLI 进程核对预算和交易已持久化：
+
+```bash
+python3 scripts/smoke_monthly_category_budgets.py
+```
+
 ```bash
 pocket-ledger budget edit --month 2026-12 --category 餐饮 --amount 100 --db "$demo_db"
 pocket-ledger transaction add --date 2026-12-09 --description "晚餐" \
