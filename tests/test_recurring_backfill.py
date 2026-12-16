@@ -1,5 +1,6 @@
 """Regression tests for backfilling after a recurring bill's anchor changes."""
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,6 +123,70 @@ class RecurringBackfillAnchorChangeTests(unittest.TestCase):
                 ("2025-01-27", "missing"),
             ],
         )
+
+    def test_legacy_schema_migrates_first_due_date_from_history_or_next_due(self):
+        legacy_path = Path(self.temp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as db:
+            db.executescript(
+                """
+                CREATE TABLE transactions (
+                    id INTEGER PRIMARY KEY,
+                    date TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    category TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    source_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE TABLE bills (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    cadence TEXT NOT NULL,
+                    next_due_date TEXT NOT NULL,
+                    anchor_day INTEGER NOT NULL,
+                    source_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+                    paused INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE bill_payments (
+                    id INTEGER PRIMARY KEY,
+                    bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+                    transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
+                    occurrence_date TEXT NOT NULL,
+                    linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(bill_id, occurrence_date)
+                );
+                CREATE TABLE bill_skips (
+                    id INTEGER PRIMARY KEY,
+                    bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+                    occurrence_date TEXT NOT NULL,
+                    skipped_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(bill_id, occurrence_date)
+                );
+                INSERT INTO transactions(id, date, description, amount_cents, category, source_hash)
+                VALUES (1, '2025-01-20', '旧账单', -1000, '固定支出', 'legacy-transaction');
+                INSERT INTO bills(id, name, amount_cents, cadence, next_due_date, anchor_day)
+                VALUES
+                    (1, '有付款记录', 1000, 'monthly', '2025-05-20', 20),
+                    (2, '有跳过记录', 1000, 'weekly', '2025-06-02', 2),
+                    (3, '无历史记录', 1000, 'yearly', '2025-12-01', 1);
+                INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date)
+                VALUES (1, 1, '2025-01-20');
+                INSERT INTO bill_skips(bill_id, occurrence_date)
+                VALUES (2, '2025-03-03');
+                """
+            )
+
+        migrated = Ledger(legacy_path)
+        try:
+            bills_by_id = {bill["id"]: bill for bill in migrated.list_bills()}
+        finally:
+            migrated.close()
+
+        self.assertEqual(bills_by_id[1]["first_due_date"], "2025-01-20")
+        self.assertEqual(bills_by_id[2]["first_due_date"], "2025-03-03")
+        self.assertEqual(bills_by_id[3]["first_due_date"], "2025-12-01")
 
 
 if __name__ == "__main__":

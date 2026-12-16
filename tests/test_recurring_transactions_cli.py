@@ -84,20 +84,21 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(budgets[0]["spent_cents"], 12850)
         self.assertEqual(budgets[0]["remaining_cents"], 7150)
 
-    def test_backfill_cli_preview_is_pure_and_confirm_is_idempotent_across_year_boundary(self):
-        """历史月份补记应归属目标月份，并且重复确认不能重复记账。"""
+    def test_generate_month_cli_preview_is_pure_and_confirm_is_idempotent_across_year_boundary(self):
+        """指定月份预览只读，确认生成归属目标月份且重复确认幂等。"""
         self.cli(
             "bill", "add", "--name", "年末房租", "--amount", "100.00",
             "--cadence", "monthly", "--next-due", "2024-12-31", "--category", "住房",
         )
         self.cli("bill", "generate", "1")
 
+        # The old command remains usable for existing scripts and documentation.
         december = self.cli("bill", "backfill", "--month", "2024-12")
         self.assertIn("2024-12-31｜年末房租｜住房｜支出 100.00 元｜已支付", december)
 
-        preview = self.cli("bill", "backfill", "--month", "2025-01")
-        self.assertIn("2025-01-31｜年末房租｜住房｜支出 100.00 元｜待补记", preview)
-        self.assertIn("待补合计 100.00 元", preview)
+        preview = self.cli("bill", "generate-month", "--month", "2025-01")
+        self.assertIn("2025-01-31｜年末房租｜住房｜支出 100.00 元｜待生成", preview)
+        self.assertIn("待生成合计 100.00 元", preview)
         self.assertNotIn("2024-12-31", preview)
 
         # Preview must not write either a transaction or a bill payment.
@@ -106,29 +107,43 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertIn("待支付预计支出 100.00 元", pending)
         self.assertIn("已支付实际支出 0.00 元", pending)
 
-        confirmed = self.cli("bill", "backfill", "--month", "2025-01", "--confirm")
-        self.assertIn("已补记 1 笔真实交易", confirmed)
+        confirmed = self.cli("bill", "generate-month", "--month", "2025-01", "--confirm")
+        self.assertIn("已按月生成 1 笔真实交易", confirmed)
         summary = self.cli("transaction", "summary", "--month", "2025-01")
         self.assertIn("总支出 100.00 元", summary)
         paid = self.cli("bill", "month", "--month", "2025-01")
         self.assertIn("待支付预计支出 0.00 元", paid)
         self.assertIn("已支付实际支出 100.00 元", paid)
 
-        repeated = self.cli("bill", "backfill", "--month", "2025-01", "--confirm")
-        self.assertIn("已补记 0 笔真实交易", repeated)
+        repeated = self.cli("bill", "generate-month", "--month", "2025-01", "--confirm")
+        self.assertIn("已按月生成 0 笔真实交易", repeated)
         transactions = Ledger(self.db).transactions(month="2025-01")
         self.assertEqual(len(transactions), 1)
         self.assertEqual(transactions[0]["date"], "2025-01-31")
 
-    def test_backfill_help_explains_preview_and_confirmation_in_chinese(self):
-        result = self.run_cli("bill", "backfill", "--help")
+    def test_generate_month_help_explains_preview_confirmation_and_legacy_alias(self):
+        result = self.run_cli("bill", "generate-month", "--help")
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("默认只预览指定月份的漏记账单，不修改账本", result.stdout)
+        self.assertIn("默认只预览指定月份的固定收支账期，不修改账本", result.stdout)
         self.assertIn("--confirm", result.stdout)
-        self.assertIn("写入待补账期并创建真实交易；默认仅预览", result.stdout)
+        self.assertIn("按预览为待生成账期创建真实交易；默认仅预览", result.stdout)
         self.assertIn("月份 YYYY-MM", result.stdout)
-        self.assertIn("预览：pocket-ledger bill backfill", result.stdout)
+        self.assertIn("预览：pocket-ledger bill generate-month", result.stdout)
+        self.assertIn("旧命令 backfill 仍可作为兼容别名使用", result.stdout)
+
+    def test_cli_creates_lists_and_deactivates_recurring_plan(self):
+        self.cli(
+            "bill", "add", "--name", "云盘订阅", "--amount", "25.00",
+            "--cadence", "monthly", "--next-due", "2099-06-01",
+        )
+        active = self.cli("bill", "list")
+        self.assertIn("#1 云盘订阅｜支出 25.00 元｜每月｜下次 2099-06-01｜进行中", active)
+
+        self.cli("bill", "pause", "1")
+        paused = self.cli("bill", "list")
+        self.assertIn("#1 云盘订阅｜支出 25.00 元｜每月｜下次 2099-06-01｜已暂停", paused)
+        self.assertNotIn("云盘订阅", self.cli("upcoming", "--from-date", "2099-06-01", "--days", "1"))
 
     def test_backfill_service_only_creates_missing_weekly_occurrences(self):
         """已支付和已跳过的账期应保留状态，确认只补缺失账期。"""
@@ -181,14 +196,14 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         )
         self.assertIn("已创建固定收入 #2：历史工资", income)
 
-        preview = self.cli("bill", "backfill", "--month", "2025-02")
-        self.assertIn("2025-02-28｜历史房租｜住房｜支出 120.00 元｜待补记", preview)
-        self.assertIn("2025-02-28｜历史工资｜工资｜收入 500.00 元｜待补记", preview)
-        self.assertIn("待补合计 620.00 元｜待补支出 120.00 元｜待补收入 500.00 元", preview)
+        preview = self.cli("bill", "generate-month", "--month", "2025-02")
+        self.assertIn("2025-02-28｜历史房租｜住房｜支出 120.00 元｜待生成", preview)
+        self.assertIn("2025-02-28｜历史工资｜工资｜收入 500.00 元｜待生成", preview)
+        self.assertIn("待生成合计 620.00 元｜待生成支出 120.00 元｜待生成收入 500.00 元", preview)
         self.assertIn("本月暂无交易", self.cli("transaction", "summary", "--month", "2025-02"))
 
-        confirmed = self.cli("bill", "backfill", "--month", "2025-02", "--confirm")
-        self.assertIn("已补记 2 笔真实交易", confirmed)
+        confirmed = self.cli("bill", "generate-month", "--month", "2025-02", "--confirm")
+        self.assertIn("已按月生成 2 笔真实交易", confirmed)
         transactions = Ledger(self.db).transactions(month="2025-02")
         self.assertEqual(
             {(item["date"], item["description"], item["category"], item["amount_cents"])

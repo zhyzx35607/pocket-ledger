@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""用已安装的 CLI 验证固定收支预览、控制及真实交易入账。"""
+"""用 CLI 验证固定收支预览、控制、入账及指定月份补记。"""
 
 from __future__ import annotations
 
 import os
 import re
 import shlex
-import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 
-CLI = shlex.split(os.environ.get("POCKET_LEDGER_CLI", "")) or (
-    [shutil.which("pocket-ledger")] if shutil.which("pocket-ledger") else []
-)
+ROOT = Path(__file__).resolve().parents[1]
+CLI_OVERRIDE = shlex.split(os.environ.get("POCKET_LEDGER_CLI", ""))
+CLI = CLI_OVERRIDE or [sys.executable, "-m", "pocket_ledger"]
 DUE_DATE = "2099-02-15"
 INCOME_DUE_DATE = "2099-02-20"
 MONTH = DUE_DATE[:7]
@@ -25,6 +25,12 @@ INCOME_NAME = "工资"
 INCOME_CATEGORY = "工资"
 INCOME_AMOUNT = "3200.00"
 BUDGET_AMOUNT = "200.00"
+BACKFILL_MONTH = "2025-02"
+BACKFILL_DUE_DATE = "2025-02-15"
+BACKFILL_FIRST_DUE_DATE = "2025-01-15"
+BACKFILL_BILL_NAME = "月度储蓄"
+BACKFILL_CATEGORY = "储蓄"
+BACKFILL_AMOUNT = "75.25"
 
 
 def require(condition: bool, message: str) -> None:
@@ -39,15 +45,19 @@ def contains(output: str, expected: str, context: str) -> None:
 def run_cli(db_path: Path, *args: str, expected_returncode: int = 0) -> subprocess.CompletedProcess[str]:
     command = [*CLI, *args, "--db", str(db_path)]
     child_env = os.environ.copy()
-    child_env.pop("PYTHONPATH", None)
-    child_env.pop("PYTHONHOME", None)
+    if CLI_OVERRIDE:
+        child_env.pop("PYTHONPATH", None)
+        child_env.pop("PYTHONHOME", None)
+        cwd = db_path.parent
+    else:
+        cwd = ROOT
     print(f"\n$ {shlex.join(command)}", flush=True)
     result = subprocess.run(
         command,
         capture_output=True,
         text=True,
         timeout=45,
-        cwd=db_path.parent,
+        cwd=cwd,
         env=child_env,
     )
     print("stdout:")
@@ -214,15 +224,61 @@ def check_duplicate_rejected(db_path: Path, expense_bill_id: str, expense_transa
              "重复确认不应重复占用分类预算")
 
 
-def main() -> None:
-    if not CLI:
-        raise SystemExit(
-            "前置条件未满足：找不到已安装的 pocket-ledger CLI。请先安装项目，"
-            "并将其加入 PATH，或通过 POCKET_LEDGER_CLI 指定可执行文件。"
-        )
+def check_month_backfill(db_path: Path) -> None:
+    created = run_cli(
+        db_path,
+        "bill", "add",
+        "--name", BACKFILL_BILL_NAME,
+        "--amount", BACKFILL_AMOUNT,
+        "--cadence", "monthly",
+        "--next-due", BACKFILL_FIRST_DUE_DATE,
+        "--category", BACKFILL_CATEGORY,
+    ).stdout
+    contains(created, f"已创建固定支出 #1：{BACKFILL_BILL_NAME}", "应创建用于月份补记的固定计划")
 
+    legacy_preview = run_cli(db_path, "bill", "backfill", "--month", BACKFILL_MONTH).stdout
+    contains(
+        legacy_preview,
+        f"{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜{BACKFILL_CATEGORY}｜支出 {BACKFILL_AMOUNT} 元｜待补记",
+        "backfill 兼容命令应继续预览待补账期",
+    )
+
+    preview = run_cli(db_path, "bill", "generate-month", "--month", BACKFILL_MONTH).stdout
+    contains(
+        preview,
+        f"{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜{BACKFILL_CATEGORY}｜支出 {BACKFILL_AMOUNT} 元｜待生成",
+        "按月生成预览应列出指定月份的待生成账期",
+    )
+    contains(preview, f"待生成合计 {BACKFILL_AMOUNT} 元", "按月生成预览应汇总待生成金额")
+    transactions = run_cli(db_path, "transaction", "list").stdout
+    require(not any(line.startswith("#") for line in transactions.splitlines()),
+            f"仅预览指定月份时不应新增真实交易：\n{transactions}")
+
+    confirmed = run_cli(
+        db_path, "bill", "generate-month", "--month", BACKFILL_MONTH, "--confirm"
+    ).stdout
+    contains(confirmed, "已按月生成 1 笔真实交易", "确认应为指定月份创建真实交易")
+    contains(
+        confirmed,
+        f"已生成真实交易 #1｜{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}",
+        "确认结果应显示新建交易",
+    )
+
+    transactions = run_cli(db_path, "transaction", "list").stdout
+    expected_transaction = (
+        f"#1 {BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜-{BACKFILL_AMOUNT} 元｜"
+        f"{BACKFILL_CATEGORY}｜未归属"
+    )
+    require(
+        transactions.splitlines() == [expected_transaction],
+        f"真实交易查询结果不符：\n{transactions}",
+    )
+
+
+def main() -> None:
     with tempfile.TemporaryDirectory(prefix="pocket-ledger-recurring-transactions-") as directory:
         db_path = Path(directory) / "ledger.sqlite3"
+        backfill_db_path = Path(directory) / "backfill.sqlite3"
 
         created = run_cli(
             db_path,
@@ -278,8 +334,12 @@ def main() -> None:
 
         check_paid_state(db_path, expense_transaction_id, income_transaction_id)
         check_duplicate_rejected(db_path, bill_id, expense_transaction_id)
+        check_month_backfill(backfill_db_path)
 
-    print("固定收支交易冒烟通过：预览、暂停/恢复、确认入账、预算、重启持久化与重复防护均正常。")
+    print(
+        "固定收支交易冒烟通过：预览、暂停/恢复、确认入账、预算、持久化、重复防护，"
+        "以及指定月份补记预览/确认和真实交易查询均正常。"
+    )
 
 
 if __name__ == "__main__":
