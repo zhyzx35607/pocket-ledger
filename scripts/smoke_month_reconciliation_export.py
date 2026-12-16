@@ -96,10 +96,15 @@ def read_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 def start_server(db: Path, port: int) -> subprocess.Popen[str]:
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    cwd = ROOT
+    if CLI:
+        env.pop("PYTHONPATH", None)
+        cwd = db.parent
+    else:
+        env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.Popen(
         command("serve", "--db", str(db), "--host", "127.0.0.1", "--port", str(port)),
-        cwd=ROOT,
+        cwd=cwd,
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,

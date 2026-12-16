@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pocket_ledger.month_category_comparison.service import (
+    category_transactions as _category_transactions,
+)
 from pocket_ledger.store import Ledger, _month
 
 
@@ -88,6 +91,21 @@ def monthly_progress(
         )
         for row in rows
     ]
+
+
+def category_transactions(
+    ledger_or_path: Ledger | str | Path,
+    month: str,
+    category: str,
+) -> list[dict[str, object]]:
+    """返回预算分类在原消费月中的交易净贡献明细。
+
+    拆分支出按分类单独统计，已到账退款归回原支出月份并逐笔列出；待退款
+    不计入抵扣。每行 ``amount_cents`` 是该笔交易对分类预算的净贡献。
+    """
+    month = _validated_month(month)
+    category = _category(category)
+    return _category_transactions(_ledger(ledger_or_path), month, category)
 
 
 def copy_previous_month(

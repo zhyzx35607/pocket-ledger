@@ -267,6 +267,72 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         self.assertEqual(budgets["交通"]["spent_cents"], 2500)
         self.assertEqual(budgets["家庭支出"]["spent_cents"], 0)
 
+    def test_category_budget_transaction_detail_api_returns_expense_and_received_refunds(self):
+        ledger = Ledger(self.db)
+        expense = ledger.add_transaction(
+            "2099-02-20",
+            "聚餐采购",
+            -10000,
+            "家庭支出",
+            splits=[
+                {"category": "餐饮", "amount_cents": 6000},
+                {"category": "家庭用品", "amount_cents": 4000},
+            ],
+        )
+        received_refund = ledger.register_refund(
+            expense["id"],
+            2500,
+            date="2099-03-02",
+            allocations=[
+                {"category": "餐饮", "amount_cents": 1500},
+                {"category": "家庭用品", "amount_cents": 1000},
+            ],
+        )
+        pending_refund = ledger.register_refund(
+            expense["id"], 1000, date="2099-03-03", pending=True,
+        )
+        ledger.set_budget("2099-02", "餐饮", 100)
+
+        port = self._free_port()
+        process, url = self._start_web(port)
+        try:
+            query = urllib.parse.urlencode({"month": "2099-02", "category": "餐饮"})
+            detail = self._request(
+                url, f"/api/category-budgets/transactions?{query}"
+            )
+
+            self.assertEqual(detail["month"], "2099-02")
+            self.assertEqual(detail["category"], "餐饮")
+            self.assertEqual(len(detail["transactions"]), 1)
+            row = detail["transactions"][0]
+            self.assertEqual(row["id"], expense["id"])
+            self.assertEqual(row["date"], "2099-02-20")
+            self.assertEqual(row["description"], "聚餐采购")
+            self.assertEqual(row["gross_expense_cents"], 6000)
+            self.assertEqual(row["refund_cents"], 1500)
+            self.assertEqual(row["amount_cents"], 4500)
+            self.assertEqual(
+                row["refunds"],
+                [{
+                    "id": received_refund["id"],
+                    "date": "2099-03-02",
+                    "description": received_refund["description"],
+                    "amount_cents": 1500,
+                }],
+            )
+            self.assertNotIn(
+                pending_refund["id"],
+                [refund["id"] for refund in row["refunds"]],
+            )
+
+            empty_query = urllib.parse.urlencode({"month": "2099-02", "category": "交通"})
+            empty_detail = self._request(
+                url, f"/api/category-budgets/transactions?{empty_query}"
+            )
+            self.assertEqual(empty_detail["transactions"], [])
+        finally:
+            self._stop(process)
+
     def test_linked_refunds_reduce_original_month_budget_but_pending_refunds_do_not(self):
         ledger = Ledger(self.db)
         ledger.set_budget("2099-02", "餐饮", 150)
