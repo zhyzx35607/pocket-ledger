@@ -70,6 +70,13 @@ jobs:
             "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_category_month_comparison.py --browser
       - name: 分类月预算网页与命令行端到端冒烟
         run: python3 scripts/smoke_category_budgets.py
+      - name: 月度分类预算对比 CLI 与网页端到端冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_category_budget.py --browser
       - name: 月度分类预算与跨月口径端到端冒烟
         run: python3 scripts/smoke_monthly_category_budget.py
       - name: 储蓄目标网页与重启恢复端到端冒烟

@@ -83,6 +83,65 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
         )
         return result.stdout
 
+    def test_dashboard_category_budget_overview_and_budget_edit(self):
+        month = "2099-02"
+        ledger = Ledger(self.db)
+        ledger.add_transaction("2099-02-03", "午餐", -4550, "餐饮")
+        ledger.add_transaction("2099-02-04", "旅行用品", -5750, "旅行")
+        ledger.add_transaction("2099-02-05", "药品", -1200, "医疗")
+
+        port = self._free_port()
+        process, url = self._start_web(port)
+        try:
+            for category, amount in (("餐饮", 100), ("旅行", 50), ("预留", 40)):
+                self._request(url, "/api/budgets", "POST", {
+                    "month": month, "category": category, "amount": amount,
+                })
+
+            dashboard = self._request(url, f"/api/dashboard?month={month}")
+            overview = {
+                item["category"]: item for item in dashboard["category_budget_overview"]
+            }
+            self.assertEqual(set(overview), {"医疗", "旅行", "预留", "餐饮"})
+            self.assertEqual(
+                (overview["餐饮"]["budget_cents"], overview["餐饮"]["spent_cents"],
+                 overview["餐饮"]["remaining_cents"], overview["餐饮"]["over_budget"]),
+                (10000, 4550, 5450, False),
+            )
+            self.assertEqual(
+                (overview["旅行"]["budget_cents"], overview["旅行"]["spent_cents"],
+                 overview["旅行"]["remaining_cents"], overview["旅行"]["over_budget"]),
+                (5000, 5750, -750, True),
+            )
+            self.assertEqual(
+                (overview["预留"]["budget_cents"], overview["预留"]["spent_cents"],
+                 overview["预留"]["remaining_cents"]),
+                (4000, 0, 4000),
+            )
+            self.assertEqual(
+                (overview["医疗"]["budget_cents"], overview["医疗"]["spent_cents"],
+                 overview["医疗"]["status"]),
+                (None, 1200, "未设置预算"),
+            )
+
+            self._request(url, "/api/budgets", "POST", {
+                "month": month, "category": "旅行", "amount": 70,
+            })
+            updated = self._request(url, f"/api/dashboard?month={month}")
+            updated_overview = {
+                item["category"]: item for item in updated["category_budget_overview"]
+            }
+            self.assertEqual(
+                (updated_overview["旅行"]["budget_cents"],
+                 updated_overview["旅行"]["remaining_cents"],
+                 updated_overview["旅行"]["status"]),
+                (7000, 1250, "剩余 12.50 元"),
+            )
+            updated_budget = next(item for item in updated["budgets"] if item["category"] == "旅行")
+            self.assertEqual((updated_budget["amount"], updated_budget["remaining"]), (70, 12.5))
+        finally:
+            self._stop(process)
+
     def test_web_budget_lifecycle_shared_with_transactions_and_cli(self):
         month = "2099-02"
         port = self._free_port()

@@ -93,6 +93,61 @@ def monthly_progress(
     ]
 
 
+def monthly_overview(
+    ledger_or_path: Ledger | str | Path, month: str
+) -> list[dict[str, object]]:
+    """返回启用预算分类及当月实际支出分类的精简预算概览。"""
+    month = _validated_month(month)
+    ledger = _ledger(ledger_or_path)
+    spent_by_category = {
+        str(item["category"]): int(item["net_expense_cents"])
+        for item in ledger.summary(month)["categories"]
+        if float(item["expenses"]) > 0
+    }
+    with ledger._connection() as db:
+        budget_rows = db.execute(
+            "SELECT category, amount_cents FROM budgets "
+            "WHERE month = ? AND active = 1 ORDER BY category",
+            (month,),
+        ).fetchall()
+
+    budget_by_category = {
+        str(row["category"]): int(row["amount_cents"]) for row in budget_rows
+    }
+    categories = sorted(budget_by_category.keys() | spent_by_category.keys())
+    overview = []
+    for category in categories:
+        spent_cents = spent_by_category.get(category, 0)
+        budget_cents = budget_by_category.get(category)
+        if budget_cents is None:
+            overview.append(
+                {
+                    "category": category,
+                    "budget_cents": None,
+                    "spent_cents": spent_cents,
+                    "remaining_cents": None,
+                    "progress": None,
+                    "over_budget": None,
+                    "status": "未设置预算",
+                }
+            )
+            continue
+
+        progress_row = _budget_row(month, category, budget_cents, spent_cents, True)
+        overview.append(
+            {
+                "category": category,
+                "budget_cents": budget_cents,
+                "spent_cents": spent_cents,
+                "remaining_cents": int(progress_row["remaining_cents"]),
+                "progress": float(progress_row["progress"]),
+                "over_budget": bool(progress_row["over_budget"]),
+                "status": str(progress_row["status"]),
+            }
+        )
+    return overview
+
+
 def category_transactions(
     ledger_or_path: Ledger | str | Path,
     month: str,
