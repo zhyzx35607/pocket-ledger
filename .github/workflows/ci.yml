@@ -81,6 +81,8 @@ jobs:
         run: python3 scripts/smoke_monthly_category_budget.py
       - name: 月度分类预算 CLI 设置、进度与持久化冒烟
         run: python3 scripts/smoke_monthly_category_budgets.py
+      - name: 精简月度分类预算 CLI 冒烟
+        run: python3 scripts/smoke_monthly_budget.py
       - name: 储蓄目标网页与重启恢复端到端冒烟
         run: python3 scripts/smoke_savings_goals.py
       - name: 聚餐旅行分摊与重启恢复端到端冒烟

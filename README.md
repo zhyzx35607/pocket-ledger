@@ -316,6 +316,12 @@ pocket-ledger budget activate --month 2026-12 --category 餐饮 --db "$demo_db"
 python3 scripts/smoke_monthly_category_budgets.py
 ```
 
+也可运行精简的月预算实跑验收，在隔离账本中切换月份查看分类支出、剩余额度与超支提醒：
+
+```bash
+python scripts/smoke_monthly_budget.py
+```
+
 ```bash
 pocket-ledger budget edit --month 2026-12 --category 餐饮 --amount 100 --db "$demo_db"
 pocket-ledger transaction add --date 2026-12-09 --description "晚餐" \
