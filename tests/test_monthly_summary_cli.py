@@ -69,6 +69,25 @@ class MonthlySummaryCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("本月暂无交易", result.stdout)
 
+    def test_summary_includes_budget_progress_and_unbudgeted_categories(self):
+        ledger = Ledger(self.db)
+        ledger.add_transaction("2026-05-02", "晚餐", -12500, "餐饮")
+        ledger.add_transaction("2026-05-03", "公交", -580, "交通")
+        ledger.set_budget("2026-05", "餐饮", 100)
+        ledger.set_budget("2026-05", "住房", 50)
+
+        result = self.run_cli("--month", "2026-05")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2026-05 分类预算进度：", result.stdout)
+        self.assertIn(
+            "餐饮｜预算 100.00 元｜已用 125.00 元｜剩余 -25.00 元｜进度 125.0%｜"
+            "超支提醒｜超支金额 25.00 元",
+            result.stdout,
+        )
+        self.assertIn("交通｜实际消费 5.80 元｜未设置预算", result.stdout)
+        self.assertIn("住房｜预算 50.00 元｜已用 0.00 元｜剩余 50.00 元", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
