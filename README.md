@@ -80,25 +80,41 @@ pocket-ledger transaction template save "咖啡" \
 pocket-ledger transaction template list --db "$demo_db"
 ```
 
-首次使用模板只会预览拟记录的交易，不会写入账本。查看交易列表可确认没有新增记录；只有明确添加 `--yes` 才会确认入账：
+不带 `--yes` 时会先预览拟记录的交易；交互终端会继续询问是否确认，非交互调用则不会入账。下面用 `</dev/null` 演示取消预览，再显式确认入账：
 
 ```bash
-pocket-ledger transaction template use 1 --db "$demo_db"
+pocket-ledger transaction template use 1 --db "$demo_db" </dev/null
 pocket-ledger transaction list --db "$demo_db"
 pocket-ledger transaction template use 1 --yes --db "$demo_db"
 pocket-ledger transaction list --db "$demo_db"
 ```
 
-上例使用 `list` 显示的模板编号 `1`；确认后，交易列表中会出现一笔 4.50 元的咖啡支出。删除模板只会删除可复用的模板，不会删除已经确认入账的交易：
+上例使用 `list` 显示的模板编号 `1`；确认后，交易列表中会出现一笔 4.50 元的咖啡支出。
+
+使用模板时也可为本次交易单独覆盖日期和金额，未覆盖的字段继续使用模板内容。先预览，再添加 `--yes` 确认；这不会修改模板本身：
+
+```bash
+pocket-ledger transaction template use 1 --date 2026-12-16 --amount -5.00 --db "$demo_db" </dev/null
+pocket-ledger transaction template use 1 --date 2026-12-16 --amount -5.00 --yes --db "$demo_db"
+pocket-ledger transaction list --db "$demo_db"
+```
+
+删除模板只会删除可复用的模板，不会删除已经确认入账的交易：
 
 ```bash
 pocket-ledger transaction template delete 1 --db "$demo_db"
 ```
 
-如需在网页中查看同一演示账本，可在另一个终端运行 `pocket-ledger serve --db "$demo_db"`，然后打开 <http://127.0.0.1:8000>。运行交易模板 CLI 端到端冒烟流程（使用独立临时账本）：
+如需在网页中查看同一演示账本，请在保留 `$demo_db` 变量的同一终端运行 `pocket-ledger serve --db "$demo_db"`，然后打开 <http://127.0.0.1:8000>。运行交易模板 CLI 端到端冒烟流程（使用独立临时账本）：
 
 ```bash
 python3 scripts/smoke_transaction_templates.py
+```
+
+验证使用交易模板时覆盖日期和金额，并确认生成的真实交易使用覆盖值：
+
+```bash
+python3 scripts/smoke_entry_templates.py
 ```
 
 运行模板记账、两笔部分退款、全额退款与跨月统计的端到端冒烟流程，核对原消费金额不变、退款抵扣原消费月份、现金流归到账月份及新进程读取后的数据：
