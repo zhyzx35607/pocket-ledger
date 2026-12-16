@@ -64,6 +64,8 @@ jobs:
         run: python3 scripts/smoke_category_budgets.py
       - name: 月度分类预算与跨月口径端到端冒烟
         run: python3 scripts/smoke_monthly_category_budget.py
+      - name: 月度收款方净支出与交易跳转端到端冒烟
+        run: python3 scripts/smoke_payee_net_spending.py
       - name: 储蓄目标网页与重启恢复端到端冒烟
         run: python3 scripts/smoke_savings_goals.py
       - name: 聚餐旅行分摊与重启恢复端到端冒烟

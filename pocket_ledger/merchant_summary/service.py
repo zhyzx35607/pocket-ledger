@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+import re
 
 
 def _date(value: str | date | None, label: str) -> str | None:
@@ -123,4 +124,147 @@ def merchant_detail(
             for row in trend_rows
         ],
         "transactions": transactions,
+    }
+
+
+def _month(value: str | date) -> str:
+    if isinstance(value, date):
+        month = value.isoformat()[:7]
+    else:
+        month = str(value)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise ValueError("月份格式应为 YYYY-MM")
+    try:
+        datetime.strptime(month, "%Y-%m")
+    except ValueError as exc:
+        raise ValueError("月份格式应为 YYYY-MM") from exc
+    return month
+
+
+def _payee_metrics(
+    expense_cents: int = 0,
+    refund_cents: int = 0,
+    expense_count: int = 0,
+    refund_count: int = 0,
+) -> dict[str, int]:
+    return {
+        "expense_cents": expense_cents,
+        "refund_cents": refund_cents,
+        "net_cents": expense_cents - refund_cents,
+        "expense_count": expense_count,
+        "refund_count": refund_count,
+    }
+
+
+def monthly_payee_summary(ledger, month: str | date) -> dict[str, object]:
+    """按支出月份与退款到账月份汇总付款对象净支出，金额以正数分表示。"""
+    selected_month = _month(month)
+    with ledger._connection() as db:
+        db.execute("BEGIN")
+        expense_rows = db.execute(
+            """SELECT trim(description) AS payee, -SUM(amount_cents) AS expense_cents,
+                      COUNT(*) AS expense_count
+                 FROM transactions
+                WHERE kind = 'expense' AND amount_cents < 0
+                  AND trim(description) <> '' AND substr(date, 1, 7) = ?
+                GROUP BY trim(description)""",
+            (selected_month,),
+        ).fetchall()
+        refund_rows = db.execute(
+            """SELECT trim(expense.description) AS payee,
+                      SUM(refund.amount_cents) AS refund_cents, COUNT(*) AS refund_count
+                 FROM transactions AS refund
+                 JOIN refund_links AS link ON link.refund_id = refund.id
+                 JOIN transactions AS expense ON expense.id = link.expense_id
+                WHERE refund.kind = 'refund' AND expense.kind = 'expense'
+                  AND refund.amount_cents > 0 AND expense.amount_cents < 0
+                  AND trim(expense.description) <> ''
+                  AND substr(refund.date, 1, 7) = ?
+                GROUP BY trim(expense.description)""",
+            (selected_month,),
+        ).fetchall()
+
+    payees: dict[str, dict[str, int]] = {}
+    for row in expense_rows:
+        payees[str(row["payee"])] = _payee_metrics(
+            expense_cents=int(row["expense_cents"]),
+            expense_count=int(row["expense_count"]),
+        )
+    for row in refund_rows:
+        payee = str(row["payee"])
+        metrics = payees.setdefault(payee, _payee_metrics())
+        metrics["refund_cents"] = int(row["refund_cents"])
+        metrics["net_cents"] = metrics["expense_cents"] - metrics["refund_cents"]
+        metrics["refund_count"] = int(row["refund_count"])
+
+    rows = [
+        {"payee": payee, **metrics}
+        for payee, metrics in payees.items()
+    ]
+    rows.sort(key=lambda row: (-int(row["net_cents"]), str(row["payee"]).casefold()))
+    return {"month": selected_month, "payees": rows}
+
+
+def payee_detail(ledger, payee: str, month: str | date) -> dict[str, object]:
+    """返回付款对象在指定月份的支出与已关联退款明细。"""
+    selected_month = _month(month)
+    name = str(payee).strip()
+    if not name:
+        raise ValueError("付款对象不能为空")
+
+    with ledger._connection() as db:
+        db.execute("BEGIN")
+        expense_rows = db.execute(
+            """SELECT id, date, description, amount_cents, category, kind
+                 FROM transactions
+                WHERE kind = 'expense' AND amount_cents < 0
+                  AND trim(description) = ? AND substr(date, 1, 7) = ?
+                ORDER BY date DESC, id DESC""",
+            (name, selected_month),
+        ).fetchall()
+        refund_rows = db.execute(
+            """SELECT refund.id, refund.date, refund.description, refund.amount_cents,
+                      refund.category, refund.kind, expense.id AS linked_expense_id
+                 FROM transactions AS refund
+                 JOIN refund_links AS link ON link.refund_id = refund.id
+                 JOIN transactions AS expense ON expense.id = link.expense_id
+                WHERE refund.kind = 'refund' AND refund.amount_cents > 0
+                  AND expense.kind = 'expense' AND expense.amount_cents < 0
+                  AND trim(expense.description) = ?
+                  AND substr(refund.date, 1, 7) = ?
+                ORDER BY refund.date DESC, refund.id DESC""",
+            (name, selected_month),
+        ).fetchall()
+
+    expenses = [
+        {
+            "id": int(row["id"]),
+            "date": str(row["date"]),
+            "description": str(row["description"]),
+            "amount_cents": int(row["amount_cents"]),
+            "category": str(row["category"]),
+            "kind": str(row["kind"]),
+        }
+        for row in expense_rows
+    ]
+    refunds = [
+        {
+            "id": int(row["id"]),
+            "date": str(row["date"]),
+            "description": str(row["description"]),
+            "amount_cents": int(row["amount_cents"]),
+            "category": str(row["category"]),
+            "kind": str(row["kind"]),
+            "linked_expense_id": int(row["linked_expense_id"]),
+        }
+        for row in refund_rows
+    ]
+    expense_cents = -sum(int(row["amount_cents"]) for row in expenses)
+    refund_cents = sum(int(row["amount_cents"]) for row in refunds)
+    return {
+        "month": selected_month,
+        "payee": name,
+        **_payee_metrics(expense_cents, refund_cents, len(expenses), len(refunds)),
+        "expenses": expenses,
+        "refunds": refunds,
     }
