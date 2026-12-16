@@ -100,6 +100,19 @@ def _positive_integer_argument(value):
     return number
 
 
+def _months_ending_at(month: str, count: int) -> list[str]:
+    year, month_number = map(int, month.split("-"))
+    end_index = year * 12 + month_number - 1
+    start_index = end_index - count + 1
+    if start_index < 1000 * 12:
+        raise ValueError("月份范围超出有效日期范围")
+    months = []
+    for month_index in range(start_index, end_index + 1):
+        month_year, zero_based_month = divmod(month_index, 12)
+        months.append(f"{month_year:04d}-{zero_based_month + 1:02d}")
+    return months
+
+
 def _year_argument(value):
     if len(value) != 4 or not value.isascii() or not value.isdigit():
         raise argparse.ArgumentTypeError("年份须采用 YYYY 格式")
@@ -288,6 +301,16 @@ def add_recurring_commands(commands):
         help="月份 YYYY-MM，默认当前月；显示分类收支，现金流按发生日期，退款抵扣归原消费月份",
     )
     _db_option(summary_tx)
+    cashflow_tx = actions.add_parser("cashflow", help="汇总连续月份的交易现金流")
+    cashflow_tx.add_argument(
+        "--month", type=_month_argument,
+        help="结束月份 YYYY-MM，默认当前月",
+    )
+    cashflow_tx.add_argument(
+        "--months", type=_positive_integer_argument, default=1,
+        help="连续汇总月数，须为正整数；默认 1 个月，范围截至 --month",
+    )
+    _db_option(cashflow_tx)
     export_tx = actions.add_parser("export", help="导出指定月份的逐笔交易 CSV")
     export_tx.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
     export_tx.add_argument("--month", required=True, type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
@@ -971,6 +994,42 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     else:
                         print("本月无分类收入或原消费支出。")
             _print_budget_progress(monthly_progress(db_path, month), month, db_path)
+        elif args.transaction_action == "cashflow":
+            ending_month = args.month or date.today().strftime("%Y-%m")
+            months = _months_ending_at(ending_month, args.months)
+            transaction_ledger = TransactionLedger(db_path)
+            totals = {
+                "income_cents": 0,
+                "refund_cents": 0,
+                "expense_cents": 0,
+                "net_cents": 0,
+            }
+            print(f"月度现金流汇总｜{months[0]} 至 {ending_month}")
+            for month in months:
+                cashflow = transaction_ledger.summary(month)["cashflow"]
+                month_totals = {
+                    "income_cents": int(cashflow["income_cents"]),
+                    "refund_cents": int(cashflow["refund_cents"]),
+                    "expense_cents": abs(int(cashflow["expense_cents"])),
+                    "net_cents": int(cashflow["net_cents"]),
+                }
+                for key, amount in month_totals.items():
+                    totals[key] += amount
+                line = (
+                    f"{month}｜普通收入 {_money(month_totals['income_cents'])}｜"
+                    f"到账退款 {_money(month_totals['refund_cents'])}｜"
+                    f"总支出 {_money(month_totals['expense_cents'])}｜"
+                    f"净现金流 {_money(month_totals['net_cents'])}"
+                )
+                if not transaction_ledger.transactions(month=month):
+                    line += "｜暂无交易记录"
+                print(line)
+            print(
+                f"合计（{len(months)} 个月）｜普通收入 {_money(totals['income_cents'])}｜"
+                f"到账退款 {_money(totals['refund_cents'])}｜"
+                f"总支出 {_money(totals['expense_cents'])}｜净现金流 {_money(totals['net_cents'])}"
+            )
+            print("口径：普通收入与支出按交易发生日期统计；退款按实际到账日期计入。")
         elif args.transaction_action == "export":
             count = TransactionLedger(db_path).export_csv(args.path, args.month)
             print(f"已导出 {args.month} 月 {count} 条交易明细至 {args.path}")
