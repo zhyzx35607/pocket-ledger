@@ -534,7 +534,7 @@ python scripts/smoke_recurring_expenses.py
 
 补记以账单的首个付款日为起点，按模板当前的周期配置推算账期，包括编辑过下次付款日的账单。暂停的账单恢复后可补记。交易日期取账期日期，金额、收支类型、分类和账户取自模板当前设置。
 
-命令行使用 `pocket-ledger bill backfill --month YYYY-MM` 预览，追加 `--confirm` 后才写入交易。以下示例在独立临时账本中预览并确认 2024 年 12 月和 2025 年 1 月。
+命令行使用 `pocket-ledger bill backfill --month YYYY-MM` 预览指定月份；默认只读，不会写入交易。核对后追加 `--confirm` 才会为该月待补记的账期生成真实交易，并沿用账单模板当前设置的分类（以及金额、收支类型和账户），交易日期为账期日期。每次只处理一个月份，补记多个月时应逐月预览、确认。以下示例在独立临时账本中预览并确认 2024 年 12 月和 2025 年 1 月。
 
 ```bash
 backfill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本历史补记-XXXXXX.sqlite3")"
