@@ -363,6 +363,7 @@ def add_recurring_commands(commands):
     use_template = template_actions.add_parser("use", help="预览并使用交易模板")
     use_template.add_argument("id", type=int, metavar="模板编号", help="要使用的模板编号")
     use_template.add_argument("--date", default=date.today().isoformat(), help="交易日期，默认今天")
+    use_template.add_argument("--amount", type=_cents, help="本次交易金额；默认使用模板金额")
     use_template.add_argument("--yes", action="store_true", help="确认新增真实交易；非交互运行时必须指定")
     _db_option(use_template)
     delete_template = template_actions.add_parser("delete", help="删除交易模板，不影响真实交易")
@@ -1270,12 +1271,13 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             elif args.template_action == "use":
                 template = template_ledger.get_transaction_template(args.id)
                 tx_date = date.fromisoformat(args.date)
+                amount_cents = args.amount if args.amount is not None else template["amount_cents"]
                 account = template.get("account_id")
                 note = template.get("note") or ""
                 print(
                     f"交易模板预览 #{template['id']} {template['name']}\n"
                     f"日期：{tx_date.isoformat()}｜说明：{template['description']}\n"
-                    f"金额：{_money(template['amount_cents'])}｜分类：{template['category']}\n"
+                    f"金额：{_money(amount_cents)}｜分类：{template['category']}\n"
                     f"账户：{f'#{account}' if account is not None else '未归属'}｜备注：{note or '无'}"
                 )
                 confirmed = args.yes
@@ -1293,12 +1295,12 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 transaction = AccountLedger(db_path).add_transaction(
                     tx_date,
                     template["description"],
-                    template["amount_cents"],
+                    amount_cents,
                     template["category"],
                     account,
                     note=note,
                 )
-                print(f"已记录真实交易 #{transaction['id']}：{template['description']}，{_money(template['amount_cents'])}")
+                print(f"已记录真实交易 #{transaction['id']}：{template['description']}，{_money(amount_cents)}")
             else:
                 template_ledger.delete_transaction_template(args.id)
                 print(f"已删除交易模板 #{args.id}；真实交易未受影响")
