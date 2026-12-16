@@ -468,6 +468,10 @@ def add_budget_commands(commands):
             "按真实交易查看分类月预算进度。已关联退款按原消费月份抵扣预算，"
             "现金流按退款实际到账月份统计；未确认的交易模板不占预算。"
         ),
+        epilog=(
+            "示例：pocket-ledger budget set --month 2025-05 --category 餐饮 --amount 2000；"
+            "复制上月预算到 2025-05：pocket-ledger budget copy --month 2025-05。"
+        ),
     )
     actions = budget.add_subparsers(dest="budget_action")
     for action, aliases, help_text, needs_amount in (
@@ -485,7 +489,9 @@ def add_budget_commands(commands):
             required=action in ("copy", "deactivate", "activate"),
             help=(
                 "月份 YYYY-MM"
-                if action in ("copy", "deactivate", "activate")
+                if action in ("deactivate", "activate")
+                else "目标月份 YYYY-MM；复制其上一个月的预算"
+                if action == "copy"
                 else "月份 YYYY-MM，默认当前月"
             ),
         )

@@ -168,9 +168,9 @@ function render(data) {
       ? `<div class="progress-track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, Math.round(progress * 100)))}" aria-valuetext="${esc(progressText)}"><i class="${over?'over':near?'near':''}" style="width:${Math.min(100, Math.max(0, progress * 100))}%"></i></div>`
       : hasBudget ? '<div class="progress-track inactive-track" aria-label="预算已停用"><i></i></div>' : '<div class="progress-track empty-track"><i></i></div>';
     const actions = active
-      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="false" data-category="${esc(item.category)}" aria-label="停用${esc(item.category)}预算">停用</button>`
+      ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="false" data-category="${esc(item.category)}" aria-label="停用${esc(item.category)}预算">停用</button><button class="text-button" type="button" data-delete-budget="${esc(item.category)}" aria-label="删除${esc(item.category)}预算">删除</button>`
       : hasBudget
-        ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="true" data-category="${esc(item.category)}" aria-label="恢复${esc(item.category)}预算">恢复</button>`
+        ? `<button class="text-button" type="button" data-edit="${esc(item.category)}" data-amount="${Number(item.amount)}" aria-label="修改${esc(item.category)}预算">修改</button><button class="text-button" type="button" data-active="true" data-category="${esc(item.category)}" aria-label="恢复${esc(item.category)}预算">恢复</button><button class="text-button" type="button" data-delete-budget="${esc(item.category)}" aria-label="删除${esc(item.category)}预算">删除</button>`
       : `<button class="text-button" type="button" data-set="${esc(item.category)}">设置预算</button>`;
     return `<article class="category-card ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">
       <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
@@ -197,6 +197,16 @@ function render(data) {
     try {
       await api('/api/budgets/active', {method:'POST', body:JSON.stringify({month:month.value, category, active})});
       notify(active ? '预算已恢复' : '预算已停用');
+      await refresh();
+    } catch (error) { notify(error.message); }
+  }));
+  $('budgetList').querySelectorAll('[data-delete-budget]').forEach((button) => button.addEventListener('click', async () => {
+    const category = button.dataset.deleteBudget;
+    if (!confirm(`删除「${category}」在 ${month.value} 的月预算？此操作不可撤销。`)) return;
+    try {
+      await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(category)}`, {method:'DELETE'});
+      if ($('category').readOnly && $('category').value === category) resetEdit();
+      notify('预算已删除');
       await refresh();
     } catch (error) { notify(error.message); }
   }));

@@ -9,7 +9,7 @@ description = "本地优先的个人收支账本"
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
-browser-smoke = ["playwright>=1.50,<2"]
+browser-smoke = ["playwright==1.65.3"]
 
 [project.scripts]
 pocket-ledger = "pocket_ledger.__main__:main"
