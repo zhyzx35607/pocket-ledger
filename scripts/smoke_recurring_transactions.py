@@ -236,24 +236,31 @@ def check_month_backfill(db_path: Path) -> None:
     ).stdout
     contains(created, f"已创建固定支出 #1：{BACKFILL_BILL_NAME}", "应创建用于月份补记的固定计划")
 
-    preview = run_cli(db_path, "bill", "backfill", "--month", BACKFILL_MONTH).stdout
+    legacy_preview = run_cli(db_path, "bill", "backfill", "--month", BACKFILL_MONTH).stdout
+    contains(
+        legacy_preview,
+        f"{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜{BACKFILL_CATEGORY}｜支出 {BACKFILL_AMOUNT} 元｜待补记",
+        "backfill 兼容命令应继续预览待补账期",
+    )
+
+    preview = run_cli(db_path, "bill", "generate-month", "--month", BACKFILL_MONTH).stdout
     contains(
         preview,
-        f"{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜{BACKFILL_CATEGORY}｜支出 {BACKFILL_AMOUNT} 元｜待补记",
-        "补记预览应列出指定月份的待补账期",
+        f"{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜{BACKFILL_CATEGORY}｜支出 {BACKFILL_AMOUNT} 元｜待生成",
+        "按月生成预览应列出指定月份的待生成账期",
     )
-    contains(preview, f"待补合计 {BACKFILL_AMOUNT} 元", "补记预览应汇总待补金额")
+    contains(preview, f"待生成合计 {BACKFILL_AMOUNT} 元", "按月生成预览应汇总待生成金额")
     transactions = run_cli(db_path, "transaction", "list").stdout
     require(not any(line.startswith("#") for line in transactions.splitlines()),
             f"仅预览指定月份时不应新增真实交易：\n{transactions}")
 
     confirmed = run_cli(
-        db_path, "bill", "backfill", "--month", BACKFILL_MONTH, "--confirm"
+        db_path, "bill", "generate-month", "--month", BACKFILL_MONTH, "--confirm"
     ).stdout
-    contains(confirmed, "已补记 1 笔真实交易", "确认应为指定月份创建真实交易")
+    contains(confirmed, "已按月生成 1 笔真实交易", "确认应为指定月份创建真实交易")
     contains(
         confirmed,
-        f"已补记真实交易 #1｜{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}",
+        f"已生成真实交易 #1｜{BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}",
         "确认结果应显示新建交易",
     )
 
