@@ -229,8 +229,12 @@ def add_import_command(commands, db_option):
         help="千位分隔符：逗号 ,、句点 . 或 none（无）；默认逗号",
     )
     command.add_argument("--account", type=int, help="将 CSV 未提供账户的交易归入此账户编号；可先用 account list 查看")
-    command.add_argument("--yes", action="store_true", help="确认写入有效且非重复的交易；脚本或管道运行时必须指定")
+    command.add_argument("--yes", action="store_true", help="按预览及重复项选项确认写入有效交易；脚本或管道运行时必须指定")
     command.add_argument("--preview-only", action="store_true", help="仅显示预览，不新增交易；此选项优先于 --yes")
+    command.add_argument(
+        "--include-duplicates", action="store_true",
+        help="将预览标记为疑似重复的记录也写入；默认跳过疑似重复记录",
+    )
     command.add_argument("--failed-rows", metavar="文件路径", type=Path, help="将失败行及错误说明写入指定 CSV 文件")
 
 
@@ -582,6 +586,8 @@ def run_import_command(args, db_path: str | Path) -> int:
         f"预览：可导入 {summary['ready']} 笔，疑似重复 {summary['duplicates']} 笔，"
         f"失败 {summary['errors']} 行"
     )
+    duplicate_action = "一并写入" if args.include_duplicates else "跳过"
+    print(f"疑似重复记录将{duplicate_action}。")
 
     confirmed = args.yes
     if not args.preview_only and not confirmed:
@@ -601,7 +607,12 @@ def run_import_command(args, db_path: str | Path) -> int:
     if args.save_mapping:
         save_mapping(db_path, args.save_mapping, preview["mapping"], amount_direction)
         print(f"已保存字段映射：{args.save_mapping}")
-    report = commit_import(db_path, preview, parsed["source_name"])
+    report = commit_import(
+        db_path,
+        preview,
+        parsed["source_name"],
+        skip_duplicates=not args.include_duplicates,
+    )
     print(f"导入完成：新增 {report['imported']} 笔，跳过重复记录 {report['duplicates']} 笔")
     if report.get("batch_id"):
         print(f"撤销批次编号：{report['batch_id']}（可用 `pocket-ledger import --undo {report['batch_id']}` 撤销）")

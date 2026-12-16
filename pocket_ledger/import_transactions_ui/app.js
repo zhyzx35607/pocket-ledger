@@ -202,9 +202,11 @@
     }));
     const duplicateCount = Number(summary.duplicates ?? data.duplicate_count ?? rows.filter((row) => row.status === 'duplicate').length);
     $('duplicate-note').textContent = duplicateCount
-      ? `发现 ${duplicateCount} 行与账本中已有的交易相似。重复行不会再次写入，请确认后继续。`
+      ? `发现 ${duplicateCount} 行与已有交易相似。默认跳过这些记录，取消勾选下方选项后可将其一并写入。`
       : '暂未发现重复记录。';
     $('duplicate-note').hidden = false;
+    $('duplicate-choice').hidden = duplicateCount < 1;
+    $('skip-duplicates').checked = true;
 
     const body = $('preview-rows');
     body.replaceChildren();
@@ -232,7 +234,7 @@
       category.setAttribute('aria-label', `第 ${item.line_number ?? '未知'} 行分类`);
       category.value = item.category || '未分类';
       category.dataset.override = 'category';
-      category.disabled = status !== 'ready';
+      category.disabled = status === 'error' || (status === 'duplicate' && $('skip-duplicates').checked);
       categoryCell.append(category);
       row.append(categoryCell);
       const noteCell = document.createElement('td');
@@ -244,7 +246,7 @@
       note.setAttribute('aria-label', `第 ${item.line_number ?? '未知'} 行备注`);
       note.value = item.note || '';
       note.dataset.override = 'note';
-      note.disabled = status !== 'ready';
+      note.disabled = status === 'error' || (status === 'duplicate' && $('skip-duplicates').checked);
       noteCell.append(note);
       row.append(noteCell);
       const kindCell = document.createElement('td');
@@ -260,8 +262,10 @@
       }
       row.append(amount, result); body.append(row);
     });
-    $('preview-note').textContent = '可直接修改每行分类或备注；重复行和错误行不会写入账本。';
-    $('import-button').disabled = Number(summary.ready ?? rows.filter((row) => row.status === 'ready').length) < 1;
+    $('preview-note').textContent = duplicateCount
+      ? '可直接修改每行分类或备注。疑似重复记录是否写入，由上方选项决定。'
+      : '可直接修改每行分类或备注。错误行不会写入账本。';
+    updateDuplicateSelection();
     $('mapping-panel').hidden = true;
     $('preview-panel').hidden = false;
     $('preview-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -274,7 +278,8 @@
 
   function failedCsvFromPreview() {
     const rows = state.preview?.rows || [];
-    const rejected = rows.filter((row) => ['error', 'duplicate'].includes(row.status));
+    const skipDuplicates = $('skip-duplicates').checked;
+    const rejected = rows.filter((row) => row.status === 'error' || (skipDuplicates && row.status === 'duplicate'));
     return ['原始行号,日期,商户或说明,分类,金额,状态,原因', ...rejected.map((row) => [
       row.line_number, row.date, row.description, row.category, row.amount, statusText(row.status), row.error || (row.status === 'duplicate' ? '疑似重复' : ''),
     ].map(csvCell).join(','))].join('\r\n');
@@ -313,11 +318,25 @@
   }
 
   function rowOverrides() {
-    return [...$('preview-rows').querySelectorAll('tr[data-status="ready"]')].map((row) => ({
+    const includeDuplicates = !$('skip-duplicates').checked;
+    return [...$('preview-rows').querySelectorAll('tr[data-status]')]
+      .filter((row) => row.dataset.status === 'ready' || (row.dataset.status === 'duplicate' && includeDuplicates))
+      .map((row) => ({
       line_number: Number(row.dataset.lineNumber),
       category: row.querySelector('[data-override="category"]').value.trim() || '未分类',
       note: row.querySelector('[data-override="note"]').value.trim(),
     })).filter((item) => Number.isInteger(item.line_number));
+  }
+
+  function updateDuplicateSelection() {
+    const skipDuplicates = $('skip-duplicates').checked;
+    $('preview-rows').querySelectorAll('tr[data-status="duplicate"] [data-override]').forEach((input) => {
+      input.disabled = skipDuplicates;
+    });
+    const rows = state.preview?.rows || [];
+    const readyCount = rows.filter((row) => row.status === 'ready').length;
+    const duplicateCount = rows.filter((row) => row.status === 'duplicate').length;
+    $('import-button').disabled = readyCount + (skipDuplicates ? 0 : duplicateCount) < 1;
   }
 
   function cancelImport() {
@@ -389,9 +408,11 @@
   $('edit-button').addEventListener('click', () => { $('preview-panel').hidden = true; $('mapping-panel').hidden = false; $('mapping-panel').scrollIntoView({ behavior: 'smooth' }); });
   $('cancel-button').addEventListener('click', cancelImport);
   $('cancel-mapping-button').addEventListener('click', cancelImport);
+  $('skip-duplicates').addEventListener('change', updateDuplicateSelection);
   $('import-button').addEventListener('click', async () => {
     if (!state.preview || !state.previewPayload) return;
     if ($('save-mapping').checked && !$('mapping-name').value.trim()) { notice('请填写这组映射的名称。', true); $('mapping-name').focus(); return; }
+    const skipDuplicates = $('skip-duplicates').checked;
     const button = $('import-button'); button.disabled = true; button.textContent = '正在写入账本…';
     $('cancel-button').disabled = true;
     $('cancel-mapping-button').disabled = true;
@@ -399,6 +420,7 @@
       const payload = {
         ...state.previewPayload,
         row_overrides: rowOverrides(),
+        skip_duplicates: skipDuplicates,
         save_mapping: $('save-mapping').checked,
         mapping_name: $('mapping-name').value.trim(),
       };
@@ -408,7 +430,10 @@
       const duplicates = result.duplicates ?? result.skipped ?? 0;
       const failures = Number(result.failed ?? (Array.isArray(result.errors) ? result.errors.length : result.errors) ?? 0);
       $('result-heading').textContent = imported ? '账单已导入' : '导入已完成';
-      $('result-copy').textContent = `成功导入 ${imported} 条，跳过重复 ${duplicates} 条，失败 ${failures} 条。${result.batch_id ? `本次批次编号：${result.batch_id}` : ''}`;
+      const duplicateResult = skipDuplicates
+        ? `跳过重复 ${duplicates} 条`
+        : `已请求一并写入疑似重复记录，因已存在而未再次写入 ${duplicates} 条`;
+      $('result-copy').textContent = `成功导入 ${imported} 条，${duplicateResult}，失败 ${failures} 条。${result.batch_id ? `本次批次编号：${result.batch_id}` : ''}`;
       $('undo-button').hidden = !result.batch_id || imported < 1;
       $('undo-button').disabled = false;
       $('undo-button').textContent = '撤销本次导入';

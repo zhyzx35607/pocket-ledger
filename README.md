@@ -623,10 +623,31 @@ pocket-ledger import examples/import_transactions.csv \
   --map-date 账单日期 --map-amount 收支数额 \
   --map-description 收款方或商户 --map-category 自定义分类 \
   --failed-rows "${TMPDIR:-/tmp}/口袋账本导入失败行.csv" --yes --db "$demo_db"
+# 再次导入同一文件：账本中已有的交易会自动跳过
+pocket-ledger import examples/import_transactions.csv \
+  --map-date 账单日期 --map-amount 收支数额 \
+  --map-description 收款方或商户 --map-category 自定义分类 \
+  --yes --db "$demo_db"
 pocket-ledger transaction list --db "$demo_db"
 ```
 
-第一条命令只预览，不新增交易；第二条命令会导入 4 笔有效交易，并将日期无效的示例行写入失败行 CSV。`transaction list` 可核对写入的日期、商户、金额和分类。`--yes` 用于确认命令行写入；省略时会在交互终端询问确认，回答否即可取消，脚本或管道中则不会写入。`--failed-rows` 指定失败行导出路径，`--map-note 备注列名` 可单独映射备注，`--account 账户编号` 可指定统一归属账户（先用 `pocket-ledger account list --db "$demo_db"` 查看编号）。网页预览页支持逐行修改分类和备注。
+第一条命令只预览，不新增交易；第二条命令会导入 4 笔有效交易，并将日期无效的示例行写入失败行 CSV；第三次运行会跳过这 4 笔已导入交易。`transaction list` 可核对写入的日期、商户、金额和分类。`--yes` 用于确认命令行写入；省略时会在交互终端询问确认，回答否即可取消，脚本或管道中则不会写入。`--failed-rows` 指定失败行导出路径，`--map-note 备注列名` 可单独映射备注，`--account 账户编号` 可指定统一归属账户（先用 `pocket-ledger account list --db "$demo_db"` 查看编号）。网页预览页支持逐行修改分类和备注。
+
+若确实需要把预览标记为疑似重复的记录也写入，可在单独账本中先导入一次，再用 `--include-duplicates` 重导；这不会改变上面 `$demo_db` 中用于核对统计的示例数据：
+
+```bash
+duplicate_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本重复导入-XXXXXX.sqlite3")"
+pocket-ledger import examples/import_transactions.csv \
+  --map-date 账单日期 --map-amount 收支数额 \
+  --map-description 收款方或商户 --map-category 自定义分类 \
+  --yes --db "$duplicate_db"
+pocket-ledger import examples/import_transactions.csv \
+  --map-date 账单日期 --map-amount 收支数额 \
+  --map-description 收款方或商户 --map-category 自定义分类 \
+  --include-duplicates --yes --db "$duplicate_db"
+```
+
+第二次运行会将疑似重复的 4 笔交易也写入该账本。默认行为仍是跳过疑似重复记录。
 
 启动网页后打开 <http://127.0.0.1:8000/import-transactions>，也可以使用同一个 `$demo_db` 完成上传和字段映射。导入结果会显示新增数、重复数、失败数和批次号；首页月度概览、交易列表与分类统计会立即反映导入数据。选择 2026 年 12 月后，首页应显示收入 8,600 元、支出 162.90 元，分类支出分别为餐饮 28.50 元、交通 6 元和购物 128.40 元。若导入了错误批次，可使用输出的批次号撤销整批新增记录；已经存在并被跳过的重复记录不会被删除：
 
@@ -915,7 +936,7 @@ python3 scripts/smoke_import_transactions.py
 运行真实 CLI 的 CSV 导入冒烟流程。脚本在 `$TMPDIR` 创建临时账单和 SQLite 账本，先验证仅预览不写入，再调整分类与备注映射后确认导入，并检查失败行导出、重复跳过及新 CLI 进程读取到的持久化交易：
 
 ```bash
-python scripts/smoke_csv_import.py
+python3 scripts/smoke_transaction_csv_import.py
 ```
 
 运行银行流水核对真实网页冒烟流程。它先录入已知交易，再解析示例流水，检查收支金额、字段映射、同额异日候选、流水独有和账本独有分类、疑似重复提示及手动关联；确认补记单笔后重启服务，验证交易金额、账户和核对进度持久化，并检查未确认流水没有写入账本：

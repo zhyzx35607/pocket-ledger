@@ -443,15 +443,18 @@ def commit_import(
     preview: dict[str, Any],
     source_name: str | None = None,
     row_overrides: list[dict[str, Any]] | None = None,
+    skip_duplicates: bool = True,
 ) -> dict[str, Any]:
-    """将预览中有效且尚未重复的记录写入账本，并可覆盖逐行分类和备注。"""
+    """写入预览中的有效记录，可选择跳过标记为重复的行。"""
+    if not isinstance(skip_duplicates, bool):
+        raise ValueError("重复记录选项格式错误")
     overrides: dict[int, dict[str, str]] = {}
     if row_overrides is not None:
         if not isinstance(row_overrides, list):
             raise ValueError("逐行修改格式错误")
         ready_lines = {
             row.get("line_number") for row in preview.get("rows", [])
-            if row.get("status") == "ready"
+            if row.get("status") == "ready" or (not skip_duplicates and row.get("status") == "duplicate")
         }
         for override in row_overrides:
             if not isinstance(override, dict):
@@ -484,7 +487,9 @@ def commit_import(
             if row.get("status") == "error":
                 errors.append(f"第 {row.get('line_number', '?')} 行：{row.get('error', '数据无效')}")
                 continue
-            if row.get("status") != "ready":
+            if row.get("status") != "ready" and not (
+                not skip_duplicates and row.get("status") == "duplicate"
+            ):
                 if row.get("status") == "duplicate":
                     duplicates += 1
                 continue
@@ -502,7 +507,9 @@ def commit_import(
                     "SELECT 1 FROM accounts WHERE id = ?", (account_id,)
                 ).fetchone():
                     raise ValueError(f"找不到账户：{account_id}")
-                if _duplicate_exists(db, tx_date, description, amount_cents, kind, account_id):
+                if skip_duplicates and _duplicate_exists(
+                    db, tx_date, description, amount_cents, kind, account_id
+                ):
                     duplicates += 1
                     continue
                 fingerprint = "\x1f".join((tx_date, description.casefold(), str(amount_cents)))
@@ -510,6 +517,8 @@ def commit_import(
                     fingerprint += f"\x1faccount:{account_id}"
                 if kind == "refund":
                     fingerprint += "\x1frefund"
+                if not skip_duplicates:
+                    fingerprint += f"\x1fsource:{filename}\x1fline:{row.get('line_number', -1)}"
                 source_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
                 cursor = db.execute(
                     "INSERT OR IGNORE INTO transactions(date, description, amount_cents, category, source_hash, source_name, kind, account_id, note) "

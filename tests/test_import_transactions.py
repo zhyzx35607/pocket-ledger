@@ -183,6 +183,89 @@ class TestImportSafetyAndOverrides(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT id FROM import_batches").fetchall(), [(first_result["batch_id"],)])
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch_transactions").fetchone()[0], 2)
 
+    def test_commit_can_include_existing_and_in_file_duplicates_idempotently(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        ledger = Ledger(db_path)
+        ledger.add_transaction("2026-12-02", "同一家商户", -1200, "餐饮")
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,分类\n"
+            "2026-12-02,同一家商户,-12.00,餐饮\n"
+            "2026-12-02,同一家商户,-12.00,餐饮\n",
+            encoding="utf-8",
+        )
+
+        preview = preview_csv(db_path, source)
+
+        self.assertEqual(preview["summary"], {"total": 2, "ready": 0, "duplicates": 2, "errors": 0})
+        before_transactions = ledger.transactions()
+        default_result = commit_import(db_path, preview)
+        self.assertEqual(default_result, {
+            "imported": 0, "duplicates": 2, "errors": [], "batch_id": None,
+        })
+        self.assertEqual(ledger.transactions(), before_transactions)
+
+        row_overrides = [{"line_number": 3, "category": "礼物", "note": "保留重复"}]
+        included_result = commit_import(
+            db_path, preview, row_overrides=row_overrides, skip_duplicates=False,
+        )
+
+        self.assertEqual(included_result["imported"], 2)
+        self.assertEqual(included_result["duplicates"], 0)
+        self.assertEqual(included_result["errors"], [])
+        self.assertIsNotNone(included_result["batch_id"])
+        saved = ledger.transactions()
+        self.assertEqual(len(saved), 3)
+        self.assertCountEqual(
+            [(row["date"], row["description"], row["amount_cents"], row["category"], row["note"])
+             for row in saved],
+            [
+                ("2026-12-02", "同一家商户", -1200, "餐饮", ""),
+                ("2026-12-02", "同一家商户", -1200, "餐饮", ""),
+                ("2026-12-02", "同一家商户", -1200, "礼物", "保留重复"),
+            ],
+        )
+
+        repeated_result = commit_import(
+            db_path, preview, row_overrides=row_overrides, skip_duplicates=False,
+        )
+
+        self.assertEqual(repeated_result, {
+            "imported": 0, "duplicates": 2, "errors": [], "batch_id": None,
+        })
+        self.assertEqual(ledger.transactions(), saved)
+        with sqlite3.connect(db_path) as db:
+            self.assertEqual(db.execute("SELECT id FROM import_batches").fetchall(), [(included_result["batch_id"],)])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch_transactions").fetchone()[0], 2)
+
+    def test_included_in_file_duplicate_rows_remain_idempotent_after_preview_changes(self) -> None:
+        db_path = self.tmp_path / "ledger.sqlite3"
+        ledger = Ledger(db_path)
+        source = self.tmp_path / "bank.csv"
+        source.write_text(
+            "日期,商户,金额,分类\n"
+            "2026-12-02,同一家商户,-12.00,餐饮\n"
+            "2026-12-02,同一家商户,-12.00,餐饮\n",
+            encoding="utf-8",
+        )
+
+        first_preview = preview_csv(db_path, source)
+        self.assertEqual(first_preview["summary"], {"total": 2, "ready": 1, "duplicates": 1, "errors": 0})
+        included_result = commit_import(db_path, first_preview, skip_duplicates=False)
+
+        self.assertEqual(included_result["imported"], 2)
+        self.assertEqual(included_result["duplicates"], 0)
+        self.assertEqual(len(ledger.transactions()), 2)
+
+        second_preview = preview_csv(db_path, source)
+        self.assertEqual(second_preview["summary"], {"total": 2, "ready": 0, "duplicates": 2, "errors": 0})
+        repeated_result = commit_import(db_path, second_preview, skip_duplicates=False)
+
+        self.assertEqual(repeated_result, {
+            "imported": 0, "duplicates": 2, "errors": [], "batch_id": None,
+        })
+        self.assertEqual(len(ledger.transactions()), 2)
+
     def test_cancelled_preview_preserves_existing_transactions_and_account_balance(self) -> None:
         from pocket_ledger.account_transfers.service import Ledger as AccountLedger
 

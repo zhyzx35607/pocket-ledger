@@ -140,10 +140,12 @@ def main() -> int:
         try:
             page = _request(base + "/import-transactions")
             assert "保存这组字段映射" in page and "确认导入账本" in page
+            assert 'id="skip-duplicates" type="checkbox" checked' in page
             assert 'id="map-note"' in page
             app = _request(base + "/import-static/app.js")
             assert "/api/import-transactions/preview" in app
             assert "rowOverrides" in app and "downloadFailures" in app and "note: $('map-note')" in app
+            assert "skip_duplicates: skipDuplicates" in app and "updateDuplicateSelection" in app
             meta = _request(base + "/api/import-transactions/meta")
             assert meta["saved_mappings"] == []
 
@@ -199,25 +201,48 @@ def main() -> int:
             duplicate_preview = _post_json(base + "/api/import-transactions/preview", payload)
             assert duplicate_preview["summary"] == {"total": 6, "ready": 0, "duplicates": 5, "errors": 1}
 
+            skipped = _post_json(base + "/api/import-transactions/commit", payload)
+            assert skipped["imported"] == 0 and skipped["duplicates"] == 5
+            assert skipped["failed"] == 1 and skipped["batch_id"] is None
+            skipped_rows = list(csv.DictReader(io.StringIO(skipped["failed_csv"], newline="")))
+            assert len(skipped_rows) == 6
+            assert sum(row["导入状态"] == "重复，已跳过" for row in skipped_rows) == 5
+            assert sum(row["导入状态"] == "导入失败" for row in skipped_rows) == 1
+
+            included = _post_json(base + "/api/import-transactions/commit", {
+                **payload,
+                "row_overrides": [override],
+                "skip_duplicates": False,
+            })
+            assert included["imported"] == 5 and included["duplicates"] == 0
+            assert included["failed"] == 1 and included["batch_id"]
+            included_failures = list(csv.DictReader(io.StringIO(included["failed_csv"], newline="")))
+            assert len(included_failures) == 1
+            assert included_failures[0]["交易对方"] == "示例错误行"
+            assert included_failures[0]["导入状态"] == "导入失败"
+
             dashboard = _request(base + MONTH_URL)
             summary = dashboard["summary"]
-            assert summary["income"] == 8600.0 and summary["expenses"] == 167.9
-            assert summary["refunds"] == 18.0 and summary["net"] == 8450.1
-            assert len(dashboard["transactions"]) == 6
+            assert summary["income"] == 17200.0 and summary["expenses"] == 330.8
+            assert summary["refunds"] == 36.0 and summary["net"] == 16905.2
+            assert len(dashboard["transactions"]) == 11
             imported = next(item for item in dashboard["transactions"] if item["description"] == "邻里超市")
             assert imported["category"] == "家庭用品" and imported["note"] == override["note"]
             coffee = next(item for item in dashboard["transactions"] if item["description"] == "巷口咖啡")
             assert coffee["note"] == "咖啡账单备注"
             categories = {item["category"]: item for item in summary["categories"]}
-            assert categories["家庭用品"]["net_expense_cents"] == 12840
+            assert categories["家庭用品"]["net_expense_cents"] == 25680
             assert categories["既有分类"]["net_expense_cents"] == 500
-            assert balance_before + sum(row["amount_cents"] for row in rows if row["status"] == "ready") == next(
+            imported_balance = balance_before + 2 * sum(
+                row["amount_cents"] for row in rows if row["status"] == "ready"
+            )
+            assert imported_balance == next(
                 item["current_balance_cents"] for item in _accounts(base) if item["id"] == account_id
             )
 
             search = _request(base + "/api/dashboard?month=2026-12&q=%E5%B7%B7%E5%8F%A3%E5%92%96%E5%95%A1")
-            assert len(search["transactions"]) == 1
-            assert search["transactions"][0]["account_name"] == "演示银行卡"
+            assert len(search["transactions"]) == 2
+            assert all(item["account_name"] == "演示银行卡" for item in search["transactions"])
         finally:
             _stop_server(server)
 
@@ -225,16 +250,28 @@ def main() -> int:
         server, base = _start_server(db_path, env)
         try:
             after_restart = _request(base + MONTH_URL)
-            assert len(after_restart["transactions"]) == 6
+            assert len(after_restart["transactions"]) == 11
             persisted = next(item for item in after_restart["transactions"]
                              if item["description"] == "邻里超市")
             assert persisted["category"] == "家庭用品" and persisted["note"] == "冒烟分类备注"
-            assert after_restart["summary"]["income"] == 8600.0
-            assert after_restart["summary"]["expenses"] == 167.9
-            assert after_restart["summary"]["refunds"] == 18.0
+            assert after_restart["summary"]["income"] == 17200.0
+            assert after_restart["summary"]["expenses"] == 330.8
+            assert after_restart["summary"]["refunds"] == 36.0
             persisted_balance = next(item["current_balance_cents"] for item in _accounts(base)
                                      if item["id"] == account_id)
-            assert persisted_balance == balance_before + 845510
+            assert persisted_balance == imported_balance
+
+            included_undo = _post_json(base + "/api/import-transactions/undo", {
+                "batch_id": included["batch_id"],
+            })
+            assert included_undo["removed"] == 5
+            after_included_undo = _request(base + MONTH_URL)
+            assert len(after_included_undo["transactions"]) == 6
+            assert after_included_undo["summary"]["income"] == 8600.0
+            assert after_included_undo["summary"]["expenses"] == 167.9
+            assert after_included_undo["summary"]["refunds"] == 18.0
+            assert next(item["current_balance_cents"] for item in _accounts(base)
+                        if item["id"] == account_id) == balance_before + 845510
 
             undo = _post_json(base + "/api/import-transactions/undo", {"batch_id": commit["batch_id"]})
             assert undo["removed"] == 5
