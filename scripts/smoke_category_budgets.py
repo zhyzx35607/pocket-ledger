@@ -135,7 +135,9 @@ def main() -> None:
                     assert response.status == 200 and body
                     assert content_type in response.headers.get("Content-Type", "")
                     if asset == "app.js":
-                        assert b"data-category-drilldown" in body and b"#transactions" in body
+                        assert b"data-toggle-category-transactions" in body
+                        assert b"data-category-detail" in body
+                        assert b"/api/category-budgets/transactions?" in body
 
             # The existing POST endpoint creates and updates; DELETE removes the
             # same month/category pair through the real web application.

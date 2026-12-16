@@ -452,6 +452,38 @@ class RefundLinkCliTests(unittest.TestCase):
         }
         self.assertEqual(categories["宠物"]["refund_cents"] + categories["娱乐"]["refund_cents"], 0)
 
+    def test_metadata_edits_preserve_explicit_refund_allocations(self):
+        self.set_splits(self.first_expense["id"], [
+            {"category": "食品", "amount_cents": 6000},
+            {"category": "家电", "amount_cents": 4000},
+        ])
+        ledger = Ledger(self.db_path)
+        refund = ledger.register_refund(
+            self.first_expense["id"], 2000, date="2026-01-12",
+            allocations=[
+                {"category": "食品", "amount_cents": 500},
+                {"category": "家电", "amount_cents": 1500},
+            ],
+        )
+
+        ledger.update_refund(
+            refund["id"],
+            tx_date="2026-01-14",
+            description="调整后的退款说明",
+            pending=True,
+        )
+
+        self.assertEqual(
+            self.refund_allocations(refund["id"]),
+            [("食品", 500), ("家电", 1500)],
+        )
+        categories = {
+            item["category"]: item
+            for item in ledger.summary("2026-01")["categories"]
+        }
+        self.assertEqual(categories["食品"]["pending_refund_cents"], 500)
+        self.assertEqual(categories["家电"]["pending_refund_cents"], 1500)
+
     def test_unsplit_refunds_persist_inferred_allocations(self):
         for amount_cents, pending in ((2000, False), (3000, False), (1000, True)):
             with self.subTest(amount_cents=amount_cents, pending=pending):

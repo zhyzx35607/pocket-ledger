@@ -1,1 +1,21 @@
 .month-controls{display:flex;align-items:flex-end;gap:8px}.secondary-button{border:1px solid #d5dfd6;border-radius:8px;background:#fff;color:var(--green);padding:9px 12px;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}.secondary-button:hover{border-color:#9db9a4;background:#f8faf7}.secondary-button:disabled{opacity:.6;cursor:wait}.category-card.inactive{background:#f8f9f6;border-color:#e4e9e3}.category-card.inactive .status.inactive{color:#7d8981}.inactive-track{border:1px dashed #d5dcd5;background:#ecefeb}.inactive-track i{display:none}@media(max-width:760px){.month-controls{flex-wrap:wrap}}@media(max-width:500px){.month-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.month-picker{grid-template-columns:auto minmax(0,1fr)}.secondary-button{width:100%}}
+
+.detail-toggle{border:0;background:transparent;color:#226c4b;padding:4px 0;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.detail-toggle:hover{text-decoration:underline}
+.category-transactions{margin-top:14px;padding-top:14px;border-top:1px solid #e5e9e2}
+.category-transactions[hidden]{display:none}
+.transaction-detail-heading h4{margin:0 0 10px;font-size:14px}
+.transaction-detail-table-wrap{overflow-x:auto}
+.transaction-detail-table{width:100%;min-width:640px;border-collapse:collapse;font-size:12px}
+.transaction-detail-table th,.transaction-detail-table td{padding:9px 8px;border-bottom:1px solid #e8ece7;text-align:left;vertical-align:top}
+.transaction-detail-table th{color:#718078;font-weight:600;white-space:nowrap}
+.transaction-detail-table td:first-child,.transaction-detail-table td:nth-child(n+3){white-space:nowrap;font-variant-numeric:tabular-nums}
+.transaction-detail-table a{color:#226c4b;font-weight:600;text-decoration:none}
+.transaction-detail-table a:hover{text-decoration:underline}
+.transaction-detail-table .refund-row td{background:#fafbf9;color:#718078}
+.transaction-detail-table .refund-row .income{color:#527d61}
+.refund-relation{display:block;margin-bottom:3px;color:#718078;font-size:11px}
+.transaction-detail-note,.transaction-detail-empty,.transaction-detail-summary{margin:9px 0 0;color:#718078;font-size:12px}
+.transaction-detail-summary{font-weight:700;color:#33483a}
+.transaction-detail-empty.error{color:#b44f42}
+@media(max-width:560px){.category-transactions{margin-top:12px;padding-top:12px}.transaction-detail-table{min-width:590px}}

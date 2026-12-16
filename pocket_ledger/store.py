@@ -680,7 +680,8 @@ class Ledger:
                 "UPDATE transactions SET date = ?, description = ?, amount_cents = ?, kind = ? WHERE id = ?",
                 (new_date, new_description, amount, new_kind, refund_id),
             )
-            db.execute("DELETE FROM refund_allocations WHERE refund_id = ?", (refund_id,))
+            if target_expense_id != current_expense_id or amount != abs(int(row["amount_cents"])):
+                db.execute("DELETE FROM refund_allocations WHERE refund_id = ?", (refund_id,))
             transactions, links = self._refund_state(db)
             calculate_refund_link(transactions, links, str(refund_id), str(target_expense_id))
             db.execute(
