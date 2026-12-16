@@ -58,6 +58,10 @@
       <div class="panel-heading"><div><p class="eyebrow">第三步</p><h2 id="preview-heading">导入预览</h2></div><button id="edit-button" class="quiet-button" type="button">返回调整字段</button></div>
       <div class="summary-grid" id="preview-summary"></div>
       <div class="duplicate-note" id="duplicate-note" hidden></div>
+      <div class="duplicate-choice" id="duplicate-choice" hidden>
+        <label><input id="skip-duplicates" type="checkbox" checked> 跳过疑似重复记录</label>
+        <span>取消勾选后，这些记录也会写入账本。</span>
+      </div>
       <div class="table-wrap"><table><thead><tr><th>CSV 行</th><th>日期</th><th>商户或说明</th><th>账户</th><th>导入分类</th><th>备注</th><th>类型</th><th class="amount">金额</th><th>检查结果</th></tr></thead><tbody id="preview-rows"></tbody></table></div>
       <datalist id="category-options"></datalist>
       <div class="action-row preview-actions"><span class="hint" id="preview-note">请检查重复提示和分类后再导入。</span><div class="action-buttons"><button id="cancel-button" class="quiet-button" type="button">取消导入</button><button id="import-button" type="button">确认导入账本</button></div></div>

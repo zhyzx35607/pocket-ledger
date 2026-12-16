@@ -825,14 +825,14 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             preview["encoding"] = str(payload.get("encoding") or "utf-8")
             return preview
 
-        def _import_failures_csv(self, preview: dict) -> str:
+        def _import_failures_csv(self, preview: dict, skip_duplicates: bool = True) -> str:
             output = io.StringIO(newline="")
             headers = list(preview.get("headers", []))
             writer = csv.writer(output)
             writer.writerow([*headers, "导入状态", "导入错误"])
             for row in preview.get("rows", []):
                 status = row.get("status")
-                if status not in ("error", "duplicate"):
+                if status != "error" and not (skip_duplicates and status == "duplicate"):
                     continue
                 raw = row.get("raw") or {}
                 reason = row.get("error") or ("疑似重复，已跳过" if status == "duplicate" else "数据无效")
@@ -1706,6 +1706,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if path == "/api/import-transactions/commit":
                 try:
                     payload = self._read_json(max_bytes=56 * 1024 * 1024)
+                    skip_duplicates = payload.get("skip_duplicates", True)
+                    if not isinstance(skip_duplicates, bool):
+                        raise ValueError("重复记录选项格式错误")
                     preview = self._import_preview(payload)
                     should_save = payload.get("save_mapping", False)
                     if not isinstance(should_save, bool):
@@ -1723,6 +1726,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                         preview,
                         preview["source_name"],
                         row_overrides=payload.get("row_overrides"),
+                        skip_duplicates=skip_duplicates,
                     )
                     for error in result["errors"]:
                         match = re.match(r"第 (\d+) 行：(.*)", error)
@@ -1736,7 +1740,7 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                                 row.update(status="error", error=match.group(2))
                     result.update(
                         failed=len(result["errors"]),
-                        failed_csv=self._import_failures_csv(preview),
+                        failed_csv=self._import_failures_csv(preview, skip_duplicates),
                         summary={
                             "imported": result["imported"],
                             "duplicates": result["duplicates"],
