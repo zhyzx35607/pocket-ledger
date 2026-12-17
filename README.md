@@ -508,6 +508,7 @@ pocket-ledger bill month --month "$month" --db "$bill_db"
 pocket-ledger transaction list --db "$bill_db"
 pocket-ledger bill pause 1 --db "$bill_db"
 pocket-ledger bill resume 1 --db "$bill_db"
+pocket-ledger bill delete 1 --db "$bill_db"  # 删除模板，不会删除已生成的真实交易
 ```
 
 用 `upcoming` 按指定起始日期和天数预览未来安排；日期范围包含起始日，输出逐笔列出预计日期、金额和状态，不会写入真实交易。列表还会保留未处理的当前逾期账期，以及此前最近一次跳过的账期，核对时请留意日期与状态：
@@ -518,10 +519,10 @@ pocket-ledger upcoming --from-date "$today" --days 150 --db "$bill_db"
 
 上例中的 `bill 1` 是固定支出、`bill 2` 是固定收入；`bill generate --amount` 填写实际发生金额（单位为元，固定支出和固定收入都填写正数），`--date` 填写实际交易日期，省略时才使用账期日期。确认前的 `bill month` 只会显示待支付预计金额，确认后会转为已支付实际金额；`transaction list` 只会显示已经确认的真实交易。`bill pause`（别名 `bill deactivate`）可停用账单，`bill resume`（别名 `bill activate`）可重新启用。
 
-可用真实 CLI 和临时账本运行周期账单端到端冒烟，检查按月与按年预览、停用过滤、预览不写流水及确认后只生成一笔实际交易：
+可用真实 CLI 和临时账本运行周期账单端到端冒烟，检查模板创建、查看与删除，指定实际交易日期生成，预览不写流水及确认后仅生成一笔交易：
 
 ```bash
-python scripts/smoke_recurring_expenses.py
+python scripts/smoke_recurring_transactions.py
 ```
 
 ### 生成指定月份账目

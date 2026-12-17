@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI_OVERRIDE = shlex.split(os.environ.get("POCKET_LEDGER_CLI", ""))
 CLI = CLI_OVERRIDE or [sys.executable, "-m", "pocket_ledger"]
 DUE_DATE = "2099-02-15"
+EXPENSE_TRANSACTION_DATE = "2099-02-16"
 INCOME_DUE_DATE = "2099-02-20"
 MONTH = DUE_DATE[:7]
 BILL_NAME = "房租"
@@ -160,7 +161,7 @@ def check_paid_state(db_path: Path, expense_transaction_id: str, income_transact
     listing = run_cli(db_path, "transaction", "list").stdout
     rows = [line for line in listing.splitlines() if line.startswith("#")]
     require(len(rows) == 2, f"固定支出与收入应各新增一笔真实交易：\n{listing}")
-    contains(listing, f"#{expense_transaction_id} {DUE_DATE}｜{BILL_NAME}｜-{BILL_AMOUNT} 元｜{CATEGORY}",
+    contains(listing, f"#{expense_transaction_id} {EXPENSE_TRANSACTION_DATE}｜{BILL_NAME}｜-{BILL_AMOUNT} 元｜{CATEGORY}",
              "固定支出真实交易的日期、名称、金额或分类错误")
     contains(listing,
              f"#{income_transaction_id} {INCOME_DUE_DATE}｜{INCOME_NAME}｜3,200.00 元｜{INCOME_CATEGORY}",
@@ -187,7 +188,7 @@ def check_paid_state(db_path: Path, expense_transaction_id: str, income_transact
     history = run_cli(db_path, "bill", "history").stdout
     history_rows = [line for line in history.splitlines() if line.strip()]
     expected_history_rows = {
-        f"{DUE_DATE}｜{BILL_NAME}｜已支付 {BILL_AMOUNT} 元｜真实交易 #{expense_transaction_id}",
+        f"{EXPENSE_TRANSACTION_DATE}｜{BILL_NAME}｜已支付 {BILL_AMOUNT} 元｜真实交易 #{expense_transaction_id}",
         f"{INCOME_DUE_DATE}｜{INCOME_NAME}｜已支付 3,200.00 元｜真实交易 #{income_transaction_id}",
     }
     require(
@@ -214,7 +215,7 @@ def check_duplicate_rejected(db_path: Path, expense_bill_id: str, expense_transa
     listing = run_cli(db_path, "transaction", "list").stdout
     rows = [line for line in listing.splitlines() if line.startswith("#")]
     require(len(rows) == 2, f"重复确认后不应新增真实交易：\n{listing}")
-    contains(listing, f"#{expense_transaction_id} {DUE_DATE}｜{BILL_NAME}｜-{BILL_AMOUNT} 元｜{CATEGORY}",
+    contains(listing, f"#{expense_transaction_id} {EXPENSE_TRANSACTION_DATE}｜{BILL_NAME}｜-{BILL_AMOUNT} 元｜{CATEGORY}",
              "重复确认不应改变原真实支出")
     summary = run_cli(db_path, "transaction", "summary", "--month", MONTH).stdout
     contains(summary, "普通收入 3,200.00 元", "重复确认后真实收入应保持唯一")
@@ -222,6 +223,22 @@ def check_duplicate_rejected(db_path: Path, expense_bill_id: str, expense_transa
     budget = run_cli(db_path, "budget", "--month", MONTH).stdout
     contains(budget, f"{CATEGORY}｜预算 {BUDGET_AMOUNT} 元｜已用 {BILL_AMOUNT} 元｜剩余 71.50 元",
              "重复确认不应重复占用分类预算")
+
+
+def check_delete_bill(db_path: Path, bill_id: str, transaction_id: str) -> None:
+    run_cli(db_path, "bill", "delete", bill_id)
+    listing = run_cli(db_path, "bill", "list").stdout
+    require(
+        f"#{bill_id} {BILL_NAME}" not in listing,
+        f"删除后固定账单仍出现在列表中：\n{listing}",
+    )
+
+    transactions = run_cli(db_path, "transaction", "list").stdout
+    contains(
+        transactions,
+        f"#{transaction_id} {EXPENSE_TRANSACTION_DATE}｜{BILL_NAME}｜-{BILL_AMOUNT} 元｜{CATEGORY}",
+        "删除固定账单不应删除已经生成的真实交易",
+    )
 
 
 def check_month_backfill(db_path: Path) -> None:
@@ -323,7 +340,9 @@ def main() -> None:
         check_preview(db_path)
         check_pause_resume(db_path, income_bill_id)
 
-        generated = run_cli(db_path, "bill", "generate", bill_id).stdout
+        generated = run_cli(
+            db_path, "bill", "generate", bill_id, "--date", EXPENSE_TRANSACTION_DATE
+        ).stdout
         expense_transaction_match = re.search(r"已生成账单 #\d+ 的真实交易 #(\d+)", generated)
         require(expense_transaction_match is not None, f"无法读取生成的真实支出编号：\n{generated}")
         expense_transaction_id = expense_transaction_match.group(1)
@@ -334,11 +353,12 @@ def main() -> None:
 
         check_paid_state(db_path, expense_transaction_id, income_transaction_id)
         check_duplicate_rejected(db_path, bill_id, expense_transaction_id)
+        check_delete_bill(db_path, bill_id, expense_transaction_id)
         check_month_backfill(backfill_db_path)
 
     print(
-        "固定收支交易冒烟通过：预览、暂停/恢复、确认入账、预算、持久化、重复防护，"
-        "以及指定月份补记预览/确认和真实交易查询均正常。"
+        "固定收支交易冒烟通过：模板创建/查看/删除、指定日期确认入账、预算、"
+        "持久化、重复防护，以及指定月份补记预览/确认和真实交易查询均正常。"
     )
 
 
