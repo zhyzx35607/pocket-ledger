@@ -39,6 +39,47 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_service_generates_income_with_default_category_and_advances_schedule(self):
+        ledger = RecurringLedger(self.db)
+        bill = ledger.create_bill(
+            "月度工资", 50000, "monthly", "2025-01-31", kind="income",
+        )
+
+        self.assertEqual(bill["kind"], "income")
+        self.assertEqual(bill["category"], "固定收入")
+
+        payment = ledger.generate_payment(bill["id"])
+        transaction = ledger.get_transaction(payment["transaction_id"])
+
+        self.assertEqual(transaction["amount_cents"], 50000)
+        self.assertEqual(transaction["category"], "固定收入")
+        self.assertEqual(transaction["kind"], "income")
+        self.assertEqual(ledger.get_bill(bill["id"])["next_due_date"], "2025-02-28")
+
+    def test_generate_cli_records_regular_income_payment(self):
+        due_date = "2099-03-15"
+
+        created = self.cli(
+            "bill", "add", "--name", "工资", "--amount", "500.00",
+            "--kind", "income", "--cadence", "monthly", "--next-due", due_date,
+            "--category", "工资",
+        )
+        self.assertIn("已创建固定收入 #1：工资", created)
+
+        generated = self.cli("bill", "generate", "1")
+        self.assertIn("已生成账单 #1 的真实交易 #1", generated)
+        self.assertIn(f"{due_date}｜工资｜500.00", generated)
+
+        transactions = Ledger(self.db).transactions(month="2099-03")
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]["date"], due_date)
+        self.assertEqual(transactions[0]["description"], "工资")
+        self.assertEqual(transactions[0]["category"], "工资")
+        self.assertEqual(transactions[0]["amount_cents"], 50000)
+        self.assertEqual(transactions[0]["kind"], "income")
+        self.assertIn("普通收入 500.00 元", self.cli("transaction", "summary", "--month", "2099-03"))
+        self.assertEqual(RecurringLedger(self.db).get_bill(1)["next_due_date"], "2099-04-15")
+
     def test_bill_payment_creates_one_budgeted_transaction(self):
         due_date = "2099-02-15"
         month = "2099-02"
@@ -117,6 +158,7 @@ class RecurringTransactionsCliTest(unittest.TestCase):
 
         repeated = self.cli("bill", "generate-month", "--month", "2025-01", "--confirm")
         self.assertIn("已按月生成 0 笔真实交易", repeated)
+        self.assertIn("重复跳过｜已有交易 #", repeated)
         transactions = Ledger(self.db).transactions(month="2025-01")
         self.assertEqual(len(transactions), 1)
         self.assertEqual(transactions[0]["date"], "2025-01-31")
