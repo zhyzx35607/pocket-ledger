@@ -572,6 +572,12 @@ pocket-ledger transaction list --db "$generation_db"
 
 生成后，两个月的账期均显示已支付，交易列表中有两笔房租，日期分别为 2024-12-15 和 2025-01-15。对任一月份再次执行 `--confirm` 会显示生成 0 笔。
 
+可用真实 CLI 和隔离的临时账本验证固定收支规则的创建、查看、暂停与恢复，以及指定月份预览、确认和重复确认不重复记账：
+
+```bash
+python scripts/smoke_recurring_entries.py
+```
+
 如需验证同一账期的重复保护，可在临时账本中把已确认账单的下次账期临时改回原日期后重试：
 
 ```bash

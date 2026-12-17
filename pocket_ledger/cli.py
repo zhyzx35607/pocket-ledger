@@ -1491,6 +1491,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     amount = item["transaction_amount_cents"]
                     category = item["transaction_category"]
                     kind = "income" if amount > 0 else "expense"
+                    if generating_month and args.confirm:
+                        state = "重复跳过"
                     state += (
                         f"｜已有交易 #{item['transaction_id']}"
                         f"｜交易日期 {item['transaction_date']}"
