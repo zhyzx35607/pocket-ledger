@@ -6,6 +6,7 @@ import calendar
 import csv
 import io
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -164,18 +165,20 @@ def main() -> None:
         },
     }
     expected_current = {
-        today.isoformat(): {"总支出": 6000, "已关联退款": 0, "实际消费": 6000, "收入": 1200, "到账退款": 0, "净额": -4800, "交易笔数": 2},
+        today.isoformat(): {"总支出": 6000, "已关联退款": 0, "实际消费": 6000, "收入": 1200, "到账退款": 0, "净额": -4800, "交易笔数": 3},
         refund_day.isoformat(): {"总支出": 0, "已关联退款": 0, "实际消费": 0, "收入": 0, "到账退款": 2000, "净额": 2000, "交易笔数": 1},
     }
     if today.day == 1:
         expected_current[today.isoformat()]
         expected_current[today.isoformat()]["到账退款"] = 2000
         expected_current[today.isoformat()]["净额"] = -2800
-        expected_current[today.isoformat()]["交易笔数"] = 3
+        expected_current[today.isoformat()]["交易笔数"] = 4
         expected_current.pop(refund_day.isoformat())
 
     server: subprocess.Popen | None = None
-    with tempfile.TemporaryDirectory(prefix=".pocket-ledger-calendar-", dir=ROOT) as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="pocket-ledger-calendar-", dir=os.environ.get("TMPDIR") or None
+    ) as directory:
         work = Path(directory)
         db_path = work / "ledger.sqlite3"
         sample = work / "跨月样例.csv"
@@ -188,6 +191,13 @@ def main() -> None:
         refund_id = int(by_description["购物部分退款"]["id"])
         split_id = int(by_description["今日拆分消费"]["id"])
         ledger.link_refund(refund_id, source_id)
+        pending_refund = ledger.register_refund(
+            source_id,
+            500,
+            date=today,
+            description="购物待到账退款",
+            pending=True,
+        )
         _run_cli("split-set", str(split_id), "--db", str(db_path),
                  "--item", "餐饮=35.00", "--item", "日用品=25.00", "--yes")
         _run_cli("bill", "add", "--name", "未来固定账单", "--amount", "999.99",
@@ -223,6 +233,28 @@ def main() -> None:
             for month_days in (previous_days, current_days):
                 if not any(row["transaction_count"] == 0 for row in month_days.values()):
                     raise AssertionError("月历没有保留无交易的空日期")
+            empty_date = next(
+                row["date"]
+                for row in previous_data["days"]
+                if row["transaction_count"] == 0
+            )
+            empty_detail = _json(
+                base, f"/api/spending-calendar/{empty_date}/transactions"
+            )
+            if empty_detail["date"] != empty_date or empty_detail["transactions"]:
+                raise AssertionError(f"空白日期明细应为空：{empty_detail}")
+            if any(
+                empty_detail[key] != 0
+                for key in (
+                    "expense_cents",
+                    "gross_expense_cents",
+                    "income_cents",
+                    "refund_received_cents",
+                    "net_cents",
+                    "transaction_count",
+                )
+            ):
+                raise AssertionError(f"空白日期明细金额应为零：{empty_detail}")
             source_row = previous_days[source_day.isoformat()]
             if (source_row["gross_expense_cents"], source_row["refund_cents"],
                     source_row["expense_cents"], source_row["net_cents"], source_row["transaction_count"]) != (10000, 2000, 8000, -10000, 1):
@@ -238,8 +270,21 @@ def main() -> None:
             detail_items = today_detail["transactions"]
             if len(detail_items) != today_row["transaction_count"]:
                 raise AssertionError("拆分行被重复计入当天交易笔数")
-            if {item["description"] for item in detail_items} != {"今日拆分消费", "今日收入"} | ({"购物部分退款"} if refund_day == today else set()):
+            expected_detail_names = {"今日拆分消费", "今日收入", "购物待到账退款"}
+            if refund_day == today:
+                expected_detail_names.add("购物部分退款")
+            if {item["description"] for item in detail_items} != expected_detail_names:
                 raise AssertionError(f"当天交易明细不匹配：{detail_items}")
+            pending_items = [item for item in detail_items if item["id"] == pending_refund["id"]]
+            if len(pending_items) != 1 or (
+                pending_items[0]["kind"], pending_items[0]["status"], pending_items[0]["amount_cents"]
+            ) != ("refund_pending", "pending", 500):
+                raise AssertionError(f"待退款明细状态或金额错误：{pending_items}")
+            if (today_detail["expense_cents"], today_detail["income_cents"],
+                    today_detail["refund_received_cents"]) != (
+                6000, 1200, expected_current[today.isoformat()]["到账退款"]
+            ):
+                raise AssertionError(f"待退款不应进入当天现金流：{today_detail}")
             if today_row["net_cents"] != 1200 + expected_current[today.isoformat()]["到账退款"] - 6000:
                 raise AssertionError(f"同日收入、支出和到账退款净额错误：{today_row}")
             for item in detail_items:
@@ -259,10 +304,10 @@ def main() -> None:
                 raise AssertionError(f"上月 CSV 月合计错误：{previous_totals}")
             if current_totals != {
                 "总支出": 6000, "已关联退款": 0, "实际消费": 6000,
-                "收入": 1200, "到账退款": 2000, "净额": -2800, "交易笔数": 3,
+                "收入": 1200, "到账退款": 2000, "净额": -2800, "交易笔数": 4,
             }:
                 raise AssertionError(f"本月 CSV 月合计错误：{current_totals}")
-            print(f"月历冒烟通过：{previous_month}、{current_month}，已核对拆分、跨月退款、固定账单排除、原交易详情与逐日 CSV。")
+            print(f"月历冒烟通过：{previous_month}、{current_month}，已核对空白日期明细、待退款现金流排除、拆分、跨月退款、固定账单排除、原交易详情与逐日 CSV。")
         finally:
             _stop_server(server)
 

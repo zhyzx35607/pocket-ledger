@@ -14,3 +14,4 @@
 .day-net.neutral{color:var(--muted)}
 .detail-total{max-width:650px;line-height:1.7}
 @media(max-width:680px){.totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 8px}.totals strong{font-size:14px}.days{grid-auto-rows:minmax(85px,1fr)}.day{gap:1px;padding:5px 3px}.day-amount{font-size:9px}.day-income,.day-refund,.day-net,.day-count{font-size:8px}.detail-heading{align-items:flex-start;flex-direction:column}.detail-total{text-align:left}}
+.transaction-amount.pending{color:var(--muted)}

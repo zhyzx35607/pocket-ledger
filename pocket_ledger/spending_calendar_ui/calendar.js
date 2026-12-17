@@ -73,12 +73,14 @@
         const cents = Math.abs(Number(item.amount_cents ?? item.signed_amount_cents ?? 0));
         const isIncome = item.kind === 'income' || item.is_expense === false || Number(item.signed_amount_cents || 0) > 0;
         const isRefund = item.kind === 'refund';
-        const label = isRefund ? '退款' : (isIncome ? '收入' : '支出');
-        const signed = isIncome || isRefund ? '+' : '−';
+        const isPendingRefund = item.kind === 'refund_pending';
+        const label = isPendingRefund ? '待退款' : isRefund ? '退款' : (isIncome ? '收入' : '支出');
+        const signed = isPendingRefund ? '' : isIncome || isRefund ? '+' : '−';
         const description = item.description ?? item.merchant ?? '未命名交易';
         const extra = item.refund_cents ? `<div class="refund-note">累计退款 ${amount(item.refund_cents)} · 实际支出 ${amount(item.net_expense_cents)}</div>` : '';
         const id = encodeURIComponent(item.id);
-        return `<article class="transaction"><div class="transaction-main"><a class="transaction-title transaction-link" href="/transactions/${id}">${escapeHtml(description)}</a><div class="transaction-meta">${escapeHtml(item.category || '未分类')} · ${label}</div>${extra}</div><a class="transaction-amount ${isIncome || isRefund ? 'income' : 'expense'} transaction-link" href="/transactions/${id}">${signed}${amount(cents)}</a></article>`;
+        const amountClass = isPendingRefund ? 'pending' : isIncome || isRefund ? 'income' : 'expense';
+        return `<article class="transaction"><div class="transaction-main"><a class="transaction-title transaction-link" href="/transactions/${id}">${escapeHtml(description)}</a><div class="transaction-meta">${escapeHtml(item.category || '未分类')} · ${label}</div>${extra}</div><a class="transaction-amount ${amountClass} transaction-link" href="/transactions/${id}">${signed}${amount(cents)}</a></article>`;
       }).join('');
     } catch (error) {
       transactions.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`;
