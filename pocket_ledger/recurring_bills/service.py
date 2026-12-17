@@ -601,8 +601,9 @@ class Ledger:
             bill = db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
             if bill and occurrence < _date(bill["next_due_date"]):
                 later = db.execute(
-                    "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
-                    (bill_id, occurrence.isoformat()),
+                    "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? "
+                    "UNION ALL SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
+                    (bill_id, occurrence.isoformat(), bill_id, occurrence.isoformat()),
                 ).fetchone()
                 if not later:
                     db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (occurrence.isoformat(), bill_id))

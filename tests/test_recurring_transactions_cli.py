@@ -182,6 +182,33 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(repeated["created"], [])
         self.assertEqual(len(ledger.list_payments(1)), 3)
 
+    def test_unlink_does_not_rewind_before_a_later_skipped_occurrence(self):
+        """解除较早付款时，不能把计划日期退回到已处理跳过期之前。"""
+        ledger = RecurringLedger(self.db)
+        bill = ledger.create_bill(
+            "每周服务费", 5000, "weekly", "2025-01-06", category="服务费",
+        )
+        payment = ledger.generate_payment(bill["id"])
+        ledger.skip_occurrence(bill["id"])
+
+        ledger.unlink_payment(bill["id"], payment["transaction_id"])
+
+        self.assertEqual(ledger.get_bill(bill["id"])["next_due_date"], "2025-01-20")
+        preview = ledger.preview_backfill("2025-01")
+        self.assertEqual(
+            [
+                (item["due_date"], item["status"])
+                for item in preview["occurrences"]
+                if item["bill_id"] == bill["id"]
+            ],
+            [
+                ("2025-01-06", "missing"),
+                ("2025-01-13", "skipped"),
+                ("2025-01-20", "missing"),
+                ("2025-01-27", "missing"),
+            ],
+        )
+
     def test_backfill_cli_records_historical_expense_and_income_without_advancing_schedule(self):
         """历史补记应正确计入月度收支，并保留账单当前计划日期。"""
         expense = self.cli(
