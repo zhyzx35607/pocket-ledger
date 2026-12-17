@@ -125,6 +125,18 @@ def _year_argument(value):
     return year
 
 
+def _date_argument(value):
+    if len(value) != 10:
+        raise argparse.ArgumentTypeError("日期须采用 YYYY-MM-DD 格式")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("日期须采用有效的 YYYY-MM-DD 日期") from exc
+    if parsed.isoformat() != value:
+        raise argparse.ArgumentTypeError("日期须采用 YYYY-MM-DD 格式")
+    return value
+
+
 def add_annual_summary_command(commands) -> None:
     """注册年度收支汇总及 CSV 导出命令。"""
     command = commands.add_parser("annual-summary", help="按年度查看收入、支出与分类明细")
@@ -327,9 +339,13 @@ def add_recurring_commands(commands):
         help="连续汇总月数，须为正整数；默认 1 个月，范围截至 --month",
     )
     _db_option(cashflow_tx)
-    export_tx = actions.add_parser("export", help="导出指定月份的逐笔交易 CSV")
+    export_tx = actions.add_parser("export", help="按月份、日期范围或类别导出逐笔交易 CSV")
     export_tx.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
-    export_tx.add_argument("--month", required=True, type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
+    month_filter = export_tx.add_mutually_exclusive_group()
+    month_filter.add_argument("--month", type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
+    month_filter.add_argument("--from-date", type=_date_argument, metavar="YYYY-MM-DD", help="日期范围起始日（含当天，须与 --to-date 一起使用）")
+    export_tx.add_argument("--to-date", type=_date_argument, metavar="YYYY-MM-DD", help="日期范围结束日（含当天，须与 --from-date 一起使用）")
+    export_tx.add_argument("--category", help="仅导出指定类别；可与日期范围或月份组合")
     _db_option(export_tx)
     compare_months_tx = actions.add_parser(
         "compare-months",
@@ -913,11 +929,10 @@ def _print_reimbursement_record(record: dict) -> None:
 
 def run_recurring_command(args, db_path: str | Path) -> int:
     """执行已注册的固定账单或交易命令。"""
-    ledger = Ledger(db_path)
-
     if args.command == "forecast":
         from pocket_ledger.cashflow_forecast import forecast_months, month_forecast
 
+        ledger = Ledger(db_path)
         month = args.month or date.today().strftime("%Y-%m")
         months = getattr(args, "months", None)
         if months is not None:
@@ -1181,8 +1196,31 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             )
             print("口径：普通收入与支出按交易发生日期统计；退款按实际到账日期计入。")
         elif args.transaction_action == "export":
-            count = TransactionLedger(db_path).export_csv(args.path, args.month)
-            print(f"已导出 {args.month} 月 {count} 条交易明细至 {args.path}")
+            if bool(args.from_date) != bool(args.to_date):
+                raise ValueError("开始日期和结束日期须同时提供")
+            category = args.category.strip() if args.category is not None else None
+            if category == "":
+                raise ValueError("类别不能为空")
+            if not args.month and not args.from_date and not category:
+                raise ValueError("请至少指定月份、完整日期范围或类别筛选")
+            if args.from_date and args.from_date > args.to_date:
+                raise ValueError("开始日期不能晚于结束日期")
+            count = TransactionLedger(db_path).export_csv(
+                args.path,
+                args.month,
+                from_date=args.from_date,
+                to_date=args.to_date,
+                category=category,
+            )
+            if args.month:
+                print(f"已导出 {args.month} 月 {count} 条交易明细至 {args.path}")
+            else:
+                filters = []
+                if args.from_date:
+                    filters.append(f"日期：{args.from_date} 至 {args.to_date}")
+                if category:
+                    filters.append(f"类别：{category}")
+                print(f"已导出 {count} 条交易明细（{'；'.join(filters)}）至 {args.path}")
         elif args.transaction_action == "compare-months":
             today = date.today()
             current_month = today.strftime("%Y-%m")
@@ -1334,6 +1372,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 print(f"已删除交易模板 #{args.id}；真实交易未受影响")
         return 0
 
+    ledger = Ledger(db_path)
     if args.command == "bill":
         if args.bill_action == "add":
             source_id = args.from_transaction

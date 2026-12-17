@@ -91,6 +91,8 @@ jobs:
         run: python3 scripts/smoke_import_transactions.py
       - name: 银行 CSV 导入 CLI 预览、确认与去重冒烟
         run: python3 scripts/smoke_transaction_csv_import.py
+      - name: 日期范围与分类筛选 CSV 导出冒烟
+        run: python scripts/smoke_transaction_csv_export.py
       - name: 银行流水与账本核对及恢复端到端冒烟
         run: python3 scripts/smoke_statement_reconciliation.py
       - name: 已安装 CLI 账户转账演示
