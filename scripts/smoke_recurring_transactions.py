@@ -281,6 +281,11 @@ def check_month_backfill(db_path: Path) -> None:
         "确认结果应显示新建交易",
     )
 
+    repeated = run_cli(
+        db_path, "bill", "generate-month", "--month", BACKFILL_MONTH, "--confirm"
+    ).stdout
+    contains(repeated, "已按月生成 0 笔真实交易", "重复确认同一月份不应重复记账")
+
     transactions = run_cli(db_path, "transaction", "list").stdout
     expected_transaction = (
         f"#1 {BACKFILL_DUE_DATE}｜{BACKFILL_BILL_NAME}｜-{BACKFILL_AMOUNT} 元｜"
