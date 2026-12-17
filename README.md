@@ -965,13 +965,13 @@ python3 scripts/smoke_transaction_csv_import.py
 python3 scripts/smoke_statement_reconciliation.py
 ```
 
-运行分类月预算网页与命令行冒烟测试，验证预算创建、修改和删除，共享账本交易计入、月份切换、分类交易明细入口及超支展示：
+运行精简的分类月预算 CLI 端到端冒烟。脚本在 `$TMPDIR` 下创建隔离 SQLite 账本，使用正式 CLI 录入两笔真实支出、新增并修改月预算，再核对已用金额、剩余额度和超支提醒；不会改动个人账本：
 
 ```bash
 python3 scripts/smoke_category_budgets.py
 ```
 
-该冒烟流程还核对分类明细入口、停用与恢复、删除、重启后的预算持久化及不同月份的交易隔离；拆分交易按拆分分类计入、跨月退款按原消费月份和分类抵扣的明细核对由下方的月度分类对比冒烟覆盖。
+该流程会报告餐饮支出合计 115.00 元、预算更新至 100.00 元，剩余 -15.00 元并触发超支提醒。网页预算表单、分类交易明细及浏览器展示由 `scripts/smoke_category_budget.py` 的 API/Playwright 冒烟检查；拆分交易与跨月退款的分类预算口径由下方的月度分类对比冒烟检查。
 
 运行月度分类预算对比冒烟测试。脚本使用临时 SQLite 账本，调用真实 CLI 设置和调整预算、录入支出，并通过网页 API 与月度摘要核对实际消费、剩余额度、超支和未设置预算的分类；已有 Playwright 与 Chromium 时可附加 `--browser` 检查首页展示：
 
