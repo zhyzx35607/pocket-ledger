@@ -875,10 +875,21 @@ class Ledger:
         cents = abs(cents)
         return f"{sign}{cents // 100}.{cents % 100:02d}"
 
-    def export_csv(self, destination: str | Path | TextIO, month: str) -> int:
-        """导出指定月份的逐笔交易明细为 CSV。"""
-        month = _month(month)
-        records = self.transactions(month=month)
+    def export_csv(
+        self,
+        destination: str | Path | TextIO,
+        month: str | None = None,
+        *,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        category: str | None = None,
+    ) -> int:
+        """按月份、日期范围或分类导出逐笔交易明细为 CSV。"""
+        if month:
+            month = _month(month)
+        records = self.transactions(
+            month=month, category=category, from_date=from_date, to_date=to_date
+        )
         close_stream = not hasattr(destination, "write")
         if close_stream:
             path = Path(destination).expanduser()
@@ -908,6 +919,8 @@ class Ledger:
         category: str | None = None,
         search: str | None = None,
         account_id: int | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
     ) -> list[dict[str, object]]:
         conditions: list[str] = []
         values: list[object] = []
@@ -915,6 +928,16 @@ class Ledger:
             month = _month(month)
             conditions.append("t.date LIKE ?")
             values.append(month + "-%")
+        if from_date:
+            from_date = _parse_date(from_date)
+            conditions.append("t.date >= ?")
+            values.append(from_date)
+        if to_date:
+            to_date = _parse_date(to_date)
+            conditions.append("t.date <= ?")
+            values.append(to_date)
+        if from_date and to_date and from_date > to_date:
+            raise ValueError("开始日期不能晚于结束日期")
         if category:
             # 分类筛选应与拆分后的分类汇总一致：有拆分的支出按拆分分类匹配，
             # 其他交易仍按原始分类匹配。
