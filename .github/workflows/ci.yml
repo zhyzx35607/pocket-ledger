@@ -126,7 +126,7 @@ jobs:
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_split_purchase.py
       - name: 每日收支月历端到端冒烟
-        run: python3 scripts/smoke_spending_calendar.py
+        run: python3 scripts/smoke_cashflow_calendar.py
       - name: 月度分类收支汇总 CLI 端到端冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
