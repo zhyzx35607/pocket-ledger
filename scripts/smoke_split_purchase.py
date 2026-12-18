@@ -3,14 +3,18 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from datetime import date
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
 import subprocess
 import tempfile
+import time
+import pty
 
 
 CLI = os.environ.get("POCKET_LEDGER_CLI") or shutil.which("pocket-ledger")
@@ -31,11 +35,68 @@ def contains(output: str, expected: str, context: str) -> None:
     require(expected in output, f"{context}：缺少 {expected!r}\n实际输出：\n{output}")
 
 
+def run_cli_interactive(
+    command: list[str],
+    stdin: str,
+    child_env: dict[str, str],
+    cwd: Path,
+) -> subprocess.CompletedProcess[str]:
+    master_fd, slave_fd = pty.openpty()
+    process = subprocess.Popen(
+        command,
+        stdin=slave_fd,
+        stdout=slave_fd,
+        stderr=slave_fd,
+        cwd=cwd,
+        env=child_env,
+        close_fds=True,
+    )
+    os.close(slave_fd)
+    output = bytearray()
+    deadline = time.monotonic() + 45
+    try:
+        payload = stdin.encode()
+        while payload:
+            written = os.write(master_fd, payload)
+            payload = payload[written:]
+
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, 45, output=bytes(output))
+            readable, _, _ = select.select([master_fd], [], [], min(remaining, 0.2))
+            if readable:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError as error:
+                    if error.errno == errno.EIO:
+                        break
+                    raise
+                if not chunk:
+                    break
+                output.extend(chunk)
+            elif process.poll() is not None:
+                break
+        returncode = process.wait(timeout=1)
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        raise
+    finally:
+        os.close(master_fd)
+
+    text = bytes(output).decode("utf-8", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return subprocess.CompletedProcess(command, returncode, stdout=text, stderr="")
+
+
 def run_cli(
     db_path: Path,
     *args: str,
     stdin: str | None = None,
     expected_returncode: int = 0,
+    interactive: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     command = [str(CLI), *args, "--db", str(db_path)]
     child_env = os.environ.copy()
@@ -45,15 +106,19 @@ def run_cli(
         print("stdin:")
         print(stdin, end="" if stdin.endswith("\n") else "\n")
 
-    result = subprocess.run(
-        command,
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=45,
-        cwd=db_path.parent,
-        env=child_env,
-    )
+    if interactive:
+        require(stdin is not None, "交互式 CLI 命令必须提供 stdin")
+        result = run_cli_interactive(command, stdin, child_env, db_path.parent)
+    else:
+        result = subprocess.run(
+            command,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=45,
+            cwd=db_path.parent,
+            env=child_env,
+        )
     print("stdout:")
     print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if not result.stdout:
@@ -237,6 +302,7 @@ def main() -> None:
             "split-set",
             str(transaction_id),
             stdin="\n".join((*SPLITS, "", "取消", "")),
+            interactive=True,
         ).stdout
         contains(cancelled, "拆分预览：", "取消前未显示拆分预览")
         contains(cancelled, "已取消拆分，账本未修改", "确认取消后不应修改账本")
@@ -274,6 +340,7 @@ def main() -> None:
             "--item",
             SPLITS[1],
             stdin="确认\n",
+            interactive=True,
         ).stdout
         contains(saved, "原金额：¥128.60", "确认前预览应显示原金额")
         contains(saved, "合计：¥128.60 / 原支出：¥128.60", "确认前预览金额合计错误")

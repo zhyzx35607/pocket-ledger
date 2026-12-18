@@ -68,9 +68,12 @@ def _item(value: str) -> dict[str, object]:
     if not separator or not category.strip():
         raise ValueError("拆分项格式应为 分类=金额[:备注]")
     amount, has_note, note = detail.partition(":")
+    amount_cents = money_to_cents(amount)
+    if amount_cents <= 0:
+        raise ValueError("每项拆分金额必须大于 0 元")
     return {
         "category": category.strip(),
-        "amount_cents": money_to_cents(amount),
+        "amount_cents": amount_cents,
         "note": note if has_note else "",
     }
 
@@ -83,8 +86,8 @@ def add_split_commands(commands, add_db_argument) -> None:
     set_parser = commands.add_parser("split-set", help="新增或修改交易拆分")
     set_parser.add_argument("transaction_id", type=int, help="交易编号")
     set_parser.add_argument("--item", action="append", metavar="分类=金额[:备注]",
-                            help="拆分明细，可重复填写（仅支出，至少两项，每项为正且合计须等于原支出）；金额单位为元，最多两位小数。用于脚本时须同时指定 --yes")
-    set_parser.add_argument("--yes", action="store_true", help="确认保存预览（脚本模式须与 --item 同用）")
+                            help="拆分明细，可重复填写（仅支出，至少两项，每项为正且合计须等于原支出）；金额单位为元，最多两位小数。省略时进入交互录入；非交互模式须提供 --item")
+    set_parser.add_argument("--yes", action="store_true", help="确认保存预览；非交互模式须显式指定")
     add_db_argument(set_parser)
 
     undo = commands.add_parser("split-undo", help="删除交易拆分并恢复原分类")
@@ -116,17 +119,22 @@ def run_split_command(args, db_path: str | Path) -> int:
             if refund_note:
                 print(refund_note)
         elif args.command == "split-set":
+            transaction = service.get_transaction(conn, args.transaction_id)
+            if not transaction["is_expense"]:
+                raise ValueError("只有支出交易可以拆分")
             if args.item:
                 items = [_item(item) for item in args.item]
-                transaction = service.get_transaction(conn, args.transaction_id)
             else:
                 if args.yes:
                     raise ValueError("脚本模式须至少提供两个 --item 并指定 --yes；省略参数时请使用交互录入")
-                transaction = service.get_transaction(conn, args.transaction_id)
+                if not sys.stdin.isatty():
+                    raise ValueError("非交互模式须使用 --item 提供拆分明细")
                 existing = service.get_splits(conn, args.transaction_id)
                 items = _prompt_split_items(transaction, existing)
                 if items is None:
                     return 0
+            if len(items) < 2:
+                raise ValueError("拆分至少需要两个分类")
             refund_note = _linked_refund_note(conn, args.transaction_id)
             difference = _show_split_preview(transaction, items)
             if difference:
@@ -138,9 +146,13 @@ def run_split_command(args, db_path: str | Path) -> int:
                 print(refund_note)
             else:
                 print("说明：本次仅调整原支出的分类归属；关联退款（如有）不拆分或改写，继续按现有规则核算。")
-            if not args.yes and not _confirm_split():
-                print("已取消拆分，账本未修改")
-                return 0
+            if not args.yes:
+                if not sys.stdin.isatty():
+                    print("非交互预览未指定 --yes，账本未修改")
+                    return 0
+                if not _confirm_split():
+                    print("已取消拆分，账本未修改")
+                    return 0
             service.set_splits(conn, args.transaction_id, items)
             print(f"交易 {args.transaction_id} 的拆分已保存")
         elif args.command == "split-undo":

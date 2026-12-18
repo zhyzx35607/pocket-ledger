@@ -65,7 +65,7 @@ def get_splits(conn, transaction_id: int):
 
 def set_splits(conn, transaction_id: int, rows: Iterable[Mapping[str, object]]):
     transaction = _raw_transaction(conn, transaction_id)
-    if transaction["amount_cents"] >= 0:
+    if transaction["kind"] != "expense" or transaction["amount_cents"] >= 0:
         raise ValueError("只有支出交易可以拆分")
     normalized = []
     for row in rows:
@@ -100,7 +100,7 @@ def monthly_total(conn, month: str) -> int:
     month = _month(month)
     return -conn.execute(
         """SELECT COALESCE(SUM(amount_cents),0) FROM transactions
-           WHERE substr(date,1,7)=? AND amount_cents<0""",
+           WHERE substr(date,1,7)=? AND kind='expense' AND amount_cents<0""",
         (month,),
     ).fetchone()[0]
 
@@ -113,11 +113,12 @@ def category_totals(conn, month: str) -> dict[str, int]:
         """
         SELECT s.category, SUM(s.amount_cents) AS total
           FROM splits s JOIN transactions t ON t.id=s.transaction_id
-         WHERE substr(t.date,1,7)=? AND t.amount_cents<0 GROUP BY s.category
+         WHERE substr(t.date,1,7)=? AND t.kind='expense' AND t.amount_cents<0
+         GROUP BY s.category
         UNION ALL
         SELECT t.category, SUM(-t.amount_cents) AS total
           FROM transactions t
-         WHERE substr(t.date,1,7)=? AND t.amount_cents<0
+         WHERE substr(t.date,1,7)=? AND t.kind='expense' AND t.amount_cents<0
            AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)
          GROUP BY t.category
         """, (month, month))
@@ -148,7 +149,7 @@ def export_splits(conn, csv_file, month: str | None = None) -> int:
         "SELECT t.id AS transaction_id,t.date,t.description AS merchant,"
         "t.source_name AS source,s.category,s.amount_cents,s.note "
         "FROM splits s JOIN transactions t ON t.id=s.transaction_id "
-        "WHERE t.amount_cents<0"
+        "WHERE t.kind='expense' AND t.amount_cents<0"
     )
     params: tuple[object, ...] = ()
     if month:
