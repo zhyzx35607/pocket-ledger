@@ -1285,6 +1285,11 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 comparison["categories"],
                 key=lambda item: (-int(item["delta_cents"]), item["category"]),
             )
+            if previous_total == 0 and comparison_total == 0:
+                if transaction_ledger.transactions():
+                    print("所选月份均无净分类支出。")
+                else:
+                    print("账本暂无交易记录，所选月份没有分类支出可对比。")
             for item in ranked_categories:
                 category = item["category"]
                 previous_amount = int(item["base_cents"])
@@ -1329,7 +1334,12 @@ def run_recurring_command(args, db_path: str | Path) -> int:
 
             month_statuses = []
             for selected_month in (previous_month, comparison_month):
-                status = "尚未结束，数据可能不完整" if selected_month >= current_month else "已结束"
+                if selected_month < current_month:
+                    status = "已结束"
+                elif selected_month == current_month:
+                    status = "尚未结束，数据可能不完整"
+                else:
+                    status = "尚未开始"
                 month_statuses.append(f"{selected_month} {status}")
             print(f"月份状态：{'；'.join(month_statuses)}。")
             print(

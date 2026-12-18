@@ -178,6 +178,11 @@ jobs:
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             bash scripts/smoke_month_comparison.sh
+      - name: 月度消费变化 CLI 端到端冒烟
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_monthly_spending_changes.py
       - name: 账本功能与网页冒烟测试
         run: python3 -m unittest discover -s tests -v
       - name: 已安装 CLI 中文帮助检查
