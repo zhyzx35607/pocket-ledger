@@ -83,8 +83,8 @@ def add_split_commands(commands, add_db_argument) -> None:
     set_parser = commands.add_parser("split-set", help="新增或修改交易拆分")
     set_parser.add_argument("transaction_id", type=int, help="交易编号")
     set_parser.add_argument("--item", action="append", metavar="分类=金额[:备注]",
-                            help="拆分明细，可重复填写（仅支出，至少两项，每项为正且合计须等于原支出）；金额单位为元，最多两位小数。用于脚本时须同时指定 --yes")
-    set_parser.add_argument("--yes", action="store_true", help="确认保存预览（脚本模式须与 --item 同用）")
+                            help="拆分明细，可重复填写（仅支出，至少两项，每项为正且合计须等于原支出）；金额单位为元，最多两位小数。省略时进入交互录入；脚本模式须提供 --item 并同时指定 --yes")
+    set_parser.add_argument("--yes", action="store_true", help="确认保存预览；脚本模式须与 --item 同用")
     add_db_argument(set_parser)
 
     undo = commands.add_parser("split-undo", help="删除交易拆分并恢复原分类")
@@ -116,13 +116,14 @@ def run_split_command(args, db_path: str | Path) -> int:
             if refund_note:
                 print(refund_note)
         elif args.command == "split-set":
+            transaction = service.get_transaction(conn, args.transaction_id)
+            if not transaction["is_expense"]:
+                raise ValueError("只有支出交易可以拆分")
             if args.item:
                 items = [_item(item) for item in args.item]
-                transaction = service.get_transaction(conn, args.transaction_id)
             else:
                 if args.yes:
                     raise ValueError("脚本模式须至少提供两个 --item 并指定 --yes；省略参数时请使用交互录入")
-                transaction = service.get_transaction(conn, args.transaction_id)
                 existing = service.get_splits(conn, args.transaction_id)
                 items = _prompt_split_items(transaction, existing)
                 if items is None:

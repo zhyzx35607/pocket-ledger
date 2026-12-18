@@ -46,6 +46,114 @@ class TransactionSplitsTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_split_preserves_all_original_transaction_fields(self):
+        expense = self.ledger.add_transaction(
+            "2026-12-12", "有备注的采购", 12000, "未分类", self.account["id"],
+            "expense", note="原始交易备注",
+        )
+        conn = database.connect(self.db_path)
+        try:
+            conn.execute(
+                "UPDATE transactions SET source_name=? WHERE id=?",
+                ("purchase.csv", expense["id"]),
+            )
+            conn.commit()
+            before = dict(conn.execute(
+                "SELECT * FROM transactions WHERE id=?", (expense["id"],)
+            ).fetchone())
+
+            service.set_splits(conn, expense["id"], [
+                {"category": "食品", "amount_cents": 7000},
+                {"category": "日用品", "amount_cents": 5000},
+            ])
+
+            after = dict(conn.execute(
+                "SELECT * FROM transactions WHERE id=?", (expense["id"],)
+            ).fetchone())
+            self.assertEqual(after, before)
+        finally:
+            conn.close()
+
+    def test_only_negative_expense_transactions_can_be_split(self):
+        invalid_transactions = [
+            self.ledger.add_transaction(
+                "2026-12-15", f"异常负金额 {kind}", 12000, "未分类", kind=kind
+            )
+            for kind in ("income", "refund", "refund_pending")
+        ]
+        conn = database.connect(self.db_path)
+        try:
+            for transaction in invalid_transactions:
+                conn.execute(
+                    "UPDATE transactions SET amount_cents=-12000 WHERE id=?",
+                    (transaction["id"],),
+                )
+                with self.subTest(kind=transaction["kind"]):
+                    with self.assertRaisesRegex(ValueError, "只有支出交易可以拆分"):
+                        service.set_splits(conn, transaction["id"], [
+                            {"category": "食品", "amount_cents": 7000},
+                            {"category": "日用品", "amount_cents": 5000},
+                        ])
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_transfer_only_id_is_not_treated_as_transaction(self):
+        destination = self.ledger.create_account("备用账户")
+        self.ledger.create_transfer(
+            self.account["id"], destination["id"], 100, "2026-12-10"
+        )
+        transfer = self.ledger.create_transfer(
+            self.account["id"], destination["id"], 100, "2026-12-11"
+        )
+        self.assertNotEqual(transfer["id"], self.expense["id"])
+
+        conn = database.connect(self.db_path)
+        try:
+            with self.assertRaisesRegex(ValueError, f"找不到交易：{transfer['id']}"):
+                service.set_splits(conn, transfer["id"], [
+                    {"category": "食品", "amount_cents": 50},
+                    {"category": "日用品", "amount_cents": 50},
+                ])
+        finally:
+            conn.close()
+
+    def test_aggregates_and_export_ignore_malformed_negative_non_expenses(self):
+        invalid_transactions = []
+        for kind in ("income", "refund", "refund_pending"):
+            invalid_transactions.append(self.ledger.add_transaction(
+                "2026-12-16", f"异常负金额 {kind}", 12000, "错误分类", kind=kind
+            ))
+
+        conn = database.connect(self.db_path)
+        try:
+            with conn:
+                for transaction in invalid_transactions:
+                    conn.execute(
+                        "UPDATE transactions SET amount_cents=-12000 WHERE id=?",
+                        (transaction["id"],),
+                    )
+                    conn.executemany(
+                        "INSERT INTO splits(transaction_id,category,amount_cents,note,position) "
+                        "VALUES(?,?,?,?,?)",
+                        [
+                            (transaction["id"], "错误分类一", 7000, "", 0),
+                            (transaction["id"], "错误分类二", 5000, "", 1),
+                        ],
+                    )
+
+            self.assertEqual(service.monthly_total(conn, "2026-12"), 12000)
+            self.assertEqual(service.category_totals(conn, "2026-12"), {"未分类": 12000})
+
+            csv_path = Path(self.temp.name) / "splits.csv"
+            self.assertEqual(service.export_splits(conn, csv_path, "2026-12"), 0)
+            self.assertEqual(
+                csv_path.read_text(encoding="utf-8-sig").splitlines(),
+                ["transaction_id,date,merchant,source,category,amount,note"],
+            )
+        finally:
+            conn.close()
+
     def test_cli_split_preserves_reimbursement_expense_and_income_link(self):
         reimbursement_income = self.ledger.add_transaction(
             "2026-12-14", "超市购物报销", 4000, "收入", self.account["id"], "income"
