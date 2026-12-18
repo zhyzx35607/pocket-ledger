@@ -281,10 +281,32 @@ def check_month_backfill(db_path: Path) -> None:
         "确认结果应显示新建交易",
     )
 
+    summary = run_cli(
+        db_path, "transaction", "summary", "--month", BACKFILL_MONTH
+    ).stdout
+    contains(summary, "普通收入 0.00 元", "月份补记不应增加普通收入")
+    contains(summary, f"总支出 {BACKFILL_AMOUNT} 元", "月份补记未计入真实月度支出")
+    contains(summary, f"实际支出 {BACKFILL_AMOUNT} 元", "月份补记未计入月度实际消费")
+
     repeated = run_cli(
         db_path, "bill", "generate-month", "--month", BACKFILL_MONTH, "--confirm"
     ).stdout
     contains(repeated, "已按月生成 0 笔真实交易", "重复确认同一月份不应重复记账")
+    contains(repeated, "重复跳过", "重复确认应识别并跳过已生成账期")
+
+    repeated_summary = run_cli(
+        db_path, "transaction", "summary", "--month", BACKFILL_MONTH
+    ).stdout
+    contains(
+        repeated_summary,
+        f"总支出 {BACKFILL_AMOUNT} 元",
+        "重复确认后月度真实支出应保持唯一",
+    )
+    contains(
+        repeated_summary,
+        f"实际支出 {BACKFILL_AMOUNT} 元",
+        "重复确认后月度实际消费应保持唯一",
+    )
 
     transactions = run_cli(db_path, "transaction", "list").stdout
     expected_transaction = (
