@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .tmp/
+.factory-tmp/
 build/
 *.egg-info/
 *.sqlite
