@@ -504,14 +504,16 @@ python3 scripts/smoke_shared_expenses.py
 
 命令行也可创建、查看、暂停、恢复和确认账单，例如：
 
+`bill add` 使用 `--start-date` 指定首个账期日，可用 `--end-date` 设定最后一个账期日，并包含该日期对应的账期。省略 `--end-date` 时周期安排不设结束日；原有 `--next-due` 参数仍可作为 `--start-date` 的兼容别名。`bill edit 编号 --end-date 日期` 可调整最后一个账期日。
+
 ```bash
 bill_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本账单-XXXXXX.sqlite3")"
 today="$(date +%F)"
 month="$(date +%Y-%m)"
 pocket-ledger bill add --kind expense --name "房租" --amount 2500 \
-  --category 房租 --cadence monthly --next-due "$today" --db "$bill_db"
+  --category 房租 --cadence monthly --start-date "$today" --db "$bill_db"
 pocket-ledger bill add --kind income --name "工资" --amount 12000 \
-  --category 工资 --cadence monthly --next-due "$today" --db "$bill_db"
+  --category 工资 --cadence monthly --start-date "$today" --db "$bill_db"
 pocket-ledger bill list --db "$bill_db"
 pocket-ledger bill month --month "$month" --db "$bill_db"
 pocket-ledger transaction list --db "$bill_db"  # 确认前不会有预计账单交易
@@ -548,12 +550,13 @@ python scripts/smoke_recurring_transactions.py
 
 账期以账单的首个付款日为起点，按模板当前的周期配置推算，包括编辑过下次付款日的账单。暂停的账单恢复后也可生成指定月份账目。交易日期取账期日期，金额、收支类型、分类和账户取自模板当前设置。
 
-命令行使用 `pocket-ledger bill generate-month --month YYYY-MM` 预览指定月份；默认只读，不会写入交易。核对后追加 `--confirm` 才会为该月待生成的账期创建真实交易，并沿用账单模板当前设置的分类、金额、收支类型和账户，交易日期为账期日期。每次只处理一个月份，逐月预览并确认；旧命令 `bill backfill` 仍作为兼容别名可用。以下示例在独立临时账本中预览并确认 2024 年 12 月和 2025 年 1 月。
+命令行使用 `pocket-ledger bill generate-month --month YYYY-MM` 预览指定月份；默认只读，不会写入交易。核对后追加 `--confirm` 才会为该月待生成的账期创建真实交易，并沿用账单模板当前设置的分类、金额、收支类型和账户，交易日期为账期日期。每次只处理一个月份，逐月预览并确认；旧命令 `bill backfill` 仍作为兼容别名可用。以下示例在独立临时账本中设置包含末期日期的周期安排，再预览并确认 2024 年 12 月和 2025 年 1 月。
 
 ```bash
 generation_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本指定月份记账-XXXXXX.sqlite3")"
 pocket-ledger bill add --kind expense --name "历史房租" --amount 2500 \
-  --category 房租 --cadence monthly --next-due 2024-12-15 --db "$generation_db"
+  --category 房租 --cadence monthly --start-date 2024-12-15 \
+  --end-date 2025-01-15 --db "$generation_db"
 
 # 预览 2024-12，只读，不会写入交易
 pocket-ledger bill generate-month --month 2024-12 --db "$generation_db"

@@ -137,6 +137,7 @@ class Ledger:
                 cadence TEXT NOT NULL CHECK(cadence IN ('weekly', 'monthly', 'yearly')),
                 next_due_date TEXT NOT NULL,
                 first_due_date TEXT NOT NULL,
+                end_date TEXT,
                 anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
                 account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
                 source_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -176,6 +177,8 @@ class Ledger:
         # its current next due date.
         if "first_due_date" not in columns:
             db.execute("ALTER TABLE bills ADD COLUMN first_due_date TEXT")
+        if "end_date" not in columns:
+            db.execute("ALTER TABLE bills ADD COLUMN end_date TEXT")
         rows = db.execute(
             "SELECT id, next_due_date FROM bills WHERE first_due_date IS NULL OR first_due_date = ''"
         ).fetchall()
@@ -206,6 +209,21 @@ class Ledger:
     def _valid_amount(amount_cents: int) -> None:
         if isinstance(amount_cents, bool) or not isinstance(amount_cents, int) or amount_cents <= 0:
             raise ValueError("账单金额须为大于零的整数分")
+
+    @staticmethod
+    def _validate_end_date(end_date: str | date | None, first_due: date) -> str | None:
+        if end_date is None:
+            return None
+        normalized_end_date = _date(end_date)
+        if normalized_end_date < first_due:
+            raise ValueError("结束日期不能早于首次账期")
+        return normalized_end_date.isoformat()
+
+    @staticmethod
+    def _ensure_occurrence_within_end_date(bill: sqlite3.Row, occurrence: date) -> None:
+        end_date = bill["end_date"]
+        if end_date is not None and occurrence > _date(end_date):
+            raise ValueError(f"固定账单已于 {end_date} 结束，无法处理该账期")
 
     def add_transaction(
         self,
@@ -251,9 +269,11 @@ class Ledger:
         kind: str = "expense",
         category: str | None = None,
         account_id: int | None = None,
+        end_date: str | date | None = None,
     ) -> dict:
         name = name.strip()
         due = _date(next_due)
+        normalized_end_date = self._validate_end_date(end_date, due)
         if not name:
             raise ValueError("账单名称不能为空")
         self._valid_amount(amount_cents)
@@ -284,10 +304,10 @@ class Ledger:
                     raise ValueError("来源交易的收支类型与固定账单不一致")
             cursor = db.execute(
                 """INSERT INTO bills(name, amount_cents, kind, category, cadence, next_due_date,
-                                      first_due_date, anchor_day, account_id, source_transaction_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (name, amount_cents, kind, category, cadence, due.isoformat(), due.isoformat(), due.day,
-                 account_id, source_transaction_id),
+                                      first_due_date, end_date, anchor_day, account_id, source_transaction_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (name, amount_cents, kind, category, cadence, due.isoformat(), due.isoformat(),
+                 normalized_end_date, due.day, account_id, source_transaction_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
@@ -314,6 +334,7 @@ class Ledger:
         kind: str | None = None,
         category: str | None = None,
         account_id: int | None | object = _UNSET,
+        end_date: str | date | None | object = _UNSET,
     ) -> dict:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -326,9 +347,11 @@ class Ledger:
             new_kind = bill["kind"] if kind is None else kind
             new_category = bill["category"] if category is None else category.strip()
             new_account_id = bill["account_id"] if account_id is _UNSET else account_id
+            new_end_date = bill["end_date"] if end_date is _UNSET else end_date
             if category is None and new_kind != bill["kind"] and bill["category"] in {"固定支出", "固定收入"}:
                 new_category = "固定支出" if new_kind == "expense" else "固定收入"
             due = _date(bill["next_due_date"] if next_due is None else next_due)
+            new_end_date = self._validate_end_date(new_end_date, _date(bill["first_due_date"]))
             if not new_name:
                 raise ValueError("账单名称不能为空")
             self._valid_amount(new_amount)
@@ -351,9 +374,9 @@ class Ledger:
                 anchor_day = anchor_day if due.day == month_end and due.day < anchor_day else due.day
             db.execute(
                 "UPDATE bills SET name = ?, amount_cents = ?, kind = ?, category = ?, cadence = ?, "
-                "next_due_date = ?, anchor_day = ?, account_id = ? WHERE id = ?",
-                (new_name, new_amount, new_kind, new_category, new_cadence, due.isoformat(), anchor_day,
-                 new_account_id, bill_id),
+                "next_due_date = ?, end_date = ?, anchor_day = ?, account_id = ? WHERE id = ?",
+                (new_name, new_amount, new_kind, new_category, new_cadence, due.isoformat(), new_end_date,
+                 anchor_day, new_account_id, bill_id),
             )
             return self._dict(db.execute("SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone())
 
@@ -387,6 +410,7 @@ class Ledger:
             occurrence = due if occurrence_date is None else _date(occurrence_date)
             if occurrence != due:
                 raise ValueError(f"只能跳过下一期账单：{due.isoformat()}")
+            self._ensure_occurrence_within_end_date(bill, occurrence)
             if db.execute(
                 "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
                 (bill_id, occurrence.isoformat()),
@@ -424,6 +448,7 @@ class Ledger:
             ).fetchone()
             if skipped is None:
                 raise ValueError("找不到这期已跳过的账单")
+            self._ensure_occurrence_within_end_date(bill, occurrence)
             later = db.execute(
                 "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? "
                 "UNION ALL SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
@@ -461,6 +486,7 @@ class Ledger:
             if tx["kind"] != bill["kind"]:
                 raise ValueError("真实交易的收支类型与固定账单不一致")
             occurrence = _date(occurrence_date) if occurrence_date is not None else _date(bill["next_due_date"])
+            self._ensure_occurrence_within_end_date(bill, occurrence)
             if db.execute(
                 "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
                 (bill_id, occurrence.isoformat()),
@@ -524,6 +550,7 @@ class Ledger:
             occurrence = due if occurrence_date is None else _date(occurrence_date)
             if occurrence != due:
                 raise ValueError(f"只能生成下一期账单：{due.isoformat()}")
+            self._ensure_occurrence_within_end_date(bill, occurrence)
             if db.execute(
                 "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date = ?",
                 (bill_id, occurrence.isoformat()),
@@ -665,13 +692,15 @@ class Ledger:
                FROM bill_payments p
                JOIN bills b ON b.id = p.bill_id
                JOIN transactions t ON t.id = p.transaction_id
-               WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?""",
+               WHERE b.paused = 0 AND p.occurrence_date BETWEEN ? AND ?
+                 AND (b.end_date IS NULL OR p.occurrence_date <= b.end_date)""",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
         skipped_rows = db.execute(
             """SELECT s.bill_id, s.occurrence_date
                FROM bill_skips s JOIN bills b ON b.id = s.bill_id
-               WHERE b.paused = 0 AND s.occurrence_date BETWEEN ? AND ?""",
+               WHERE b.paused = 0 AND s.occurrence_date BETWEEN ? AND ?
+                 AND (b.end_date IS NULL OR s.occurrence_date <= b.end_date)""",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
         paid_by_key = {(row["bill_id"], row["occurrence_date"]): row for row in paid_rows}
@@ -686,14 +715,23 @@ class Ledger:
         total_income = 0
         for bill in bills:
             first_due = _date(bill["first_due_date"] or bill["next_due_date"])
+            schedule_end = end
+            if bill["end_date"] is not None:
+                schedule_end = min(schedule_end, _date(bill["end_date"]))
+            if schedule_end < start:
+                continue
             recorded_dates = recorded_dates_by_bill.get(bill["id"], set())
             if bill["cadence"] in {"monthly", "yearly"} and recorded_dates:
-                due_dates = (_date(value) for value in sorted(recorded_dates))
+                due_dates = (
+                    _date(value)
+                    for value in sorted(recorded_dates)
+                    if _date(value) <= schedule_end
+                )
             else:
                 due_dates = Ledger._backfill_occurrences(
                     first_due,
                     start,
-                    end,
+                    schedule_end,
                     bill["cadence"],
                     bill["anchor_day"],
                 )
@@ -858,8 +896,13 @@ class Ledger:
 
         for bill in bills:
             due = _date(bill["next_due_date"])
+            schedule_end = end
+            if bill["end_date"] is not None:
+                schedule_end = min(schedule_end, _date(bill["end_date"]))
+            if schedule_end < start:
+                continue
             occurrence_key = (bill["id"], due.isoformat())
-            if due < start and due < today:
+            if due <= schedule_end and due < start and due < today:
                 if occurrence_key not in skipped_dates and occurrence_key not in paid_before_start:
                     result.append({
                         "bill_id": bill["id"],
@@ -872,7 +915,7 @@ class Ledger:
                         "status": "overdue",
                     })
             due = _first_due_on_or_after(due, start, bill["cadence"], bill["anchor_day"])
-            while due <= end:
+            while due <= schedule_end:
                 occurrence_key = (bill["id"], due.isoformat())
                 if occurrence_key not in skipped_dates and occurrence_key not in paid_dates:
                     result.append({

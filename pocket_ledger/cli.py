@@ -392,24 +392,48 @@ def add_recurring_commands(commands):
 
     bill = commands.add_parser("bill", help="管理固定账单")
     bill_actions = bill.add_subparsers(dest="bill_action", required=True)
-    add = bill_actions.add_parser("add", help="新建固定账单")
+    add = bill_actions.add_parser(
+        "add",
+        help="新建固定账单或周期收支计划",
+        description="固定账单按首次账期日和周期安排，可选设置最后一个账期日。",
+        epilog=(
+            "例如，pocket-ledger bill add --name 云盘订阅 --amount 25.00 "
+            "--cadence monthly --start-date 2026-12-15 --end-date 2027-12-15。"
+            "原有 --next-due 写法仍可用作 --start-date 的兼容别名。"
+        ),
+    )
     add.add_argument("--name", help="账单名称；从交易创建时可省略")
     add.add_argument("--amount", type=_cents, help="每期预计金额；从交易创建时可省略")
     add.add_argument("--cadence", choices=("weekly", "monthly", "yearly"), required=True,
                      help="周期：weekly 每周、monthly 每月、yearly 每年")
-    add.add_argument("--next-due", required=True, help="下次付款日，例如 2026-12-15")
+    add.add_argument(
+        "--start-date", "--next-due", dest="next_due", required=True, type=_date_argument,
+        metavar="首次账期日",
+        help="首次账期日 YYYY-MM-DD；--next-due 为兼容别名",
+    )
+    add.add_argument(
+        "--end-date", type=_date_argument, metavar="最后账期日",
+        help="最后一个账期日 YYYY-MM-DD，包含该日期对应的账期；省略表示不设结束日",
+    )
     add.add_argument("--kind", choices=("expense", "income"), help="收支类型，默认 expense")
     add.add_argument("--category", help="分类，默认按收支类型使用固定支出或固定收入")
     add.add_argument("--from-transaction", type=int, help="从已有交易复制名称和金额")
     _db_option(add)
-    edit = bill_actions.add_parser("edit", help="修改固定账单")
+    edit = bill_actions.add_parser("edit", help="修改固定账单或周期收支计划")
     edit.add_argument("id", type=int, metavar="账单编号", help="要修改的账单编号")
     edit.add_argument("--name", help="修改账单名称")
     edit.add_argument("--amount", type=_cents, help="修改每期预计金额（元）")
     edit.add_argument("--kind", choices=("expense", "income"), help="修改收支类型")
     edit.add_argument("--category", help="修改分类")
     edit.add_argument("--cadence", choices=("weekly", "monthly", "yearly"), help="修改周期")
-    edit.add_argument("--next-due", help="修改下次付款日，例如 2026-12-15")
+    edit.add_argument(
+        "--next-due", type=_date_argument, metavar="下次账期日",
+        help="修改下次付款日 YYYY-MM-DD",
+    )
+    edit.add_argument(
+        "--end-date", type=_date_argument, metavar="最后账期日",
+        help="修改最后一个账期日 YYYY-MM-DD",
+    )
     _db_option(edit)
     for action, aliases, help_text in (
         ("pause", ["deactivate"], "停用账单"),
@@ -1396,9 +1420,12 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 kind = args.kind or "expense"
             if amount <= 0:
                 raise SystemExit("固定账单金额必须大于 0")
+            bill_options = {"kind": kind, "category": args.category}
+            if args.end_date is not None:
+                bill_options["end_date"] = date.fromisoformat(args.end_date)
             bill = ledger.create_bill(
                 name, amount, args.cadence, date.fromisoformat(args.next_due), source_id,
-                kind=kind, category=args.category,
+                **bill_options,
             )
             kind_label = "收入" if kind == "income" else "支出"
             print(f"已创建固定{kind_label} #{bill['id']}：{name}，下次账期 {args.next_due}")
@@ -1407,6 +1434,7 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 "name": args.name, "amount_cents": args.amount, "cadence": args.cadence,
                 "kind": args.kind, "category": args.category,
                 "next_due": date.fromisoformat(args.next_due) if args.next_due else None,
+                "end_date": date.fromisoformat(args.end_date) if args.end_date else None,
             }.items() if value is not None}
             ledger.edit_bill(args.id, **changes)
             print(f"已更新固定账单 #{args.id}")
@@ -1445,7 +1473,17 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 state = "已暂停" if item["paused"] else "进行中"
                 cadence = _CADENCE_LABEL[item["cadence"]]
                 kind = "收入" if item.get("kind") == "income" else "支出"
-                print(f"#{item['id']} {item['name']}｜{kind} {_money(item['amount_cents'])}｜{cadence}｜下次 {item['next_due_date']}｜{state}")
+                start_date = item.get("first_due_date") or item["next_due_date"]
+                end_date = item.get("end_date")
+                schedule_range = (
+                    f"周期范围 {start_date} 至 {end_date}"
+                    if end_date
+                    else f"周期范围 {start_date} 起，不限期"
+                )
+                print(
+                    f"#{item['id']} {item['name']}｜{kind} {_money(item['amount_cents'])}｜"
+                    f"{cadence}｜下次 {item['next_due_date']}｜{state}｜{schedule_range}"
+                )
         elif args.bill_action == "month":
             selected_month = args.month or date.today().strftime("%Y-%m")
             year, month_number = map(int, selected_month.split("-"))

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from pocket_ledger.recurring_bills import Ledger as RecurringLedger
@@ -310,6 +311,71 @@ class RecurringTransactionsCliTest(unittest.TestCase):
         self.assertEqual(february_backfill["created"][0]["occurrence_date"], "2025-02-28")
         self.assertEqual(march_backfill["created"][0]["occurrence_date"], "2025-03-31")
         self.assertEqual(ledger.get_bill(1)["next_due_date"], "2024-01-31")
+
+    def test_recurring_plan_dates_include_end_date_and_keep_preview_read_only(self):
+        created = self.cli(
+            "bill", "add", "--name", "限定期限房租", "--amount", "100.00",
+            "--cadence", "monthly", "--start-date", "2025-01-31",
+            "--end-date", "2025-02-28", "--category", "住房",
+        )
+        self.assertIn("已创建固定支出 #1：限定期限房租", created)
+
+        ledger = RecurringLedger(self.db)
+        january = self.cli(
+            "bill", "generate-month", "--month", "2025-01", "--confirm",
+        )
+        self.assertIn("已按月生成 1 笔真实交易", january)
+        before_preview = ledger.get_bill(1)["next_due_date"]
+        payments_before_preview = ledger.list_payments(1)
+        transactions_before_preview = ledger.list_transactions()
+        preview = self.cli("bill", "generate-month", "--month", "2025-02")
+
+        self.assertIn(
+            "2025-02-28｜限定期限房租｜住房｜支出 100.00 元｜待生成",
+            preview,
+        )
+        self.assertEqual(ledger.get_bill(1)["next_due_date"], before_preview)
+        self.assertEqual(ledger.list_payments(1), payments_before_preview)
+        self.assertEqual(ledger.list_transactions(), transactions_before_preview)
+
+        confirmed = self.cli(
+            "bill", "generate-month", "--month", "2025-02", "--confirm",
+        )
+        self.assertIn("已按月生成 1 笔真实交易", confirmed)
+        self.assertEqual(
+            sorted(payment["occurrence_date"] for payment in ledger.list_payments(1)),
+            ["2025-01-31", "2025-02-28"],
+        )
+
+        after_end = self.cli("bill", "month", "--month", "2025-03")
+        self.assertIn("待支付预计支出 0.00 元", after_end)
+        self.assertNotIn("限定期限房租", after_end)
+
+    def test_recurring_plan_rejects_end_date_before_start_date(self):
+        result = self.run_cli(
+            "bill", "add", "--name", "无效期限房租", "--amount", "100.00",
+            "--cadence", "monthly", "--start-date", "2025-03-01",
+            "--end-date", "2025-02-28", "--category", "住房",
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(RecurringLedger(self.db).list_bills(), [])
+
+    def test_expired_recurring_plan_does_not_appear_as_overdue(self):
+        first_due = date.today() - timedelta(days=30)
+        end_date = date.today() - timedelta(days=2)
+        query_start = date.today() - timedelta(days=1)
+        self.cli(
+            "bill", "add", "--name", "已结束房租", "--amount", "100.00",
+            "--cadence", "monthly", "--start-date", first_due.isoformat(),
+            "--end-date", end_date.isoformat(), "--category", "住房",
+        )
+
+        upcoming = self.cli(
+            "upcoming", "--from-date", query_start.isoformat(), "--days", "1",
+        )
+
+        self.assertEqual(upcoming, "")
 
 
 if __name__ == "__main__":
