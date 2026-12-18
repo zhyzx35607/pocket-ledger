@@ -64,6 +64,11 @@ function chooseCategory(category) {
   form.elements.amount.focus();
   window.scrollTo({top:0, behavior:'smooth'});
 }
+function focusCategoryInput() {
+  resetEdit();
+  $('category').focus();
+  window.scrollTo({top:0, behavior:'smooth'});
+}
 function transactionDetailMarkup(items, category, budgetSpentCents) {
   const detailCents = items.reduce((sum, item) => (
     sum + Number(item.gross_expense_cents || 0) - Number(item.refund_cents || 0)
@@ -151,7 +156,8 @@ function render(data) {
   $('category-count').textContent = `${categories.length} 个分类${inactiveCount ? ` · ${inactiveCount} 个预算已停用` : ''}`;
 
   if (!categories.length) {
-    $('budgetList').innerHTML = '<p class="empty">还没有支出分类。先记录一笔支出，或直接输入分类名称预设预算。</p>';
+    $('budgetList').innerHTML = '<div class="empty-state"><p class="empty">还没有支出分类。输入分类名称并设置本月预算，马上开始追踪。</p><button class="primary-button empty-cta" type="button" data-focus-category>输入分类并设置预算</button></div>';
+    $('budgetList').querySelector('[data-focus-category]').addEventListener('click', focusCategoryInput);
     return;
   }
   $('budgetList').innerHTML = categories.map((item, index) => {
@@ -175,7 +181,7 @@ function render(data) {
     return `<article class="category-card ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">
       <div class="category-top"><div><h3>${esc(item.category)}</h3><span class="status ${over?'over':near?'near':''} ${hasBudget && !active?'inactive':''}">${hasBudget ? esc(status) : '尚未设置预算'}</span></div><div class="actions">${actions}</div></div>
       ${meter}
-      <div class="category-values"><span>已消费 <strong>${money(item.spent)}</strong></span>${active ? `<span>月预算 <strong>${money(item.amount)}</strong></span><span>剩余额度 <strong class="${over?'over':''}">${signedMoney(left)}</strong></span>` : hasBudget ? `<span>停用前预算 <strong>${money(item.amount)}</strong></span>` : ''}<button class="text-button detail-toggle" type="button" data-toggle-category-transactions="${esc(item.category)}" aria-controls="category-transactions-${index}" aria-expanded="${expanded}">${expanded ? '收起分类交易 ↑' : '查看分类交易 →'}</button></div>
+      <div class="category-values"><span>实际消费 <strong>${money(item.spent)}</strong></span>${active ? `<span>月预算 <strong>${money(item.amount)}</strong></span><span>${over ? '超支金额' : '剩余预算'} <strong class="${over?'over':''}">${signedMoney(left)}</strong></span>` : hasBudget ? `<span>停用前预算 <strong>${money(item.amount)}</strong></span>` : ''}<button class="text-button detail-toggle" type="button" data-toggle-category-transactions="${esc(item.category)}" aria-controls="category-transactions-${index}" aria-expanded="${expanded}">${expanded ? '收起分类交易 ↑' : '查看分类交易 →'}</button></div>
       <section class="category-transactions" id="category-transactions-${index}" data-category-detail="${esc(item.category)}" aria-label="${esc(month.value)} · ${esc(item.category)}交易明细" ${expanded ? '' : 'hidden'}>
         <div class="transaction-detail-heading"><h4>${esc(month.value)} · ${esc(item.category)}交易明细</h4></div>
         <div data-transaction-list aria-live="polite">${expanded ? '<p class="transaction-detail-empty">正在读取分类交易…</p>' : ''}</div>
@@ -245,7 +251,14 @@ $('copy-previous').addEventListener('click', async () => {
   button.disabled = true;
   try {
     const result = await api('/api/budgets/copy', {method:'POST', body:JSON.stringify({month:month.value})});
-    notify(`复制完成：新增 ${Number(result.copied || 0)} 项，跳过 ${Number(result.skipped || 0)} 项`);
+    const copied = Number(result.copied || 0);
+    const skipped = Number(result.skipped || 0);
+    const followUp = copied > 0
+      ? ''
+      : skipped > 0
+        ? '；目标月份已有预算，无需重复复制'
+        : '；上月没有可复制的预算，请先在上月设置预算';
+    notify(`复制完成：新增 ${copied} 项，跳过 ${skipped} 项${followUp}`);
     await refresh();
   } catch (error) {
     notify(error.message);
