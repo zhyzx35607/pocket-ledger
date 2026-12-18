@@ -201,7 +201,9 @@ class TransactionSplitsTests(unittest.TestCase):
 
     def test_split_set_without_items_prompts_and_saves_interactively(self):
         output = StringIO()
-        with patch("builtins.input", side_effect=["食品=70:蔬菜", "日用品=50", "", "确认"]):
+        with patch("sys.stdin.isatty", return_value=True), patch(
+            "builtins.input", side_effect=["食品=70:蔬菜", "日用品=50", "", "确认"]
+        ):
             with redirect_stdout(output):
                 result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
 
@@ -230,7 +232,9 @@ class TransactionSplitsTests(unittest.TestCase):
 
         output = StringIO()
         errors = StringIO()
-        with patch("builtins.input", side_effect=["食品=70", "日用品=40", ""]):
+        with patch("sys.stdin.isatty", return_value=True), patch(
+            "builtins.input", side_effect=["食品=70", "日用品=40", ""]
+        ):
             with redirect_stdout(output), redirect_stderr(errors):
                 result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
 
@@ -247,6 +251,75 @@ class TransactionSplitsTests(unittest.TestCase):
                 [(row["category"], row["amount_cents"]) for row in service.get_splits(conn, self.expense["id"])],
                 [("食品", 7000), ("日用品", 5000)],
             )
+        finally:
+            conn.close()
+
+    def test_zero_split_amount_is_rejected_before_preview(self):
+        output = StringIO()
+        errors = StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            result = main([
+                "split-set", str(self.expense["id"]),
+                "--item", "食品=0", "--item", "日用品=120",
+                "--yes", "--db", str(self.db_path),
+            ])
+
+        self.assertEqual(result, 2)
+        self.assertNotIn("拆分预览", output.getvalue())
+        self.assertIn("错误：每项拆分金额必须大于 0 元", errors.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(service.get_splits(conn, self.expense["id"]), [])
+        finally:
+            conn.close()
+
+    def test_single_split_item_is_rejected_before_preview(self):
+        output = StringIO()
+        errors = StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            result = main([
+                "split-set", str(self.expense["id"]),
+                "--item", "食品=120", "--yes", "--db", str(self.db_path),
+            ])
+
+        self.assertEqual(result, 2)
+        self.assertNotIn("拆分预览", output.getvalue())
+        self.assertIn("错误：拆分至少需要两个分类", errors.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(service.get_splits(conn, self.expense["id"]), [])
+        finally:
+            conn.close()
+
+    def test_noninteractive_split_without_items_returns_error(self):
+        output = StringIO()
+        errors = StringIO()
+        with patch("sys.stdin.isatty", return_value=False), patch(
+            "builtins.input", side_effect=AssertionError("非交互模式不应要求输入")
+        ), redirect_stdout(output), redirect_stderr(errors):
+            result = main(["split-set", str(self.expense["id"]), "--db", str(self.db_path)])
+
+        self.assertEqual(result, 2)
+        self.assertIn("错误：非交互模式须使用 --item 提供拆分明细", errors.getvalue())
+        self.assertNotIn("拆分预览", output.getvalue())
+
+    def test_noninteractive_split_without_yes_only_previews(self):
+        output = StringIO()
+        with patch("sys.stdin.isatty", return_value=False), patch(
+            "builtins.input", side_effect=AssertionError("只读预览不应要求输入")
+        ), redirect_stdout(output):
+            result = main([
+                "split-set", str(self.expense["id"]),
+                "--item", "食品=70", "--item", "日用品=50",
+                "--db", str(self.db_path),
+            ])
+
+        self.assertEqual(result, 0)
+        self.assertIn("拆分预览", output.getvalue())
+        self.assertIn("非交互预览未指定 --yes，账本未修改", output.getvalue())
+        conn = database.connect(self.db_path)
+        try:
+            self.assertEqual(service.get_splits(conn, self.expense["id"]), [])
         finally:
             conn.close()
 
@@ -301,7 +374,9 @@ class TransactionSplitsTests(unittest.TestCase):
             conn.close()
 
         output = StringIO()
-        with patch("builtins.input", side_effect=["食品=10000:家电", "日用品=2000", "", "确认"]):
+        with patch("sys.stdin.isatty", return_value=True), patch(
+            "builtins.input", side_effect=["食品=10000:家电", "日用品=2000", "", "确认"]
+        ):
             with redirect_stdout(output):
                 result = main(["split-set", str(large_expense["id"]), "--db", str(self.db_path)])
 
@@ -320,7 +395,7 @@ class TransactionSplitsTests(unittest.TestCase):
             conn.close()
 
         output = StringIO()
-        with patch("builtins.input", side_effect=["取消"]):
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=["取消"]):
             with redirect_stdout(output):
                 result = main([
                     "split-set", str(self.expense["id"]),
