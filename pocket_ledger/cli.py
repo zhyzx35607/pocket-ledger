@@ -716,6 +716,10 @@ def _print_budget_progress(
     print(f"{month} 分类预算进度：")
     if not progress:
         print("暂无分类预算")
+        print(
+            f"提示：可运行 pocket-ledger budget set --month {month} "
+            "--category <分类> --amount <金额>"
+        )
     for item in progress:
         ratio = Decimal(str(item["progress"])) * 100
         if ratio >= 100:

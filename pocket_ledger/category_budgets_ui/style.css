@@ -2,6 +2,11 @@
 
 .detail-toggle{border:0;background:transparent;color:#226c4b;padding:4px 0;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .detail-toggle:hover{text-decoration:underline}
+.empty-state{display:grid;justify-items:center;gap:10px;padding:32px 20px;text-align:center}
+.empty-state .empty{margin:0;padding:0}
+.empty-state .empty-cta{border:0;border-radius:8px;background:#226c4b;color:#fff;padding:10px 14px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.empty-state .empty-cta:hover{background:#174f36}
+.empty-state .empty-cta:focus-visible{outline:2px solid #83b79a;outline-offset:2px}
 .category-transactions{margin-top:14px;padding-top:14px;border-top:1px solid #e5e9e2}
 .category-transactions[hidden]{display:none}
 .transaction-detail-heading h4{margin:0 0 10px;font-size:14px}
