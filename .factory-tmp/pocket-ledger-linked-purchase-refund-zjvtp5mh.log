@@ -1,0 +1,856 @@
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger transaction add --date 2026-12-02 --description '无线鼠标' --amount -68.40 --category '购物' --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+已记录真实交易 #1：无线鼠标，-68.40 元
+[stderr]
+[exit code] 0
+
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger import /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/refund.csv --yes --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+CSV 编码：utf-8；共 1 行
+字段映射：日期=date｜金额=amount｜商户/摘要=description｜分类=category｜备注=未映射｜账户=未映射
+第 2 行｜2026-12-03｜无线鼠标退货退款｜18.40 元｜购物
+预览：可导入 1 笔，疑似重复 0 笔，失败 0 行
+疑似重复记录将跳过。
+导入完成：新增 1 笔，跳过重复记录 0 笔
+撤销批次编号：c56efb93341a4b9ab530bf11eaa89247（可用 `pocket-ledger import --undo c56efb93341a4b9ab530bf11eaa89247` 撤销）
+[stderr]
+[exit code] 0
+
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger transaction list --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+#2 2026-12-03｜无线鼠标退货退款｜18.40 元｜购物｜未归属
+#1 2026-12-02｜无线鼠标｜-68.40 元｜购物｜未归属
+[stderr]
+[exit code] 0
+
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger transaction refund-link 2 1 --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+已关联退款 #2 与原消费 #1
+原消费 #1｜2026-12-02｜无线鼠标｜68.40 元｜购物
+已到账退款 #2｜2026-12-03｜无线鼠标退货退款｜18.40 元
+原金额 68.40 元｜已到账 18.40 元｜待退款 0.00 元｜实际支出 50.00 元｜还可登记 50.00 元
+[stderr]
+[exit code] 0
+
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger transaction detail 1 --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+原消费 #1｜2026-12-02｜无线鼠标｜68.40 元｜购物
+已到账退款 #2｜2026-12-03｜无线鼠标退货退款｜18.40 元
+原金额 68.40 元｜已到账 18.40 元｜待退款 0.00 元｜实际支出 50.00 元｜还可登记 50.00 元
+[stderr]
+[exit code] 0
+
+$ /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger transaction detail 2 --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3
+cwd: /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_
+[stdout]
+原消费 #1｜2026-12-02｜无线鼠标｜68.40 元｜购物
+已到账退款 #2｜2026-12-03｜无线鼠标退货退款｜18.40 元
+原金额 68.40 元｜已到账 18.40 元｜待退款 0.00 元｜实际支出 50.00 元｜还可登记 50.00 元
+[stderr]
+[exit code] 0
+
+[web server restart 1] /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger serve --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3 --host 127.0.0.1 --port 34523
+GET / -> 200
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>口袋账本</title>
+  <style>
+    :root{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--pale:#e7f2eb;--red:#c45c4d;--gold:#d8a544}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}
+    header{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}
+    header h1{font-size:22px;letter-spacing:.03em;margin:0}header p{margin:4px 0 0;color:#c5d6cc;font-size:13px}.local{font-size:12px;background:#ffffff18;border:1px solid #ffffff30;border-radius:30px;padding:7px 12px;white-space:nowrap}
+    main{max-width:1160px;margin:28px auto;padding:0 22px 50px}.toolbar{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:20px}.toolbar h2{margin:0;font-size:20px}.toolbar label{font-size:13px;color:var(--muted);display:grid;gap:5px}
+    input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink)}input:focus,select:focus{outline:2px solid #83b79a;outline-offset:1px}button{cursor:pointer;background:var(--green);border-color:var(--green);color:white;font-weight:600}button:hover{background:#174f36}button.small{padding:6px 9px;font-size:13px}
+    .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:8px}.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 8px #253a2b08}.card{padding:18px 20px}.card span{display:block;color:var(--muted);font-size:13px}.card strong{display:block;margin-top:4px;font-size:25px;font-variant-numeric:tabular-nums}.card small{display:block;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.45}.refund-status{margin:0 0 18px;color:var(--muted);font-size:12px}.income{color:var(--green)}.expense{color:var(--red)}.bill-link{color:var(--green);font-weight:600}.bill-metrics{display:flex;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:13px}.bill-metrics b{color:var(--ink);font-size:16px;margin-left:5px}.bill-list{display:grid;gap:6px;margin-top:12px}.bill-row{display:grid;grid-template-columns:105px minmax(115px,1fr) auto minmax(250px,auto);gap:10px;align-items:center;border-top:1px solid var(--line);padding:9px 0;font-size:13px}.bill-row small{display:block;color:var(--muted);font-size:11px}.bill-state{font-size:12px;color:var(--muted)}.bill-confirm{display:grid;grid-template-columns:minmax(82px,100px) minmax(120px,130px) auto;align-items:end;gap:6px}.bill-confirm label{display:grid;gap:3px;color:var(--muted);font-size:11px}.bill-confirm input{min-width:0;width:100%;padding:6px;font-size:12px}.bill-confirm button{padding:7px 9px;font-size:12px;white-space:nowrap}
+    .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}.panel{padding:19px 20px}.panel h3{margin:0 0 16px;font-size:16px}.trend{display:flex;align-items:stretch;gap:10px;min-height:164px;overflow-x:auto}.month-column{min-width:62px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;color:var(--muted);font-size:11px}.bars{height:118px;display:flex;align-items:flex-end;gap:4px}.bar{width:13px;border-radius:4px 4px 1px 1px;min-height:2px}.bar.in{background:#74aa86}.bar.out{background:#e49783}.legend{display:flex;gap:14px;color:var(--muted);font-size:12px;margin-top:12px}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}.trend-breakdown-wrap{overflow-x:auto;margin-top:12px}.trend-breakdown{width:100%;min-width:480px;border-collapse:collapse;font-size:11px}.trend-breakdown th,.trend-breakdown td{padding:6px 5px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.trend-breakdown th:first-child,.trend-breakdown td:first-child{text-align:left}.trend-breakdown th{font-size:10px;font-weight:500;color:var(--muted)}.trend-breakdown .trend-month small{display:block;color:var(--muted);font-size:10px}.trend-breakdown tr.selected{background:#f1f7f2}.trend-breakdown tr.no-cashflow td{color:var(--muted)}.trend-breakdown .net-value{font-weight:600}.category-list{display:grid;gap:13px}.category-note{margin:-8px 0 12px;color:var(--muted);font-size:12px}.category-row{display:grid;grid-template-columns:minmax(72px,1fr) minmax(50px,.8fr) auto;gap:10px;align-items:center;font-size:13px;padding:5px 6px;border-radius:7px}.category-row.near-budget{background:#fff8e8}.category-row.over-budget{background:#fff0ed}.category-name{min-width:0;overflow-wrap:anywhere}.category-budget-summary{display:grid;justify-items:end;gap:1px;text-align:right;font-variant-numeric:tabular-nums}.category-budget-summary b{font-size:12px;color:var(--ink);white-space:nowrap}.category-budget-summary small{font-size:10px;color:var(--muted);white-space:nowrap}.category-budget-summary small.over{color:var(--red)}.track,.progress{background:#edf0eb;border-radius:99px;height:8px;overflow:hidden}.fill{height:100%;background:#5c9b72;border-radius:99px}.category-row .fill.over{background:var(--red)}
+    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}.account-balances{display:flex;gap:12px;flex-wrap:wrap}.account-balance{display:grid;gap:5px;min-width:155px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}.account-balance span{color:var(--muted);font-size:13px}.account-balance strong{font-size:20px;font-variant-numeric:tabular-nums}.transaction-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}.transaction-form label{display:grid;gap:5px;color:var(--muted);font-size:13px}.transaction-form button{min-height:42px}.transaction-splits{grid-column:1/-1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px}.transaction-splits legend{padding:0 6px;color:var(--ink);font-weight:600}.transaction-split-rows{display:grid;gap:9px}.transaction-split-row{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:9px}.transaction-split-row label{display:grid;gap:4px;color:var(--muted);font-size:12px}.transaction-split-row button{min-height:38px}.transaction-splits p{margin:0 0 10px;color:var(--muted);font-size:12px}.transaction-split-total{color:var(--ink)!important}.transaction-split-total output{font-weight:700;font-variant-numeric:tabular-nums}.split-actions{display:flex;gap:8px;margin-top:10px}.transaction-form button.secondary{background:#fff;border-color:var(--line);color:var(--ink)}
+    .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.form-row input[readonly]{background:#f5f6f1;color:var(--muted)}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.near .fill{background:#d8a544}.budget-item.over .fill{background:var(--red)}.budget-item .budget-actions{display:flex;align-items:center;gap:5px}.budget-item .budget-actions b{font-variant-numeric:tabular-nums;white-space:nowrap}.budget-item button{padding:4px 7px;font-size:11px}.budget-item button.danger{background:#fff;border-color:#e6b9b2;color:var(--red)}.budget-item button.danger:hover{background:#fff0ed}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
+    .forecast-note{margin:-8px 0 14px;color:var(--muted);font-size:12px}.forecast-metrics{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted);font-size:13px}.forecast-metrics b{display:block;color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}.forecast-table{min-width:680px}.forecast-table td:first-child{white-space:nowrap;font-weight:600}.forecast-events{display:grid;gap:5px;min-width:200px}.forecast-event{display:flex;align-items:center;gap:7px}.forecast-event .tag{border-radius:99px;padding:2px 7px;font-size:11px;white-space:nowrap}.forecast-event .tag.actual{background:#e7f2eb;color:var(--green)}.forecast-event .tag.planned{background:#fff5dc;color:#96670c}.forecast-event .event-amount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change,.forecast-close{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change{font-weight:600}.forecast-change.neutral{color:var(--muted)}.forecast-close{font-weight:700}
+    .savings-goal-list{display:grid;gap:14px}.savings-goal{display:grid;gap:7px}.savings-goal-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.savings-goal-heading strong{overflow-wrap:anywhere}.savings-goal-heading span,.savings-goal small{color:var(--muted);font-size:12px}.savings-goal-track{height:9px;background:#edf0eb;border-radius:99px;overflow:hidden}.savings-goal-fill{height:100%;background:#5c9b72;border-radius:99px}.savings-goal.completed .savings-goal-fill{background:var(--gold)}
+    @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-row{grid-template-columns:85px minmax(100px,1fr) auto}.bill-confirm{grid-column:2/4;width:100%}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form{grid-template-columns:1fr}.transaction-split-row{grid-template-columns:1fr 1fr}.transaction-split-row label:nth-child(3){grid-column:1/3}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}.bill-row{grid-template-columns:72px 1fr auto}.bill-confirm{grid-column:1/4;grid-template-columns:1fr 1fr}.bill-confirm button{grid-column:1/3}}
+  </style>
+</head>
+<body>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <main>
+    <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
+    <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
+    <p class="refund-status" id="refundStatus" aria-live="polite">本月到账退款 ¥0.00 · 原消费关联待退款 ¥0.00（待退款不计入已到账现金）</p>
+    <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div><div class="trend-breakdown-wrap" id="trendBreakdown"></div></article><article class="panel"><h3>本月分类净消费</h3><p class="category-note">按各分类支出扣除关联退款后展示；达到预算 80% 或超额时会标记。</p><div class="category-list" id="categories"></div></article></section>
+    <section class="panel"><div class="section-head"><h3>固定账单与未来安排 <span class="bill-state" id="billMonthLabel"></span></h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
+    <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
+    <section class="panel" aria-label="储蓄目标进度"><div class="section-head"><h3>储蓄目标</h3><a class="bill-link" href="/savings-goals">管理储蓄目标</a></div><div class="savings-goal-list" id="savingsGoals" aria-live="polite"><p class="empty">正在加载储蓄目标…</p></div></section>
+    <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
+    <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><p class="transaction-split-total">已拆分金额：<output id="transactionSplitTotal">¥0.00</output></p><p id="transactionSplitStatus" role="status" aria-live="polite">输入交易金额和各分类金额后自动核对。</p><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
+    <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportTransactions" href="/export.csv">导出交易 CSV</a><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactionRows"></tbody></table></div></article>
+      <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
+      <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
+    </section>
+  </main><div id="message" role="status"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const month = $('month');
+const initialQuery = new URLSearchParams(location.search);
+let requestedCategory = initialQuery.get('category') || '';
+document.getElementById('search').value = initialQuery.get('q') || '';
+month.value = initialQuery.get('month') || new Date().toISOString().slice(0, 7);
+const transactionForm = $('transactionForm');
+transactionForm.elements.date.value = new Date().toISOString().slice(0, 10);
+const transactionSplits = $('transactionSplits');
+const transactionSplitRows = $('transactionSplitRows');
+function amountToCents(value) {
+  const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+}
+function updateSplitTotal() {
+  const amounts = Array.from(transactionSplitRows.querySelectorAll('[data-split-amount]'), input => amountToCents(input.value));
+  const total = amounts.reduce((sum, amount) => sum + (amount ?? 0), 0);
+  $('transactionSplitTotal').textContent = money(total / 100);
+  const status = $('transactionSplitStatus'), target = amountToCents(transactionForm.elements.amount.value);
+  if (amounts.some(amount => amount === null) || target === null) {
+    status.textContent = '请输入有效金额，精确到分。';
+    status.dataset.state = 'invalid';
+  } else if (total === target) {
+    status.textContent = '拆分金额与交易金额一致，可以保存。';
+    status.dataset.state = 'matched';
+  } else {
+    const difference = Math.abs(target - total);
+    status.textContent = `${total < target ? '还差' : '超出'} ${money(difference / 100)}。`;
+    status.dataset.state = 'mismatch';
+  }
+  return amounts.every(amount => amount !== null) && target !== null && total === target;
+}
+function updateSplitRowButtons() {
+  const removable = transactionSplitRows.children.length > 2;
+  transactionSplitRows.querySelectorAll('[data-remove-split]').forEach(button => { button.disabled = !removable; });
+}
+function addTransactionSplitRow() {
+  const row = document.createElement('div');
+  row.className = 'transaction-split-row';
+  row.innerHTML = '<label>分类<input data-split-category maxlength="80" required></label><label>金额（元）<input data-split-amount type="number" min="0.01" step="0.01" required></label><label>备注<input data-split-note maxlength="200" placeholder="可选"></label><button class="secondary" type="button" data-remove-split>删除</button>';
+  row.querySelector('[data-split-amount]').addEventListener('input', updateSplitTotal);
+  row.querySelector('[data-remove-split]').addEventListener('click', () => { row.remove(); updateSplitRowButtons(); updateSplitTotal(); });
+  transactionSplitRows.append(row);
+  updateSplitRowButtons();
+  updateSplitTotal();
+}
+$('enableTransactionSplits').addEventListener('click', () => {
+  transactionSplits.hidden = false;
+  if (!transactionSplitRows.children.length) { addTransactionSplitRow(); addTransactionSplitRow(); }
+  updateSplitTotal();
+});
+$('addTransactionSplit').addEventListener('click', addTransactionSplitRow);
+$('cancelTransactionSplits').addEventListener('click', () => {
+  transactionSplits.hidden = true;
+  transactionSplitRows.replaceChildren();
+  updateSplitTotal();
+});
+transactionForm.elements.amount.addEventListener('input', updateSplitTotal);
+function updateSplitAvailability() {
+  const expense = transactionForm.elements.direction.value === 'expense';
+  $('enableTransactionSplits').disabled = !expense;
+  transactionSplits.disabled = !expense;
+  if (!expense) transactionSplits.hidden = true;
+}
+transactionForm.elements.direction.addEventListener('change', updateSplitAvailability);
+updateSplitAvailability();
+let timer;
+function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function money(value) { return '¥' + Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function notice(text, link=null, duration=2800) { const box=$('message'); box.replaceChildren(document.createTextNode(text)); if(link){const anchor=document.createElement('a');anchor.href=link.href;anchor.textContent=link.text;anchor.style.color='white';anchor.style.textDecoration='underline';box.append(' ',anchor);} box.style.display='block'; clearTimeout(timer); timer=setTimeout(()=>box.style.display='none',duration); }
+async function api(path, options={}) {
+  const headers={...options.headers};
+  if(!(options.body instanceof FormData)&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  const response=await fetch(path,{...options,headers});
+  const body=await response.json();
+  if(!response.ok) throw new Error(body.error || '请求失败');
+  return body;
+}
+function drawSavingsGoals(goals) {
+  const box = $('savingsGoals');
+  if (!Array.isArray(goals) || !goals.length) {
+    box.innerHTML = '<p class="empty">还没有储蓄目标。</p>';
+    return;
+  }
+  box.innerHTML = goals.map(goal => {
+    const saved = Number(goal.saved_amount_cents || 0);
+    const target = Number(goal.target_amount_cents || 0);
+    const remaining = Number(goal.remaining_amount_cents ?? Math.max(0, target - saved));
+    const percent = Math.max(0, Math.min(100, Number(goal.progress_percent || 0)));
+    const completed = Boolean(goal.completed);
+    const status = completed ? '已完成' : `还差 ${money(remaining / 100)}`;
+    const targetDate = goal.target_date ? `目标日期 ${esc(goal.target_date)}` : '未设置期限';
+    return `<article class="savings-goal${completed ? ' completed' : ''}"><div class="savings-goal-heading"><strong>${esc(goal.name)}</strong><span>${status}</span></div><div class="savings-goal-track" role="progressbar" aria-label="${esc(goal.name)}进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><div class="savings-goal-fill" style="width:${percent}%"></div></div><small>${money(saved / 100)} / ${money(target / 100)} · ${percent.toFixed(1)}% · ${targetDate}</small></article>`;
+  }).join('');
+}
+async function refreshSavingsGoals() {
+  try {
+    const data = await api('/api/savings-goals');
+    drawSavingsGoals(data.goals);
+  } catch (error) {
+    $('savingsGoals').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+  }
+}
+async function refresh() {
+  $('month-category-comparison-link').href='/month-category-comparison?month='+encodeURIComponent(month.value);
+  $('exportTransactions').href='/export.csv?month='+encodeURIComponent(month.value);
+  $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
+  const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
+  try {
+    const [data,accountData,forecastData]=await Promise.all([api('/api/dashboard?'+params),api('/api/accounts'),api('/api/cashflow-forecast?month='+encodeURIComponent(month.value))]);
+    $('income').textContent=money(data.summary.income); $('expenses').textContent=money(data.summary.expenses); $('net').textContent=money(data.summary.net);
+    $('net').className=data.summary.net<0?'expense':'income';
+    const consumption=data.summary.consumption, cashflow=data.summary.cashflow;
+    $('actualConsumption').textContent=money(consumption.net_expense_cents/100);
+    $('consumptionDetail').textContent=`原消费 ${money(consumption.gross_expense_cents/100)} · 已关联退款 ${money(consumption.refund_cents/100)}`;
+    $('refundStatus').textContent=`本月到账退款 ${money(cashflow.refund_cents/100)} · 原消费关联待退款 ${money(consumption.pending_refund_cents/100)}（待退款不计入已到账现金）`;
+    drawAccounts(accountData.accounts);
+    drawCashflowForecast(forecastData);
+    drawTrend(data.trend); drawCategories(data.category_budget_overview); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts,data.summary.categories);
+    drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions); requestedCategory='';
+  } catch(error) { notice(error.message); }
+}
+function drawCashflowForecast(data) {
+  const days=Array.isArray(data.days)?[...data.days].sort((a,b)=>String(a.date).localeCompare(String(b.date))):[];
+  if(!days.length){$('forecastMetrics').replaceChildren();$('forecastDays').innerHTML='<tr><td class="empty" colspan="5">本月暂无可用的余额预测</td></tr>';return;}
+  let plannedIncome=0,plannedExpense=0;
+  for(const day of days)for(const event of day.events||[]){
+    if(event.source!=='planned')continue;
+    const amount=Number(event.amount_cents||0);
+    if(amount>0)plannedIncome+=amount;else if(amount<0)plannedExpense-=amount;
+  }
+  const opening=Number(days[0].opening_balance_cents||0),closing=Number(days[days.length-1].closing_balance_cents||0);
+  $('forecastMetrics').innerHTML=`<span>月初余额<b>${money(opening/100)}</b></span><span>计划收入<b class="income">${money(plannedIncome/100)}</b></span><span>计划支出<b class="expense">${money(plannedExpense/100)}</b></span><span>预计月末余额<b class="${closing<0?'expense':'income'}">${money(closing/100)}</b></span>`;
+  $('forecastDays').innerHTML=days.map(day=>{
+    const events=(day.events||[]).map(event=>{
+      const actual=event.source==='actual',amount=Number(event.amount_cents||0),inflow=amount>0,outflow=amount<0;
+      const kindLabel=event.kind==='refund'?'退款':event.kind==='refund_pending'?'待退款':inflow?'收入':outflow?'支出':'收支';
+      const label=event.description||event.name||event.label||'收支记录';
+      const sign=inflow?'+':outflow?'−':'';
+      return `<div class="forecast-event"><span class="tag ${actual?'actual':'planned'}">${actual?'实际交易':'计划账单'}</span><span>${esc(label)} · ${kindLabel}</span><b class="event-amount ${inflow?'income':outflow?'expense':''}">${sign}${money(Math.abs(amount)/100)}</b></div>`;
+    }).join('')||'<span class="bill-state">无收支</span>';
+    const openingCents=Number(day.opening_balance_cents||0),closingCents=Number(day.closing_balance_cents||0);
+    const change=Number(day.net_change_cents??(closingCents-openingCents));
+    const changeClass=change<0?'expense':change>0?'income':'neutral',changeSign=change<0?'−':change>0?'+':'';
+    return `<tr><td>${esc(day.date)}</td><td><div class="forecast-events">${events}</div></td><td>${money(openingCents/100)}</td><td class="forecast-change ${changeClass}">${changeSign}${money(Math.abs(change)/100)}</td><td class="forecast-close">${money(closingCents/100)}</td></tr>`;
+  }).join('');
+}
+function drawAccounts(accounts) {
+  const select=transactionForm.elements.account_id, selected=select.value;
+  select.innerHTML='<option value="">不指定账户</option>'+accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  if(accounts.some(a=>String(a.id)===selected))select.value=selected;
+  $('accountBalances').innerHTML=accounts.length?accounts.map(a=>`<a class="account-balance" href="/transfers?account_id=${encodeURIComponent(a.id)}"><span>${esc(a.name)}</span><strong>${money(a.current_balance_cents/100)}</strong></a>`).join(''):'<span class="empty">尚未建立账户，<a href="/transfers">先添加账户</a></span>';
+}
+function drawTrend(items) {
+  const max=Math.max(1,...items.flatMap(x=>[x.income,x.expenses]));
+  $('trend').innerHTML=items.map(item=>`<div class="month-column"><div class="bars"><div class="bar in" title="收入 ${money(item.income)}" style="height:${Math.max(2,item.income/max*112)}px"></div><div class="bar out" title="支出 ${money(item.expenses)}" style="height:${Math.max(2,item.expenses/max*112)}px"></div></div><span>${esc(item.month.slice(5))}月</span></div>`).join('');
+  $('trendBreakdown').innerHTML=items.length?`<table class="trend-breakdown"><thead><tr><th scope="col">月份</th><th scope="col">收入</th><th scope="col">到账退款</th><th scope="col">支出</th><th scope="col">净现金流</th></tr></thead><tbody>${items.map(item=>{
+    const cashflow=item.cashflow||{},income=Number(cashflow.income_cents||0),refund=Number(cashflow.refund_cents||0),expense=Math.abs(Number(cashflow.expense_cents||0)),net=Number(cashflow.net_cents??(income+refund-expense));
+    const hasCashflow=income!==0||refund!==0||expense!==0||net!==0,hasTransactions=Boolean(item.has_transactions),state=!hasTransactions?'暂无交易记录':hasCashflow?'':'有记录，暂无已到账现金流',classes=[item.month===month.value?'selected':'',hasCashflow?'':'no-cashflow'].filter(Boolean).join(' ');
+    return `<tr class="${classes}"><th scope="row" class="trend-month">${esc(item.month)}${state?`<small>${state}</small>`:''}</th><td>${money(income/100)}</td><td>${money(refund/100)}</td><td>${money(expense/100)}</td><td class="net-value ${net<0?'expense':net>0?'income':''}">${net<0?'−':''}${money(Math.abs(net)/100)}</td></tr>`;
+  }).join('')}</tbody></table>`:'<p class="empty">暂无月度收支数据</p>';
+}
+function drawCategories(items) {
+  if(!items.length){$('categories').innerHTML='<p class="empty">本月暂无分类消费或预算</p>';return;}
+  const max=Math.max(1,...items.map(item=>Number(item.spent_cents||0)));
+  $('categories').innerHTML=[...items].sort((a,b)=>Number(b.spent_cents||0)-Number(a.spent_cents||0)||a.category.localeCompare(b.category)).map(item=>{
+    const spent=Number(item.spent_cents||0),budgeted=item.budget_cents!==null,progress=budgeted?Number(item.progress||0):0;
+    const over=budgeted&&Boolean(item.over_budget),near=budgeted&&!over&&progress>=.8;
+    const fillWidth=budgeted?Math.min(100,Math.max(0,progress*100)):spent/max*100;
+    const budgetSummary=budgeted?`预算 ${money(Number(item.budget_cents)/100)} · ${item.status}`:'未设置预算';
+    const href=`/?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(item.category)}#transactions`;
+    return `<a class="category-row ${over?'over-budget':near?'near-budget':''}" href="${href}" data-category-drilldown title="${esc(item.category)}：${budgetSummary}，实际 ${money(spent/100)}"><span class="category-name">${esc(item.category)}</span><div class="track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress*100)}"><div class="fill ${over?'over':''}" style="width:${fillWidth}%"></div></div><span class="category-budget-summary"><b>实际 ${money(spent/100)}</b><small class="${over?'over':''}">${esc(budgetSummary)}</small></span></a>`;
+  }).join('');
+}
+function drawTransactions(items) {
+  $('transactionRows').innerHTML=items.length?items.map(t=>{
+    const detailLink=`<a class="transaction-detail" href="/transactions/${t.id}">详情</a>`;
+    const splitControls=t.amount<0?`<button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
+    const receiptLink=t.receipt_url?`<a class="transaction-detail" href="/transactions/${t.id}#attachments">凭证${t.attachment_count>1?` (${t.attachment_count})`:''}</a>`:'';
+    const detailRow=t.amount<0?`<tr id="split-detail-row-${t.id}" hidden><td colspan="6"><div id="split-detail-${t.id}"></div></td></tr>`:'';
+    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${detailLink}${splitControls}${receiptLink}</td></tr>${detailRow}`;
+  }).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
+  document.querySelectorAll('[data-expand-splits]').forEach(button=>button.addEventListener('click',async()=>{
+    const id=button.dataset.expandSplits, row=$(`split-detail-row-${id}`), content=$(`split-detail-${id}`);
+    if(!row.hidden){row.hidden=true;button.setAttribute('aria-expanded','false');button.textContent='查看拆分';return;}
+    row.hidden=false;button.setAttribute('aria-expanded','true');button.textContent='收起明细';
+    if(content.dataset.loaded==='true')return;
+    content.textContent='正在读取拆分明细…';
+    try {
+      const data=await api(`/api/transactions/${id}`);
+      const refund=data.refund_detail;
+      const refundNote=refund&&refund.linked_refunds.length?`<p>已关联 ${refund.linked_refunds.length} 笔退款，共 ${money(refund.linked_refund_cents/100)}。退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>`:'';
+      const rows=data.splits.map(split=>`<li>${esc(split.category)}：${money(split.amount_cents/100)}${split.note?`（${esc(split.note)}）`:''}</li>`).join('');
+      content.innerHTML=data.splits.length?`${refundNote}<ul>${rows}</ul><button class="small danger" data-cancel-splits="${id}">取消拆分</button>`:`<p>这笔支出尚未拆分。原始金额 ${money(Math.abs(data.transaction.signed_amount_cents)/100)} 仍只计入一次。</p>${refundNote}`;
+      content.dataset.loaded='true';
+      const cancel=content.querySelector('[data-cancel-splits]');
+      if(cancel)cancel.addEventListener('click',async()=>{
+        if(!confirm('取消拆分并恢复原始分类统计？'))return;
+        try{await api(`/api/transactions/${id}/splits`,{method:'DELETE'});notice('拆分已取消');refresh();}
+        catch(error){notice(error.message);}
+      });
+    } catch(error) { content.textContent=error.message; }
+  }));
+  document.querySelectorAll('[data-save]').forEach(button=>button.addEventListener('click',async()=>{
+    const id=button.dataset.save, input=document.querySelector(`[data-category="${id}"]`);
+    try { await api('/api/category',{method:'POST',body:JSON.stringify({id:Number(id),category:input.value})}); notice('分类已更新'); refresh(); } catch(error) { notice(error.message); }
+  }));
+}
+function drawBudgets(items) {
+  $('budgets').innerHTML=items.length?items.map(b=>{
+    const progress=Number(b.progress)||0,remaining=Number(b.remaining??(Number(b.amount)-Number(b.spent))),over=progress>1,near=!over&&progress>=.8;
+    const status=over?`超支提醒：超出 ${money(Math.abs(remaining))}`:near?`接近预算：剩余 ${money(remaining)}`:`剩余 ${money(remaining)}`;
+    return `<div class="budget-item ${over?'over':near?'near':''}"><header><span>${esc(b.category)}</span><span class="budget-actions"><b>${money(b.spent)} / ${money(b.amount)}</b><button class="small" data-edit-budget="${esc(b.category)}" data-amount="${Number(b.amount)}" aria-label="编辑${esc(b.category)}预算">编辑</button><button class="small danger" data-delete-budget="${esc(b.category)}" aria-label="删除${esc(b.category)}预算">删除</button></span></header><div class="progress"><div class="fill" style="width:${Math.min(100,progress*100)}%"></div></div><small role="status" aria-live="polite">${Math.round(progress*100)}% 已使用 · ${status}</small></div>`;
+  }).join(''):'<p class="empty">设置分类月预算，跟踪支出进度</p>';
+  $('budgets').querySelectorAll('[data-edit-budget]').forEach(button=>button.addEventListener('click',()=>{
+    const form=$('budgetForm');form.elements.category.value=button.dataset.editBudget;form.elements.amount.value=button.dataset.amount;
+    form.elements.category.readOnly=true;form.querySelector('button[type="submit"],button:not([type])').textContent='保存修改';$('cancelBudgetEdit').hidden=false;form.elements.amount.focus();
+  }));
+  $('budgets').querySelectorAll('[data-delete-budget]').forEach(button=>button.addEventListener('click',async()=>{
+    if(!confirm(`删除 ${button.dataset.deleteBudget} 的 ${month.value} 月预算？`))return;
+    try{await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(button.dataset.deleteBudget)}`,{method:'DELETE'});notice('预算已删除');refresh();}catch(error){notice(error.message);}
+  }));
+}
+function drawRules(items) { $('rules').innerHTML=items.length?items.map(r=>`<div>${esc(r.keyword)} → ${esc(r.category)}</div>`).join(''):'<span>添加关键词后，导入时自动分类</span>'; }
+function drawRecurringBills(data,accounts,categories) {
+  const summary=data.summary;
+  const [year,monthNumber]=summary.month.split('-').map(Number);
+  const monthQuery=`?month=${encodeURIComponent(summary.month)}`;
+  const categoryNames=[...new Set([...(categories||[]).map(item=>item.category),...(data.month_occurrences||[]).map(item=>item.category)].filter(Boolean))];
+  const categoryOptions=categoryNames.map(category=>`<option value="${esc(category)}"></option>`).join('');
+  $('billMonthLabel').textContent=`${year}年${monthNumber}月`;
+  $('billSummary').innerHTML=`<span>本月预计收入<b class="income">${money(summary.projected_income_cents/100)}</b></span><span>本月预计支出<b class="expense">${money(summary.projected_expense_cents/100)}</b></span><span>本月预计净额<b>${money(summary.projected_net_cents/100)}</b></span><span>已关联收入<b class="income">${money(summary.actual_income_cents/100)}</b></span><span>已关联支出<b class="expense">${money(summary.actual_expense_cents/100)}</b></span>`;
+  const items=data.month_occurrences||data.upcoming;
+  $('upcomingBills').innerHTML=items.length?items.map(item=>{
+    const paid=item.status==='paid';
+    const amountCents=paid?Math.abs(Number(item.transaction_amount_cents)):Math.abs(Number(item.amount_cents));
+    const sign=item.kind==='income'?'+':'−';
+    const statusLabel={paid:'已支付',overdue:'已逾期',pending:'待支付',skipped:'已跳过'}[item.status]||'待处理';
+    const action=paid?'<span class="bill-state">已生成实际交易</span>':item.can_generate
+      ?`<form class="bill-confirm" method="post" action="/bills/preview/${encodeURIComponent(item.bill_id)}${monthQuery}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>核对金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" list="recurringCategoryChoices" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value=""${item.account_id==null?' selected':''}>不指定账户</option>${accounts.map(account=>`<option value="${account.id}"${String(item.account_id)===String(account.id)?' selected':''}>${esc(account.name)}</option>`).join('')}</select></label><button>预览并确认</button></form>`
+      :`<span class="bill-state">${item.status==='skipped'?'本期已跳过':statusLabel+' · 待上一期确认'}</span>`;
+    return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${statusLabel} · ${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
+  }).join(''):'<p class="empty">所选月份没有固定账单安排</p>';
+  $('upcomingBills').insertAdjacentHTML('beforeend',`<datalist id="recurringCategoryChoices">${categoryOptions}</datalist>`);
+}
+function drawCategoryFilter(categories,transactions) {
+  const select=$('categoryFilter'), current=select.value;
+  const names=[...new Set([...categories.map(x=>x.category),...transactions.map(x=>x.category),requestedCategory].filter(Boolean))].sort();
+  select.innerHTML='<option value="">全部分类</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  select.value=names.includes(current)?current:(names.includes(requestedCategory)?requestedCategory:'');
+}
+function resetBudgetEdit(){const form=$('budgetForm');form.reset();form.elements.category.readOnly=false;form.querySelector('button[type="submit"],button:not([type])').textContent='设置';$('cancelBudgetEdit').hidden=true;}
+month.addEventListener('change',()=>{resetBudgetEdit();refresh();}); $('categoryFilter').addEventListener('change',refresh);
+$('search').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(refresh,250);});
+transactionForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const submitButton=transactionForm.querySelector('button[type="submit"],button:not([type])');
+  const form=new FormData(transactionForm),direction=form.get('direction'),amount=String(form.get('amount'));
+  const attachments=Array.from(form.getAll('attachments')).filter(file=>file instanceof File&&file.size>0);
+  const payload={date:form.get('date'),description:form.get('description'),amount:direction==='expense'?'-'+amount:amount,category:form.get('category'),account_id:form.get('account_id')||null};
+  if(!transactionSplits.hidden){
+    if (!updateSplitTotal()) {
+      notice('请核对拆分金额，合计须与交易金额一致。');
+      $('transactionSplitStatus').focus();
+      return;
+    }
+    payload.splits=Array.from(transactionSplitRows.children,row=>({
+      category:row.querySelector('[data-split-category]').value,
+      amount:row.querySelector('[data-split-amount]').value,
+      note:row.querySelector('[data-split-note]').value
+    }));
+  }
+  submitButton.disabled=true;
+  try{
+    const saved=await api('/api/transactions',{method:'POST',body:JSON.stringify(payload)});
+    const transactionId=saved.transaction.id,failed=[];
+    for(const file of attachments){
+      const upload=new FormData();upload.append('attachment',file,file.name);
+      try{await api(`/api/transactions/${transactionId}/attachment`,{method:'POST',body:upload});}
+      catch(error){failed.push(`${file.name}（${error.message}）`);}
+    }
+    transactionForm.reset();transactionForm.elements.date.value=new Date().toISOString().slice(0,10);
+    updateSplitAvailability();
+    transactionSplits.hidden=true;transactionSplitRows.replaceChildren();
+    updateSplitTotal();
+    if(failed.length){
+      const detail=`/transactions/${transactionId}`;
+      notice(`收支已保存；${failed.length} 张图片未保存，请在详情中重试：${failed.join('、')}`,{href:detail,text:'打开交易详情'},10000);
+    }else if(attachments.length){notice(`收支和 ${attachments.length} 张小票图片已保存`);}
+    else{notice('收支已保存');}
+    await refresh();
+  }catch(error){notice(error.message);}
+  finally{submitButton.disabled=false;}
+});
+$('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const editing=event.target.elements.category.readOnly,form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});resetBudgetEdit();notice(editing?'预算已更新':'预算已保存');refresh();}catch(error){notice(error.message);}});
+$('cancelBudgetEdit').addEventListener('click',resetBudgetEdit);
+$('ruleForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/rules',{method:'POST',body:JSON.stringify({keyword:form.get('keyword'),category:form.get('category')})});event.target.reset();notice('分类规则已保存');refresh();}catch(error){notice(error.message);}});
+refreshSavingsGoals();
+refresh();
+</script>
+</body>
+</html>
+
+GET /transactions/1 -> 200
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>交易拆分 · 口袋账本</title>
+<style>
+:root{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--red:#c45c4d}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}header{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 900px)/2))}header h1{font-size:22px;margin:0}header p{margin:5px 0 0;color:#c5d6cc}main{max-width:900px;margin:28px auto;padding:0 22px 50px}a{color:var(--green);font-weight:600}.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:20px;margin:16px 0}.panel h2{font-size:17px;margin:0 0 15px}.details{display:grid;grid-template-columns:130px 1fr;gap:9px;margin:0}dt{color:var(--muted)}dd{margin:0;font-weight:600}.summary{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted)}.summary strong{color:var(--ink);font-size:20px}.split-row{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.attachment-row{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.attachment-row small{display:block;color:var(--muted)}.attachment-upload{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}.attachment-upload label{display:grid;gap:5px;color:var(--muted);font-size:13px}.attachment-upload button,.attachment-delete{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:var(--green);color:white;cursor:pointer}.attachment-upload button.secondary,.attachment-delete{background:#fff;color:#47584d}.attachment-message.error{color:var(--red)}label{display:grid;gap:5px;color:var(--muted);font-size:13px}input,button{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:white;color:var(--ink);min-width:0}button{background:var(--green);border-color:var(--green);color:white;cursor:pointer;font-weight:600}button.secondary,.remove{background:#fff;color:#47584d;border-color:var(--line)}button.danger{background:#fff;color:var(--red);border-color:#e7c4be}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:16px}#message{color:var(--green)}#message.error{color:var(--red)}#remaining.negative{color:var(--red)}@media(max-width:680px){main{padding:0 14px 30px;margin-top:18px}header{padding:18px 16px}.panel{padding:16px}.split-row{grid-template-columns:1fr 1fr}.attachment-row{grid-template-columns:1fr auto}.attachment-row .attachment-upload{grid-column:1/-1}.details{grid-template-columns:100px 1fr}}
+</style></head><body>
+<header><h1>交易拆分</h1><p>按实际购物内容分配分类，原始交易仍只计入月度总支出一次。</p></header>
+<main><p><a href="/">← 返回收支概览</a></p><p><a class="button secondary" href="/bills?from_transaction=1">从此交易创建固定账单</a></p>
+<section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>无线鼠标</dd><dt>日期</dt><dd>2026-12-02</dd><dt>原始分类</dt><dd>购物</dd><dt>原始金额</dt><dd id="original" data-cents="6840">¥68.40</dd><dt>导入来源</dt><dd>未记录</dd></dl></section>
+<section class="panel" id="attachments"><h2>交易凭证</h2>
+<p>可上传小票、发票或付款截图（图片或 PDF）。文件保存在当前账本中。</p><p>还没有上传凭证。</p>
+<form class="attachment-upload" action="/api/transactions/1/attachment">
+<label>上传凭证<input type="file" name="attachment" accept="image/*,application/pdf" required></label><button type="submit">上传</button><span class="attachment-message" role="status"></span>
+</form></section>
+<script>
+document.querySelectorAll('.attachment-upload').forEach(form=>form.addEventListener('submit',async event=>{
+  event.preventDefault();const message=form.querySelector('.attachment-message');
+  try{const response=await fetch(form.action,{method:form.dataset.method||'POST',body:new FormData(form)});let data={};try{data=await response.json()}catch{}
+    if(!response.ok)throw new Error(data.error||'附件保存失败');location.reload();
+  }catch(error){message.textContent=error.message;message.className='attachment-message error';}
+}));
+document.querySelectorAll('.attachment-delete').forEach(button=>button.addEventListener('click',async()=>{
+  if(!confirm('删除这份凭证？'))return;
+  try{const response=await fetch(`/api/transactions/1/attachment/${button.dataset.id}`,{method:'DELETE'});let data={};try{data=await response.json()}catch{}
+    if(!response.ok)throw new Error(data.error||'删除失败');location.reload();
+  }catch(error){alert(error.message);}
+}));
+</script>
+<section class="panel" id="refunds"><h2>退款与实际支出</h2>
+<dl class="details"><dt>原消费</dt><dd>¥68.40</dd><dt>已到账退款</dt><dd>¥18.40</dd><dt>实际支出</dt><dd>¥50.00</dd><dt>待退款</dt><dd>¥0.00</dd></dl>
+<p>已关联 1 笔退款，共 ¥18.40。</p>
+<h3>已到账记录</h3><ul class="refund-list"><li class="refund-row"><a href="/transactions/2">到账日期：2026-12-03 · 无线鼠标退货退款 · ¥18.40</a><span>已到账</span></li></ul>
+<h3>待退款记录</h3><ul class="refund-list"><li class="refund-empty">暂无记录</li></ul>
+<p>退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>
+<form id="refund-form" class="refund-form"><label>退款金额（元）<input name="amount" type="number" min="0.01" max="50.00" step="0.01" required></label>
+<label>退款状态<select name="status"><option value="received">已到账</option><option value="pending">待退款</option></select></label>
+<label><span id="refund-date-label">到账日期</span><input name="date" type="date"></label><label>说明<input name="description" maxlength="200"></label>
+<div class="refund-actions"><button type="submit">登记退款</button><span id="refund-message" role="status" aria-live="polite"></span></div></form></section>
+<section class="panel"><h2>分类明细</h2><p class="summary"><span>拆分合计 <strong id="split-total">¥0.00</strong></span><span><strong id="split-status" role="status" aria-live="polite">尚需分配</strong> <strong id="remaining" data-cents="6840">¥68.40</strong></span></p>
+<form id="split-form"><div id="rows"><div class="split-row"><label>分类<input class="split-category" required></label><label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" required></label><label>备注<input class="split-note"></label><button type="button" class="remove">移除</button></div></div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
+<script>
+const txId=1, original=Number(document.getElementById('original').dataset.cents), list=document.getElementById('rows');
+const cents=input=>{const m=input.value.trim().match(/^([0-9]+)(?:[.]([0-9]{1,2}))?$/);if(!m)throw new Error('金额请填写最多两位小数');return Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));};
+function update(){let total=0,valid=true;document.querySelectorAll('.split-amount').forEach(input=>{try{total+=cents(input)}catch{valid=false}});const left=original-total,remaining=document.getElementById('remaining');document.getElementById('split-total').textContent='¥'+(total/100).toFixed(2);document.getElementById('split-status').textContent=!valid?'金额格式有误':left===0?'金额匹配，可保存':left>0?'尚需分配':'超过原金额';remaining.textContent='¥'+(Math.abs(left)/100).toFixed(2);remaining.classList.toggle('negative',left<0||!valid);}
+list.addEventListener('input',update);list.addEventListener('click',event=>{if(event.target.classList.contains('remove')){event.target.closest('.split-row').remove();update();}});
+document.getElementById('add').addEventListener('click',()=>{const row=document.createElement('div');row.className='split-row';row.innerHTML='<label>分类<input class="split-category" required></label><label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" required></label><label>备注<input class="split-note"></label><button type="button" class="remove">移除</button>';list.appendChild(row);update();});
+document.getElementById('split-form').addEventListener('submit',async event=>{event.preventDefault();const message=document.getElementById('message');try{const splits=Array.from(document.querySelectorAll('.split-row')).map(row=>({category:row.querySelector('.split-category').value.trim(),amount_cents:cents(row.querySelector('.split-amount')),note:row.querySelector('.split-note').value.trim()}));if(splits.length<2)throw new Error('至少填写两个分类');if(splits.some(row=>!row.category))throw new Error('请填写每项分类');if(splits.reduce((sum,row)=>sum+row.amount_cents,0)!==original)throw new Error('拆分金额之和必须与原始金额相等');const response=await fetch(`/api/transactions/${txId}/splits`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({splits})});const data=await response.json();if(!response.ok)throw new Error(data.error||'保存失败');message.textContent='拆分已保存，分类统计和预算已更新';message.className='';}catch(error){message.textContent=error.message;message.className='error';}});
+document.getElementById('undo').addEventListener('click',async()=>{if(!confirm('撤销拆分并恢复原始分类统计？'))return;const response=await fetch(`/api/transactions/${txId}/splits`,{method:'DELETE'});const data=await response.json();if(!response.ok){alert(data.error||'撤销失败');return}location.reload();});update();
+const refundForm=document.getElementById('refund-form');if(refundForm){const status=refundForm.elements.status,dateLabel=document.getElementById('refund-date-label');status.addEventListener('change',()=>{dateLabel.textContent=status.value==='pending'?'登记日期':'到账日期';});refundForm.addEventListener('submit',async event=>{event.preventDefault();const message=document.getElementById('refund-message'),form=event.currentTarget;try{const response=await fetch(`/api/transactions/${txId}/refunds`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:form.elements.amount.value,status:form.elements.status.value,date:form.elements.date.value||undefined,description:form.elements.description.value.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||'退款登记失败');location.reload();}catch(error){message.textContent=error.message;message.className='error';}});}
+</script></body></html>
+
+GET /api/transactions/2 -> 200
+{"transaction": {"id": 2, "date": "2026-12-03", "merchant": "无线鼠标退货退款", "description": "无线鼠标退货退款", "amount_cents": 1840, "signed_amount_cents": 1840, "is_expense": false, "category": "购物", "source": "refund.csv", "note": ""}, "splits": [], "remaining_cents": 1840, "refund_detail": {"transaction": {"id": 2, "date": "2026-12-03", "description": "无线鼠标退货退款", "note": "", "amount": 18.4, "amount_cents": 1840, "category": "购物", "kind": "refund", "status": "received", "account_id": null, "account_name": null, "linked_expense_id": 1}, "linked_expense": {"id": 1, "date": "2026-12-02", "description": "无线鼠标", "note": "", "amount": -68.4, "amount_cents": -6840, "category": "购物", "kind": "expense", "status": null, "account_id": null, "account_name": null, "linked_expense_id": null}, "linked_refunds": [{"id": 2, "date": "2026-12-03", "description": "无线鼠标退货退款", "note": "", "amount": 18.4, "amount_cents": 1840, "category": "购物", "kind": "refund", "status": "received", "account_id": null, "account_name": null, "linked_expense_id": 1}], "pending_refunds": [], "original_expense_cents": 6840, "linked_refund_cents": 1840, "pending_refund_cents": 0, "remaining_net_expense_cents": 5000, "refundable_cents": 5000}}
+
+[web server restart 2] /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/venv/bin/pocket-ledger serve --db /data/factory-workspaces/auto-20261219-pocket-ledger-monthly-spending-changes/.factory-tmp/pocket-ledger-linked-purchase-refund-69fmr8b_/ledger.sqlite3 --host 127.0.0.1 --port 49585
+GET / -> 200
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>口袋账本</title>
+  <style>
+    :root{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--pale:#e7f2eb;--red:#c45c4d;--gold:#d8a544}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}
+    header{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}
+    header h1{font-size:22px;letter-spacing:.03em;margin:0}header p{margin:4px 0 0;color:#c5d6cc;font-size:13px}.local{font-size:12px;background:#ffffff18;border:1px solid #ffffff30;border-radius:30px;padding:7px 12px;white-space:nowrap}
+    main{max-width:1160px;margin:28px auto;padding:0 22px 50px}.toolbar{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:20px}.toolbar h2{margin:0;font-size:20px}.toolbar label{font-size:13px;color:var(--muted);display:grid;gap:5px}
+    input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink)}input:focus,select:focus{outline:2px solid #83b79a;outline-offset:1px}button{cursor:pointer;background:var(--green);border-color:var(--green);color:white;font-weight:600}button:hover{background:#174f36}button.small{padding:6px 9px;font-size:13px}
+    .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:8px}.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 8px #253a2b08}.card{padding:18px 20px}.card span{display:block;color:var(--muted);font-size:13px}.card strong{display:block;margin-top:4px;font-size:25px;font-variant-numeric:tabular-nums}.card small{display:block;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.45}.refund-status{margin:0 0 18px;color:var(--muted);font-size:12px}.income{color:var(--green)}.expense{color:var(--red)}.bill-link{color:var(--green);font-weight:600}.bill-metrics{display:flex;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:13px}.bill-metrics b{color:var(--ink);font-size:16px;margin-left:5px}.bill-list{display:grid;gap:6px;margin-top:12px}.bill-row{display:grid;grid-template-columns:105px minmax(115px,1fr) auto minmax(250px,auto);gap:10px;align-items:center;border-top:1px solid var(--line);padding:9px 0;font-size:13px}.bill-row small{display:block;color:var(--muted);font-size:11px}.bill-state{font-size:12px;color:var(--muted)}.bill-confirm{display:grid;grid-template-columns:minmax(82px,100px) minmax(120px,130px) auto;align-items:end;gap:6px}.bill-confirm label{display:grid;gap:3px;color:var(--muted);font-size:11px}.bill-confirm input{min-width:0;width:100%;padding:6px;font-size:12px}.bill-confirm button{padding:7px 9px;font-size:12px;white-space:nowrap}
+    .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}.panel{padding:19px 20px}.panel h3{margin:0 0 16px;font-size:16px}.trend{display:flex;align-items:stretch;gap:10px;min-height:164px;overflow-x:auto}.month-column{min-width:62px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;color:var(--muted);font-size:11px}.bars{height:118px;display:flex;align-items:flex-end;gap:4px}.bar{width:13px;border-radius:4px 4px 1px 1px;min-height:2px}.bar.in{background:#74aa86}.bar.out{background:#e49783}.legend{display:flex;gap:14px;color:var(--muted);font-size:12px;margin-top:12px}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}.trend-breakdown-wrap{overflow-x:auto;margin-top:12px}.trend-breakdown{width:100%;min-width:480px;border-collapse:collapse;font-size:11px}.trend-breakdown th,.trend-breakdown td{padding:6px 5px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.trend-breakdown th:first-child,.trend-breakdown td:first-child{text-align:left}.trend-breakdown th{font-size:10px;font-weight:500;color:var(--muted)}.trend-breakdown .trend-month small{display:block;color:var(--muted);font-size:10px}.trend-breakdown tr.selected{background:#f1f7f2}.trend-breakdown tr.no-cashflow td{color:var(--muted)}.trend-breakdown .net-value{font-weight:600}.category-list{display:grid;gap:13px}.category-note{margin:-8px 0 12px;color:var(--muted);font-size:12px}.category-row{display:grid;grid-template-columns:minmax(72px,1fr) minmax(50px,.8fr) auto;gap:10px;align-items:center;font-size:13px;padding:5px 6px;border-radius:7px}.category-row.near-budget{background:#fff8e8}.category-row.over-budget{background:#fff0ed}.category-name{min-width:0;overflow-wrap:anywhere}.category-budget-summary{display:grid;justify-items:end;gap:1px;text-align:right;font-variant-numeric:tabular-nums}.category-budget-summary b{font-size:12px;color:var(--ink);white-space:nowrap}.category-budget-summary small{font-size:10px;color:var(--muted);white-space:nowrap}.category-budget-summary small.over{color:var(--red)}.track,.progress{background:#edf0eb;border-radius:99px;height:8px;overflow:hidden}.fill{height:100%;background:#5c9b72;border-radius:99px}.category-row .fill.over{background:var(--red)}
+    .lower{display:grid;grid-template-columns:1fr 310px;gap:16px;align-items:start}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.section-head h3{margin:0}.filters{display:flex;gap:8px}.filters input{min-width:150px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--muted);font-weight:500;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid #edf0eb;vertical-align:middle}td.amount{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}td input{width:130px;padding:6px 8px;font-size:13px}.empty{text-align:center;color:var(--muted);padding:28px}.transaction-detail{display:inline-block;margin-left:8px;color:var(--green);font-size:12px;white-space:nowrap}.account-balances{display:flex;gap:12px;flex-wrap:wrap}.account-balance{display:grid;gap:5px;min-width:155px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}.account-balance span{color:var(--muted);font-size:13px}.account-balance strong{font-size:20px;font-variant-numeric:tabular-nums}.transaction-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}.transaction-form label{display:grid;gap:5px;color:var(--muted);font-size:13px}.transaction-form button{min-height:42px}.transaction-splits{grid-column:1/-1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px}.transaction-splits legend{padding:0 6px;color:var(--ink);font-weight:600}.transaction-split-rows{display:grid;gap:9px}.transaction-split-row{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:9px}.transaction-split-row label{display:grid;gap:4px;color:var(--muted);font-size:12px}.transaction-split-row button{min-height:38px}.transaction-splits p{margin:0 0 10px;color:var(--muted);font-size:12px}.transaction-split-total{color:var(--ink)!important}.transaction-split-total output{font-weight:700;font-variant-numeric:tabular-nums}.split-actions{display:flex;gap:8px;margin-top:10px}.transaction-form button.secondary{background:#fff;border-color:var(--line);color:var(--ink)}
+    .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.form-row input[readonly]{background:#f5f6f1;color:var(--muted)}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.near .fill{background:#d8a544}.budget-item.over .fill{background:var(--red)}.budget-item .budget-actions{display:flex;align-items:center;gap:5px}.budget-item .budget-actions b{font-variant-numeric:tabular-nums;white-space:nowrap}.budget-item button{padding:4px 7px;font-size:11px}.budget-item button.danger{background:#fff;border-color:#e6b9b2;color:var(--red)}.budget-item button.danger:hover{background:#fff0ed}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
+    .forecast-note{margin:-8px 0 14px;color:var(--muted);font-size:12px}.forecast-metrics{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted);font-size:13px}.forecast-metrics b{display:block;color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}.forecast-table{min-width:680px}.forecast-table td:first-child{white-space:nowrap;font-weight:600}.forecast-events{display:grid;gap:5px;min-width:200px}.forecast-event{display:flex;align-items:center;gap:7px}.forecast-event .tag{border-radius:99px;padding:2px 7px;font-size:11px;white-space:nowrap}.forecast-event .tag.actual{background:#e7f2eb;color:var(--green)}.forecast-event .tag.planned{background:#fff5dc;color:#96670c}.forecast-event .event-amount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change,.forecast-close{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change{font-weight:600}.forecast-change.neutral{color:var(--muted)}.forecast-close{font-weight:700}
+    .savings-goal-list{display:grid;gap:14px}.savings-goal{display:grid;gap:7px}.savings-goal-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.savings-goal-heading strong{overflow-wrap:anywhere}.savings-goal-heading span,.savings-goal small{color:var(--muted);font-size:12px}.savings-goal-track{height:9px;background:#edf0eb;border-radius:99px;overflow:hidden}.savings-goal-fill{height:100%;background:#5c9b72;border-radius:99px}.savings-goal.completed .savings-goal-fill{background:var(--gold)}
+    @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-row{grid-template-columns:85px minmax(100px,1fr) auto}.bill-confirm{grid-column:2/4;width:100%}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form{grid-template-columns:1fr}.transaction-split-row{grid-template-columns:1fr 1fr}.transaction-split-row label:nth-child(3){grid-column:1/3}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}.bill-row{grid-template-columns:72px 1fr auto}.bill-confirm{grid-column:1/4;grid-template-columns:1fr 1fr}.bill-confirm button{grid-column:1/3}}
+  </style>
+</head>
+<body>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <main>
+    <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
+    <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
+    <p class="refund-status" id="refundStatus" aria-live="polite">本月到账退款 ¥0.00 · 原消费关联待退款 ¥0.00（待退款不计入已到账现金）</p>
+    <section class="grid"><article class="panel"><h3>近六个月收支</h3><div class="trend" id="trend"></div><div class="legend"><span><i style="background:#74aa86"></i>收入</span><span><i style="background:#e49783"></i>支出</span></div><div class="trend-breakdown-wrap" id="trendBreakdown"></div></article><article class="panel"><h3>本月分类净消费</h3><p class="category-note">按各分类支出扣除关联退款后展示；达到预算 80% 或超额时会标记。</p><div class="category-list" id="categories"></div></article></section>
+    <section class="panel"><div class="section-head"><h3>固定账单与未来安排 <span class="bill-state" id="billMonthLabel"></span></h3><a class="bill-link" href="/bills">管理账单</a></div><div class="bill-metrics" id="billSummary"></div><div class="bill-list" id="upcomingBills"></div></section>
+    <section class="panel"><div class="section-head"><h3>账户余额</h3><a class="bill-link" href="/transfers">管理账户与转账</a></div><div class="account-balances" id="accountBalances"><span class="empty">尚未建立账户</span></div></section>
+    <section class="panel" aria-label="储蓄目标进度"><div class="section-head"><h3>储蓄目标</h3><a class="bill-link" href="/savings-goals">管理储蓄目标</a></div><div class="savings-goal-list" id="savingsGoals" aria-live="polite"><p class="empty">正在加载储蓄目标…</p></div></section>
+    <section class="panel" aria-label="月度现金流预测"><div class="section-head"><h3>本月余额预测</h3><a class="bill-link" href="/bills">管理固定账单</a></div><p class="forecast-note">结合当前账本余额、已记录交易和未支付固定账单，按日期展示预计余额；实际交易与计划账单分别标记。</p><div class="forecast-metrics" id="forecastMetrics" aria-live="polite"></div><div class="table-wrap"><table class="forecast-table"><thead><tr><th>日期</th><th>当日收支</th><th>期初余额</th><th style="text-align:right">当日变动</th><th style="text-align:right">日末余额</th></tr></thead><tbody id="forecastDays"><tr><td class="empty" colspan="5">正在计算预测…</td></tr></tbody></table></div></section>
+    <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><p class="transaction-split-total">已拆分金额：<output id="transactionSplitTotal">¥0.00</output></p><p id="transactionSplitStatus" role="status" aria-live="polite">输入交易金额和各分类金额后自动核对。</p><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
+    <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportTransactions" href="/export.csv">导出交易 CSV</a><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactionRows"></tbody></table></div></article>
+      <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
+      <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
+    </section>
+  </main><div id="message" role="status"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const month = $('month');
+const initialQuery = new URLSearchParams(location.search);
+let requestedCategory = initialQuery.get('category') || '';
+document.getElementById('search').value = initialQuery.get('q') || '';
+month.value = initialQuery.get('month') || new Date().toISOString().slice(0, 7);
+const transactionForm = $('transactionForm');
+transactionForm.elements.date.value = new Date().toISOString().slice(0, 10);
+const transactionSplits = $('transactionSplits');
+const transactionSplitRows = $('transactionSplitRows');
+function amountToCents(value) {
+  const match = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+}
+function updateSplitTotal() {
+  const amounts = Array.from(transactionSplitRows.querySelectorAll('[data-split-amount]'), input => amountToCents(input.value));
+  const total = amounts.reduce((sum, amount) => sum + (amount ?? 0), 0);
+  $('transactionSplitTotal').textContent = money(total / 100);
+  const status = $('transactionSplitStatus'), target = amountToCents(transactionForm.elements.amount.value);
+  if (amounts.some(amount => amount === null) || target === null) {
+    status.textContent = '请输入有效金额，精确到分。';
+    status.dataset.state = 'invalid';
+  } else if (total === target) {
+    status.textContent = '拆分金额与交易金额一致，可以保存。';
+    status.dataset.state = 'matched';
+  } else {
+    const difference = Math.abs(target - total);
+    status.textContent = `${total < target ? '还差' : '超出'} ${money(difference / 100)}。`;
+    status.dataset.state = 'mismatch';
+  }
+  return amounts.every(amount => amount !== null) && target !== null && total === target;
+}
+function updateSplitRowButtons() {
+  const removable = transactionSplitRows.children.length > 2;
+  transactionSplitRows.querySelectorAll('[data-remove-split]').forEach(button => { button.disabled = !removable; });
+}
+function addTransactionSplitRow() {
+  const row = document.createElement('div');
+  row.className = 'transaction-split-row';
+  row.innerHTML = '<label>分类<input data-split-category maxlength="80" required></label><label>金额（元）<input data-split-amount type="number" min="0.01" step="0.01" required></label><label>备注<input data-split-note maxlength="200" placeholder="可选"></label><button class="secondary" type="button" data-remove-split>删除</button>';
+  row.querySelector('[data-split-amount]').addEventListener('input', updateSplitTotal);
+  row.querySelector('[data-remove-split]').addEventListener('click', () => { row.remove(); updateSplitRowButtons(); updateSplitTotal(); });
+  transactionSplitRows.append(row);
+  updateSplitRowButtons();
+  updateSplitTotal();
+}
+$('enableTransactionSplits').addEventListener('click', () => {
+  transactionSplits.hidden = false;
+  if (!transactionSplitRows.children.length) { addTransactionSplitRow(); addTransactionSplitRow(); }
+  updateSplitTotal();
+});
+$('addTransactionSplit').addEventListener('click', addTransactionSplitRow);
+$('cancelTransactionSplits').addEventListener('click', () => {
+  transactionSplits.hidden = true;
+  transactionSplitRows.replaceChildren();
+  updateSplitTotal();
+});
+transactionForm.elements.amount.addEventListener('input', updateSplitTotal);
+function updateSplitAvailability() {
+  const expense = transactionForm.elements.direction.value === 'expense';
+  $('enableTransactionSplits').disabled = !expense;
+  transactionSplits.disabled = !expense;
+  if (!expense) transactionSplits.hidden = true;
+}
+transactionForm.elements.direction.addEventListener('change', updateSplitAvailability);
+updateSplitAvailability();
+let timer;
+function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function money(value) { return '¥' + Number(value || 0).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function notice(text, link=null, duration=2800) { const box=$('message'); box.replaceChildren(document.createTextNode(text)); if(link){const anchor=document.createElement('a');anchor.href=link.href;anchor.textContent=link.text;anchor.style.color='white';anchor.style.textDecoration='underline';box.append(' ',anchor);} box.style.display='block'; clearTimeout(timer); timer=setTimeout(()=>box.style.display='none',duration); }
+async function api(path, options={}) {
+  const headers={...options.headers};
+  if(!(options.body instanceof FormData)&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  const response=await fetch(path,{...options,headers});
+  const body=await response.json();
+  if(!response.ok) throw new Error(body.error || '请求失败');
+  return body;
+}
+function drawSavingsGoals(goals) {
+  const box = $('savingsGoals');
+  if (!Array.isArray(goals) || !goals.length) {
+    box.innerHTML = '<p class="empty">还没有储蓄目标。</p>';
+    return;
+  }
+  box.innerHTML = goals.map(goal => {
+    const saved = Number(goal.saved_amount_cents || 0);
+    const target = Number(goal.target_amount_cents || 0);
+    const remaining = Number(goal.remaining_amount_cents ?? Math.max(0, target - saved));
+    const percent = Math.max(0, Math.min(100, Number(goal.progress_percent || 0)));
+    const completed = Boolean(goal.completed);
+    const status = completed ? '已完成' : `还差 ${money(remaining / 100)}`;
+    const targetDate = goal.target_date ? `目标日期 ${esc(goal.target_date)}` : '未设置期限';
+    return `<article class="savings-goal${completed ? ' completed' : ''}"><div class="savings-goal-heading"><strong>${esc(goal.name)}</strong><span>${status}</span></div><div class="savings-goal-track" role="progressbar" aria-label="${esc(goal.name)}进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><div class="savings-goal-fill" style="width:${percent}%"></div></div><small>${money(saved / 100)} / ${money(target / 100)} · ${percent.toFixed(1)}% · ${targetDate}</small></article>`;
+  }).join('');
+}
+async function refreshSavingsGoals() {
+  try {
+    const data = await api('/api/savings-goals');
+    drawSavingsGoals(data.goals);
+  } catch (error) {
+    $('savingsGoals').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+  }
+}
+async function refresh() {
+  $('month-category-comparison-link').href='/month-category-comparison?month='+encodeURIComponent(month.value);
+  $('exportTransactions').href='/export.csv?month='+encodeURIComponent(month.value);
+  $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
+  const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
+  try {
+    const [data,accountData,forecastData]=await Promise.all([api('/api/dashboard?'+params),api('/api/accounts'),api('/api/cashflow-forecast?month='+encodeURIComponent(month.value))]);
+    $('income').textContent=money(data.summary.income); $('expenses').textContent=money(data.summary.expenses); $('net').textContent=money(data.summary.net);
+    $('net').className=data.summary.net<0?'expense':'income';
+    const consumption=data.summary.consumption, cashflow=data.summary.cashflow;
+    $('actualConsumption').textContent=money(consumption.net_expense_cents/100);
+    $('consumptionDetail').textContent=`原消费 ${money(consumption.gross_expense_cents/100)} · 已关联退款 ${money(consumption.refund_cents/100)}`;
+    $('refundStatus').textContent=`本月到账退款 ${money(cashflow.refund_cents/100)} · 原消费关联待退款 ${money(consumption.pending_refund_cents/100)}（待退款不计入已到账现金）`;
+    drawAccounts(accountData.accounts);
+    drawCashflowForecast(forecastData);
+    drawTrend(data.trend); drawCategories(data.category_budget_overview); drawTransactions(data.transactions); drawRecurringBills(data.recurring_bills,accountData.accounts,data.summary.categories);
+    drawBudgets(data.budgets); drawRules(data.rules); drawCategoryFilter(data.summary.categories,data.transactions); requestedCategory='';
+  } catch(error) { notice(error.message); }
+}
+function drawCashflowForecast(data) {
+  const days=Array.isArray(data.days)?[...data.days].sort((a,b)=>String(a.date).localeCompare(String(b.date))):[];
+  if(!days.length){$('forecastMetrics').replaceChildren();$('forecastDays').innerHTML='<tr><td class="empty" colspan="5">本月暂无可用的余额预测</td></tr>';return;}
+  let plannedIncome=0,plannedExpense=0;
+  for(const day of days)for(const event of day.events||[]){
+    if(event.source!=='planned')continue;
+    const amount=Number(event.amount_cents||0);
+    if(amount>0)plannedIncome+=amount;else if(amount<0)plannedExpense-=amount;
+  }
+  const opening=Number(days[0].opening_balance_cents||0),closing=Number(days[days.length-1].closing_balance_cents||0);
+  $('forecastMetrics').innerHTML=`<span>月初余额<b>${money(opening/100)}</b></span><span>计划收入<b class="income">${money(plannedIncome/100)}</b></span><span>计划支出<b class="expense">${money(plannedExpense/100)}</b></span><span>预计月末余额<b class="${closing<0?'expense':'income'}">${money(closing/100)}</b></span>`;
+  $('forecastDays').innerHTML=days.map(day=>{
+    const events=(day.events||[]).map(event=>{
+      const actual=event.source==='actual',amount=Number(event.amount_cents||0),inflow=amount>0,outflow=amount<0;
+      const kindLabel=event.kind==='refund'?'退款':event.kind==='refund_pending'?'待退款':inflow?'收入':outflow?'支出':'收支';
+      const label=event.description||event.name||event.label||'收支记录';
+      const sign=inflow?'+':outflow?'−':'';
+      return `<div class="forecast-event"><span class="tag ${actual?'actual':'planned'}">${actual?'实际交易':'计划账单'}</span><span>${esc(label)} · ${kindLabel}</span><b class="event-amount ${inflow?'income':outflow?'expense':''}">${sign}${money(Math.abs(amount)/100)}</b></div>`;
+    }).join('')||'<span class="bill-state">无收支</span>';
+    const openingCents=Number(day.opening_balance_cents||0),closingCents=Number(day.closing_balance_cents||0);
+    const change=Number(day.net_change_cents??(closingCents-openingCents));
+    const changeClass=change<0?'expense':change>0?'income':'neutral',changeSign=change<0?'−':change>0?'+':'';
+    return `<tr><td>${esc(day.date)}</td><td><div class="forecast-events">${events}</div></td><td>${money(openingCents/100)}</td><td class="forecast-change ${changeClass}">${changeSign}${money(Math.abs(change)/100)}</td><td class="forecast-close">${money(closingCents/100)}</td></tr>`;
+  }).join('');
+}
+function drawAccounts(accounts) {
+  const select=transactionForm.elements.account_id, selected=select.value;
+  select.innerHTML='<option value="">不指定账户</option>'+accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  if(accounts.some(a=>String(a.id)===selected))select.value=selected;
+  $('accountBalances').innerHTML=accounts.length?accounts.map(a=>`<a class="account-balance" href="/transfers?account_id=${encodeURIComponent(a.id)}"><span>${esc(a.name)}</span><strong>${money(a.current_balance_cents/100)}</strong></a>`).join(''):'<span class="empty">尚未建立账户，<a href="/transfers">先添加账户</a></span>';
+}
+function drawTrend(items) {
+  const max=Math.max(1,...items.flatMap(x=>[x.income,x.expenses]));
+  $('trend').innerHTML=items.map(item=>`<div class="month-column"><div class="bars"><div class="bar in" title="收入 ${money(item.income)}" style="height:${Math.max(2,item.income/max*112)}px"></div><div class="bar out" title="支出 ${money(item.expenses)}" style="height:${Math.max(2,item.expenses/max*112)}px"></div></div><span>${esc(item.month.slice(5))}月</span></div>`).join('');
+  $('trendBreakdown').innerHTML=items.length?`<table class="trend-breakdown"><thead><tr><th scope="col">月份</th><th scope="col">收入</th><th scope="col">到账退款</th><th scope="col">支出</th><th scope="col">净现金流</th></tr></thead><tbody>${items.map(item=>{
+    const cashflow=item.cashflow||{},income=Number(cashflow.income_cents||0),refund=Number(cashflow.refund_cents||0),expense=Math.abs(Number(cashflow.expense_cents||0)),net=Number(cashflow.net_cents??(income+refund-expense));
+    const hasCashflow=income!==0||refund!==0||expense!==0||net!==0,hasTransactions=Boolean(item.has_transactions),state=!hasTransactions?'暂无交易记录':hasCashflow?'':'有记录，暂无已到账现金流',classes=[item.month===month.value?'selected':'',hasCashflow?'':'no-cashflow'].filter(Boolean).join(' ');
+    return `<tr class="${classes}"><th scope="row" class="trend-month">${esc(item.month)}${state?`<small>${state}</small>`:''}</th><td>${money(income/100)}</td><td>${money(refund/100)}</td><td>${money(expense/100)}</td><td class="net-value ${net<0?'expense':net>0?'income':''}">${net<0?'−':''}${money(Math.abs(net)/100)}</td></tr>`;
+  }).join('')}</tbody></table>`:'<p class="empty">暂无月度收支数据</p>';
+}
+function drawCategories(items) {
+  if(!items.length){$('categories').innerHTML='<p class="empty">本月暂无分类消费或预算</p>';return;}
+  const max=Math.max(1,...items.map(item=>Number(item.spent_cents||0)));
+  $('categories').innerHTML=[...items].sort((a,b)=>Number(b.spent_cents||0)-Number(a.spent_cents||0)||a.category.localeCompare(b.category)).map(item=>{
+    const spent=Number(item.spent_cents||0),budgeted=item.budget_cents!==null,progress=budgeted?Number(item.progress||0):0;
+    const over=budgeted&&Boolean(item.over_budget),near=budgeted&&!over&&progress>=.8;
+    const fillWidth=budgeted?Math.min(100,Math.max(0,progress*100)):spent/max*100;
+    const budgetSummary=budgeted?`预算 ${money(Number(item.budget_cents)/100)} · ${item.status}`:'未设置预算';
+    const href=`/?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(item.category)}#transactions`;
+    return `<a class="category-row ${over?'over-budget':near?'near-budget':''}" href="${href}" data-category-drilldown title="${esc(item.category)}：${budgetSummary}，实际 ${money(spent/100)}"><span class="category-name">${esc(item.category)}</span><div class="track" role="progressbar" aria-label="${esc(item.category)}预算使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress*100)}"><div class="fill ${over?'over':''}" style="width:${fillWidth}%"></div></div><span class="category-budget-summary"><b>实际 ${money(spent/100)}</b><small class="${over?'over':''}">${esc(budgetSummary)}</small></span></a>`;
+  }).join('');
+}
+function drawTransactions(items) {
+  $('transactionRows').innerHTML=items.length?items.map(t=>{
+    const detailLink=`<a class="transaction-detail" href="/transactions/${t.id}">详情</a>`;
+    const splitControls=t.amount<0?`<button class="small" data-expand-splits="${t.id}" aria-expanded="false">查看拆分</button>`:'';
+    const receiptLink=t.receipt_url?`<a class="transaction-detail" href="/transactions/${t.id}#attachments">凭证${t.attachment_count>1?` (${t.attachment_count})`:''}</a>`:'';
+    const detailRow=t.amount<0?`<tr id="split-detail-row-${t.id}" hidden><td colspan="6"><div id="split-detail-${t.id}"></div></td></tr>`:'';
+    return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><input aria-label="修改${esc(t.description)}的分类" value="${esc(t.category)}" data-category="${t.id}"></td><td>${t.account_id==null?'未指定':`<a href="/transfers?account_id=${encodeURIComponent(t.account_id)}">${esc(t.account_name)}</a>`}</td><td class="amount ${t.amount<0?'expense':'income'}">${t.amount<0?'−':'+'}${money(Math.abs(t.amount))}</td><td><button class="small" data-save="${t.id}">保存</button>${detailLink}${splitControls}${receiptLink}</td></tr>${detailRow}`;
+  }).join(''):'<tr><td class="empty" colspan="6">没有符合条件的交易</td></tr>';
+  document.querySelectorAll('[data-expand-splits]').forEach(button=>button.addEventListener('click',async()=>{
+    const id=button.dataset.expandSplits, row=$(`split-detail-row-${id}`), content=$(`split-detail-${id}`);
+    if(!row.hidden){row.hidden=true;button.setAttribute('aria-expanded','false');button.textContent='查看拆分';return;}
+    row.hidden=false;button.setAttribute('aria-expanded','true');button.textContent='收起明细';
+    if(content.dataset.loaded==='true')return;
+    content.textContent='正在读取拆分明细…';
+    try {
+      const data=await api(`/api/transactions/${id}`);
+      const refund=data.refund_detail;
+      const refundNote=refund&&refund.linked_refunds.length?`<p>已关联 ${refund.linked_refunds.length} 笔退款，共 ${money(refund.linked_refund_cents/100)}。退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>`:'';
+      const rows=data.splits.map(split=>`<li>${esc(split.category)}：${money(split.amount_cents/100)}${split.note?`（${esc(split.note)}）`:''}</li>`).join('');
+      content.innerHTML=data.splits.length?`${refundNote}<ul>${rows}</ul><button class="small danger" data-cancel-splits="${id}">取消拆分</button>`:`<p>这笔支出尚未拆分。原始金额 ${money(Math.abs(data.transaction.signed_amount_cents)/100)} 仍只计入一次。</p>${refundNote}`;
+      content.dataset.loaded='true';
+      const cancel=content.querySelector('[data-cancel-splits]');
+      if(cancel)cancel.addEventListener('click',async()=>{
+        if(!confirm('取消拆分并恢复原始分类统计？'))return;
+        try{await api(`/api/transactions/${id}/splits`,{method:'DELETE'});notice('拆分已取消');refresh();}
+        catch(error){notice(error.message);}
+      });
+    } catch(error) { content.textContent=error.message; }
+  }));
+  document.querySelectorAll('[data-save]').forEach(button=>button.addEventListener('click',async()=>{
+    const id=button.dataset.save, input=document.querySelector(`[data-category="${id}"]`);
+    try { await api('/api/category',{method:'POST',body:JSON.stringify({id:Number(id),category:input.value})}); notice('分类已更新'); refresh(); } catch(error) { notice(error.message); }
+  }));
+}
+function drawBudgets(items) {
+  $('budgets').innerHTML=items.length?items.map(b=>{
+    const progress=Number(b.progress)||0,remaining=Number(b.remaining??(Number(b.amount)-Number(b.spent))),over=progress>1,near=!over&&progress>=.8;
+    const status=over?`超支提醒：超出 ${money(Math.abs(remaining))}`:near?`接近预算：剩余 ${money(remaining)}`:`剩余 ${money(remaining)}`;
+    return `<div class="budget-item ${over?'over':near?'near':''}"><header><span>${esc(b.category)}</span><span class="budget-actions"><b>${money(b.spent)} / ${money(b.amount)}</b><button class="small" data-edit-budget="${esc(b.category)}" data-amount="${Number(b.amount)}" aria-label="编辑${esc(b.category)}预算">编辑</button><button class="small danger" data-delete-budget="${esc(b.category)}" aria-label="删除${esc(b.category)}预算">删除</button></span></header><div class="progress"><div class="fill" style="width:${Math.min(100,progress*100)}%"></div></div><small role="status" aria-live="polite">${Math.round(progress*100)}% 已使用 · ${status}</small></div>`;
+  }).join(''):'<p class="empty">设置分类月预算，跟踪支出进度</p>';
+  $('budgets').querySelectorAll('[data-edit-budget]').forEach(button=>button.addEventListener('click',()=>{
+    const form=$('budgetForm');form.elements.category.value=button.dataset.editBudget;form.elements.amount.value=button.dataset.amount;
+    form.elements.category.readOnly=true;form.querySelector('button[type="submit"],button:not([type])').textContent='保存修改';$('cancelBudgetEdit').hidden=false;form.elements.amount.focus();
+  }));
+  $('budgets').querySelectorAll('[data-delete-budget]').forEach(button=>button.addEventListener('click',async()=>{
+    if(!confirm(`删除 ${button.dataset.deleteBudget} 的 ${month.value} 月预算？`))return;
+    try{await api(`/api/budgets?month=${encodeURIComponent(month.value)}&category=${encodeURIComponent(button.dataset.deleteBudget)}`,{method:'DELETE'});notice('预算已删除');refresh();}catch(error){notice(error.message);}
+  }));
+}
+function drawRules(items) { $('rules').innerHTML=items.length?items.map(r=>`<div>${esc(r.keyword)} → ${esc(r.category)}</div>`).join(''):'<span>添加关键词后，导入时自动分类</span>'; }
+function drawRecurringBills(data,accounts,categories) {
+  const summary=data.summary;
+  const [year,monthNumber]=summary.month.split('-').map(Number);
+  const monthQuery=`?month=${encodeURIComponent(summary.month)}`;
+  const categoryNames=[...new Set([...(categories||[]).map(item=>item.category),...(data.month_occurrences||[]).map(item=>item.category)].filter(Boolean))];
+  const categoryOptions=categoryNames.map(category=>`<option value="${esc(category)}"></option>`).join('');
+  $('billMonthLabel').textContent=`${year}年${monthNumber}月`;
+  $('billSummary').innerHTML=`<span>本月预计收入<b class="income">${money(summary.projected_income_cents/100)}</b></span><span>本月预计支出<b class="expense">${money(summary.projected_expense_cents/100)}</b></span><span>本月预计净额<b>${money(summary.projected_net_cents/100)}</b></span><span>已关联收入<b class="income">${money(summary.actual_income_cents/100)}</b></span><span>已关联支出<b class="expense">${money(summary.actual_expense_cents/100)}</b></span>`;
+  const items=data.month_occurrences||data.upcoming;
+  $('upcomingBills').innerHTML=items.length?items.map(item=>{
+    const paid=item.status==='paid';
+    const amountCents=paid?Math.abs(Number(item.transaction_amount_cents)):Math.abs(Number(item.amount_cents));
+    const sign=item.kind==='income'?'+':'−';
+    const statusLabel={paid:'已支付',overdue:'已逾期',pending:'待支付',skipped:'已跳过'}[item.status]||'待处理';
+    const action=paid?'<span class="bill-state">已生成实际交易</span>':item.can_generate
+      ?`<form class="bill-confirm" method="post" action="/bills/preview/${encodeURIComponent(item.bill_id)}${monthQuery}"><input type="hidden" name="occurrence_date" value="${esc(item.due_date)}"><label>核对金额（元）<input name="amount" type="number" min="0.01" step="0.01" value="${(Number(item.amount_cents)/100).toFixed(2)}" required></label><label>交易日期<input name="transaction_date" type="date" value="${esc(item.due_date)}" required></label><label>分类<input name="category" list="recurringCategoryChoices" value="${esc(item.category||'固定支出')}" required></label><label>账户<select name="account_id"><option value=""${item.account_id==null?' selected':''}>不指定账户</option>${accounts.map(account=>`<option value="${account.id}"${String(item.account_id)===String(account.id)?' selected':''}>${esc(account.name)}</option>`).join('')}</select></label><button>预览并确认</button></form>`
+      :`<span class="bill-state">${item.status==='skipped'?'本期已跳过':statusLabel+' · 待上一期确认'}</span>`;
+    return `<div class="bill-row"><span>${esc(item.due_date)}</span><span>${esc(item.name)}<small>${statusLabel} · ${item.kind==='income'?'预计收入':'预计支出'}</small></span><b class="${item.kind==='income'?'income':'expense'}">${sign}${money(amountCents/100)}</b>${action}</div>`;
+  }).join(''):'<p class="empty">所选月份没有固定账单安排</p>';
+  $('upcomingBills').insertAdjacentHTML('beforeend',`<datalist id="recurringCategoryChoices">${categoryOptions}</datalist>`);
+}
+function drawCategoryFilter(categories,transactions) {
+  const select=$('categoryFilter'), current=select.value;
+  const names=[...new Set([...categories.map(x=>x.category),...transactions.map(x=>x.category),requestedCategory].filter(Boolean))].sort();
+  select.innerHTML='<option value="">全部分类</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  select.value=names.includes(current)?current:(names.includes(requestedCategory)?requestedCategory:'');
+}
+function resetBudgetEdit(){const form=$('budgetForm');form.reset();form.elements.category.readOnly=false;form.querySelector('button[type="submit"],button:not([type])').textContent='设置';$('cancelBudgetEdit').hidden=true;}
+month.addEventListener('change',()=>{resetBudgetEdit();refresh();}); $('categoryFilter').addEventListener('change',refresh);
+$('search').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(refresh,250);});
+transactionForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const submitButton=transactionForm.querySelector('button[type="submit"],button:not([type])');
+  const form=new FormData(transactionForm),direction=form.get('direction'),amount=String(form.get('amount'));
+  const attachments=Array.from(form.getAll('attachments')).filter(file=>file instanceof File&&file.size>0);
+  const payload={date:form.get('date'),description:form.get('description'),amount:direction==='expense'?'-'+amount:amount,category:form.get('category'),account_id:form.get('account_id')||null};
+  if(!transactionSplits.hidden){
+    if (!updateSplitTotal()) {
+      notice('请核对拆分金额，合计须与交易金额一致。');
+      $('transactionSplitStatus').focus();
+      return;
+    }
+    payload.splits=Array.from(transactionSplitRows.children,row=>({
+      category:row.querySelector('[data-split-category]').value,
+      amount:row.querySelector('[data-split-amount]').value,
+      note:row.querySelector('[data-split-note]').value
+    }));
+  }
+  submitButton.disabled=true;
+  try{
+    const saved=await api('/api/transactions',{method:'POST',body:JSON.stringify(payload)});
+    const transactionId=saved.transaction.id,failed=[];
+    for(const file of attachments){
+      const upload=new FormData();upload.append('attachment',file,file.name);
+      try{await api(`/api/transactions/${transactionId}/attachment`,{method:'POST',body:upload});}
+      catch(error){failed.push(`${file.name}（${error.message}）`);}
+    }
+    transactionForm.reset();transactionForm.elements.date.value=new Date().toISOString().slice(0,10);
+    updateSplitAvailability();
+    transactionSplits.hidden=true;transactionSplitRows.replaceChildren();
+    updateSplitTotal();
+    if(failed.length){
+      const detail=`/transactions/${transactionId}`;
+      notice(`收支已保存；${failed.length} 张图片未保存，请在详情中重试：${failed.join('、')}`,{href:detail,text:'打开交易详情'},10000);
+    }else if(attachments.length){notice(`收支和 ${attachments.length} 张小票图片已保存`);}
+    else{notice('收支已保存');}
+    await refresh();
+  }catch(error){notice(error.message);}
+  finally{submitButton.disabled=false;}
+});
+$('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const editing=event.target.elements.category.readOnly,form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});resetBudgetEdit();notice(editing?'预算已更新':'预算已保存');refresh();}catch(error){notice(error.message);}});
+$('cancelBudgetEdit').addEventListener('click',resetBudgetEdit);
+$('ruleForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/rules',{method:'POST',body:JSON.stringify({keyword:form.get('keyword'),category:form.get('category')})});event.target.reset();notice('分类规则已保存');refresh();}catch(error){notice(error.message);}});
+refreshSavingsGoals();
+refresh();
+</script>
+</body>
+</html>
+
+GET /transactions/1 -> 200
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>交易拆分 · 口袋账本</title>
+<style>
+:root{color-scheme:light;--ink:#192923;--muted:#718078;--paper:#f5f6f1;--card:#fff;--line:#e5e9e2;--green:#226c4b;--red:#c45c4d}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}header{background:#173a2c;color:white;padding:22px max(22px,calc((100% - 900px)/2))}header h1{font-size:22px;margin:0}header p{margin:5px 0 0;color:#c5d6cc}main{max-width:900px;margin:28px auto;padding:0 22px 50px}a{color:var(--green);font-weight:600}.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:20px;margin:16px 0}.panel h2{font-size:17px;margin:0 0 15px}.details{display:grid;grid-template-columns:130px 1fr;gap:9px;margin:0}dt{color:var(--muted)}dd{margin:0;font-weight:600}.summary{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted)}.summary strong{color:var(--ink);font-size:20px}.split-row{display:grid;grid-template-columns:1fr 1fr 1.5fr auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.attachment-row{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.attachment-row small{display:block;color:var(--muted)}.attachment-upload{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}.attachment-upload label{display:grid;gap:5px;color:var(--muted);font-size:13px}.attachment-upload button,.attachment-delete{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:var(--green);color:white;cursor:pointer}.attachment-upload button.secondary,.attachment-delete{background:#fff;color:#47584d}.attachment-message.error{color:var(--red)}label{display:grid;gap:5px;color:var(--muted);font-size:13px}input,button{font:inherit;border:1px solid #cfd8d1;border-radius:8px;padding:9px 10px;background:white;color:var(--ink);min-width:0}button{background:var(--green);border-color:var(--green);color:white;cursor:pointer;font-weight:600}button.secondary,.remove{background:#fff;color:#47584d;border-color:var(--line)}button.danger{background:#fff;color:var(--red);border-color:#e7c4be}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:16px}#message{color:var(--green)}#message.error{color:var(--red)}#remaining.negative{color:var(--red)}@media(max-width:680px){main{padding:0 14px 30px;margin-top:18px}header{padding:18px 16px}.panel{padding:16px}.split-row{grid-template-columns:1fr 1fr}.attachment-row{grid-template-columns:1fr auto}.attachment-row .attachment-upload{grid-column:1/-1}.details{grid-template-columns:100px 1fr}}
+</style></head><body>
+<header><h1>交易拆分</h1><p>按实际购物内容分配分类，原始交易仍只计入月度总支出一次。</p></header>
+<main><p><a href="/">← 返回收支概览</a></p><p><a class="button secondary" href="/bills?from_transaction=1">从此交易创建固定账单</a></p>
+<section class="panel"><h2>原始交易</h2><dl class="details"><dt>商户/摘要</dt><dd>无线鼠标</dd><dt>日期</dt><dd>2026-12-02</dd><dt>原始分类</dt><dd>购物</dd><dt>原始金额</dt><dd id="original" data-cents="6840">¥68.40</dd><dt>导入来源</dt><dd>未记录</dd></dl></section>
+<section class="panel" id="attachments"><h2>交易凭证</h2>
+<p>可上传小票、发票或付款截图（图片或 PDF）。文件保存在当前账本中。</p><p>还没有上传凭证。</p>
+<form class="attachment-upload" action="/api/transactions/1/attachment">
+<label>上传凭证<input type="file" name="attachment" accept="image/*,application/pdf" required></label><button type="submit">上传</button><span class="attachment-message" role="status"></span>
+</form></section>
+<script>
+document.querySelectorAll('.attachment-upload').forEach(form=>form.addEventListener('submit',async event=>{
+  event.preventDefault();const message=form.querySelector('.attachment-message');
+  try{const response=await fetch(form.action,{method:form.dataset.method||'POST',body:new FormData(form)});let data={};try{data=await response.json()}catch{}
+    if(!response.ok)throw new Error(data.error||'附件保存失败');location.reload();
+  }catch(error){message.textContent=error.message;message.className='attachment-message error';}
+}));
+document.querySelectorAll('.attachment-delete').forEach(button=>button.addEventListener('click',async()=>{
+  if(!confirm('删除这份凭证？'))return;
+  try{const response=await fetch(`/api/transactions/1/attachment/${button.dataset.id}`,{method:'DELETE'});let data={};try{data=await response.json()}catch{}
+    if(!response.ok)throw new Error(data.error||'删除失败');location.reload();
+  }catch(error){alert(error.message);}
+}));
+</script>
+<section class="panel" id="refunds"><h2>退款与实际支出</h2>
+<dl class="details"><dt>原消费</dt><dd>¥68.40</dd><dt>已到账退款</dt><dd>¥18.40</dd><dt>实际支出</dt><dd>¥50.00</dd><dt>待退款</dt><dd>¥0.00</dd></dl>
+<p>已关联 1 笔退款，共 ¥18.40。</p>
+<h3>已到账记录</h3><ul class="refund-list"><li class="refund-row"><a href="/transactions/2">到账日期：2026-12-03 · 无线鼠标退货退款 · ¥18.40</a><span>已到账</span></li></ul>
+<h3>待退款记录</h3><ul class="refund-list"><li class="refund-empty">暂无记录</li></ul>
+<p>退款按原消费分类归属，已拆分交易按拆分金额比例分配。到账月份计入现金流一次。</p>
+<form id="refund-form" class="refund-form"><label>退款金额（元）<input name="amount" type="number" min="0.01" max="50.00" step="0.01" required></label>
+<label>退款状态<select name="status"><option value="received">已到账</option><option value="pending">待退款</option></select></label>
+<label><span id="refund-date-label">到账日期</span><input name="date" type="date"></label><label>说明<input name="description" maxlength="200"></label>
+<div class="refund-actions"><button type="submit">登记退款</button><span id="refund-message" role="status" aria-live="polite"></span></div></form></section>
+<section class="panel"><h2>分类明细</h2><p class="summary"><span>拆分合计 <strong id="split-total">¥0.00</strong></span><span><strong id="split-status" role="status" aria-live="polite">尚需分配</strong> <strong id="remaining" data-cents="6840">¥68.40</strong></span></p>
+<form id="split-form"><div id="rows"><div class="split-row"><label>分类<input class="split-category" required></label><label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" required></label><label>备注<input class="split-note"></label><button type="button" class="remove">移除</button></div></div><div class="actions"><button type="button" class="secondary" id="add">添加分类</button><button type="submit">保存拆分</button><button type="button" class="danger" id="undo">撤销拆分</button><span id="message" role="status" aria-live="polite"></span></div></form></section></main>
+<script>
+const txId=1, original=Number(document.getElementById('original').dataset.cents), list=document.getElementById('rows');
+const cents=input=>{const m=input.value.trim().match(/^([0-9]+)(?:[.]([0-9]{1,2}))?$/);if(!m)throw new Error('金额请填写最多两位小数');return Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));};
+function update(){let total=0,valid=true;document.querySelectorAll('.split-amount').forEach(input=>{try{total+=cents(input)}catch{valid=false}});const left=original-total,remaining=document.getElementById('remaining');document.getElementById('split-total').textContent='¥'+(total/100).toFixed(2);document.getElementById('split-status').textContent=!valid?'金额格式有误':left===0?'金额匹配，可保存':left>0?'尚需分配':'超过原金额';remaining.textContent='¥'+(Math.abs(left)/100).toFixed(2);remaining.classList.toggle('negative',left<0||!valid);}
+list.addEventListener('input',update);list.addEventListener('click',event=>{if(event.target.classList.contains('remove')){event.target.closest('.split-row').remove();update();}});
+document.getElementById('add').addEventListener('click',()=>{const row=document.createElement('div');row.className='split-row';row.innerHTML='<label>分类<input class="split-category" required></label><label>金额（元）<input class="split-amount" type="number" min="0.01" step="0.01" required></label><label>备注<input class="split-note"></label><button type="button" class="remove">移除</button>';list.appendChild(row);update();});
+document.getElementById('split-form').addEventListener('submit',async event=>{event.preventDefault();const message=document.getElementById('message');try{const splits=Array.from(document.querySelectorAll('.split-row')).map(row=>({category:row.querySelector('.split-category').value.trim(),amount_cents:cents(row.querySelector('.split-amount')),note:row.querySelector('.split-note').value.trim()}));if(splits.length<2)throw new Error('至少填写两个分类');if(splits.some(row=>!row.category))throw new Error('请填写每项分类');if(splits.reduce((sum,row)=>sum+row.amount_cents,0)!==original)throw new Error('拆分金额之和必须与原始金额相等');const response=await fetch(`/api/transactions/${txId}/splits`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({splits})});const data=await response.json();if(!response.ok)throw new Error(data.error||'保存失败');message.textContent='拆分已保存，分类统计和预算已更新';message.className='';}catch(error){message.textContent=error.message;message.className='error';}});
+document.getElementById('undo').addEventListener('click',async()=>{if(!confirm('撤销拆分并恢复原始分类统计？'))return;const response=await fetch(`/api/transactions/${txId}/splits`,{method:'DELETE'});const data=await response.json();if(!response.ok){alert(data.error||'撤销失败');return}location.reload();});update();
+const refundForm=document.getElementById('refund-form');if(refundForm){const status=refundForm.elements.status,dateLabel=document.getElementById('refund-date-label');status.addEventListener('change',()=>{dateLabel.textContent=status.value==='pending'?'登记日期':'到账日期';});refundForm.addEventListener('submit',async event=>{event.preventDefault();const message=document.getElementById('refund-message'),form=event.currentTarget;try{const response=await fetch(`/api/transactions/${txId}/refunds`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:form.elements.amount.value,status:form.elements.status.value,date:form.elements.date.value||undefined,description:form.elements.description.value.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||'退款登记失败');location.reload();}catch(error){message.textContent=error.message;message.className='error';}});}
+</script></body></html>
+
+GET /api/transactions/2 -> 200
+{"transaction": {"id": 2, "date": "2026-12-03", "merchant": "无线鼠标退货退款", "description": "无线鼠标退货退款", "amount_cents": 1840, "signed_amount_cents": 1840, "is_expense": false, "category": "购物", "source": "refund.csv", "note": ""}, "splits": [], "remaining_cents": 1840, "refund_detail": {"transaction": {"id": 2, "date": "2026-12-03", "description": "无线鼠标退货退款", "note": "", "amount": 18.4, "amount_cents": 1840, "category": "购物", "kind": "refund", "status": "received", "account_id": null, "account_name": null, "linked_expense_id": 1}, "linked_expense": {"id": 1, "date": "2026-12-02", "description": "无线鼠标", "note": "", "amount": -68.4, "amount_cents": -6840, "category": "购物", "kind": "expense", "status": null, "account_id": null, "account_name": null, "linked_expense_id": null}, "linked_refunds": [{"id": 2, "date": "2026-12-03", "description": "无线鼠标退货退款", "note": "", "amount": 18.4, "amount_cents": 1840, "category": "购物", "kind": "refund", "status": "received", "account_id": null, "account_name": null, "linked_expense_id": 1}], "pending_refunds": [], "original_expense_cents": 6840, "linked_refund_cents": 1840, "pending_refund_cents": 0, "remaining_net_expense_cents": 5000, "refundable_cents": 5000}}
+

@@ -240,7 +240,7 @@ pocket-ledger transaction export "${TMPDIR:-/tmp}/2026-12-餐饮.csv" \
 
 网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”和“对比月份”后点击“开始对比”；默认选择上月和本月。基准月是比较参照，差额等于对比月净支出减去基准月净支出；差额为正表示净支出增加。结果表按净支出差额从高到低排列，增加项优先。变化率以基准月净支出为基数；某行基准月为零时不计算增长百分比，网页显示“—”。点击分类可查看两个所选月份内该分类的账目，再点击交易进入现有详情页核对记录。
 
-分类净支出按原消费月份统计：原始支出减去已到账且关联原消费的退款；即使退款次月到账，也归回原消费月份和分类抵扣，待退款不抵扣。拆分交易按拆分分类计入，拆分退款按分类分配抵扣；未指定分类的支出归入“未分类”。页面和命令行均列出两个月有净支出的分类，只有一侧有支出的分类仍会显示，另一侧金额为零。展开分类会分别列出两月的原始支出、退款及实际消费，退款明细保留实际到账日期，并可点击编号进入交易详情；某一侧无账目时会明确显示暂无交易。两个月都没有分类消费时显示空结果。页面和命令均只读账本。
+分类净支出按原消费月份统计：原始支出减去已到账且关联原消费的退款；即使退款次月到账，也归回原消费月份和分类抵扣，待退款不抵扣。拆分交易按拆分分类计入，拆分退款按分类分配抵扣；未指定分类的支出归入“未分类”。页面和命令行均列出两个月有净支出的分类，只有一侧有支出的分类仍会显示，另一侧金额为零。展开分类会分别列出两月的原始支出、退款及实际消费，退款明细保留实际到账日期，并可点击编号进入交易详情；某一侧无账目时会明确显示暂无交易。两个月都没有分类消费时，页面显示空结果，CLI 显示零额总计并说明所选月份无净分类支出；空账本会明确提示暂无交易记录。页面和命令均只读账本。
 
 命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
 
@@ -274,7 +274,34 @@ pocket-ledger transaction compare-months --months 2025-11 2025-12 --db "$demo_db
 口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
 ```
 
-页面和 CLI 都比较原消费月的分类净支出，即分类原始支出减去已到账并关联的退款；待退款、收入和转账不计入。拆分退款按已保存的分类分配抵扣，页面展开明细可按两月核对支出和退款，单侧无账目会显示为空。两个月都没有分类消费时返回空结果。对比只读账本，不会新增、修改或删除交易，也不会更改分类月预算。运行对比页面、分类明细和命令行的端到端冒烟流程，可使用临时账本验证结果与只读行为：
+也可以按日常账目记录收入和开销，再查看两个月的分类净支出变化。下面的工资用正数记录，支出用负数记录；金额为虚构示例，工资不计入分类净支出：
+
+```bash
+lifestyle_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度生活账目-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-10-01 --description "工资" \
+  --amount 5200 --category 工资 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-10-03 --description "房租" \
+  --amount -1800 --category 住房 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-10-08 --description "日用品" \
+  --amount -480 --category 日用 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-10-12 --description "公交地铁" \
+  --amount -100 --category 交通 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-11-01 --description "工资" \
+  --amount 5200 --category 工资 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-11-03 --description "房租" \
+  --amount -1800 --category 住房 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-11-08 --description "日用品" \
+  --amount -610 --category 日用 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-11-12 --description "公交地铁" \
+  --amount -140 --category 交通 --db "$lifestyle_db"
+pocket-ledger transaction add --date 2026-11-20 --description "周末短途出行" \
+  --amount -280 --category 出行 --db "$lifestyle_db"
+pocket-ledger transaction compare-months --months 2026-10 2026-11 --db "$lifestyle_db"
+```
+
+这个示例中，分类净支出总额从 10 月的 2,380 元增至 11 月的 2,830 元，增加 450 元（18.9%）；对比结果也会分别显示日用、交通和新增的出行支出。
+
+页面和 CLI 都比较原消费月的分类净支出，即分类原始支出减去已到账并关联的退款；待退款、收入和转账不计入。拆分退款按已保存的分类分配抵扣，页面展开明细可按两月核对支出和退款，单侧无账目会显示为空。对比只读账本，不会新增、修改或删除交易，也不会更改分类月预算。运行对比页面、分类明细和命令行的端到端冒烟流程，可使用临时账本验证结果与只读行为：
 
 ```bash
 python3 scripts/smoke_category_month_comparison.py
