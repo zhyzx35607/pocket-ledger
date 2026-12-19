@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -175,14 +176,14 @@ def _check_browser(base_url: str) -> None:
 
             food_budget = page.locator("#budgets .budget-item").filter(has_text="餐饮")
             expect(food_budget).to_have_count(1)
-            expect(food_budget).to_contain_text("¥65.00 / ¥50.00")
-            expect(food_budget).to_contain_text("超支提醒：超出 ¥15.00")
+            expect(food_budget).to_contain_text("¥75.00 / ¥50.00")
+            expect(food_budget).to_contain_text("超支提醒：超出 ¥25.00")
 
             transit_category = page.locator(
                 '#categories [data-category-drilldown]'
             ).filter(has_text="交通")
             expect(transit_category).to_have_count(1)
-            expect(transit_category).to_contain_text("实际 ¥5.80")
+            expect(transit_category).to_contain_text("实际 ¥25.80")
             expect(transit_category).to_contain_text("未设置预算")
 
             if browser_errors:
@@ -253,33 +254,95 @@ def main() -> None:
                     category,
                 )
 
+            split_saved = _api_json(
+                base_url,
+                "/api/transactions",
+                "POST",
+                {
+                    "date": "2099-02-24",
+                    "description": "超市采购拆分",
+                    "amount": "-30.00",
+                    "category": "杂项",
+                    "splits": [
+                        {"category": budgeted_category, "amount_cents": 1000},
+                        {"category": unbudgeted_category, "amount_cents": 2000},
+                    ],
+                },
+            )
+            split_transaction_id = split_saved["transaction"]["id"]
+            split_detail = _api_json(
+                base_url, f"/api/transactions/{split_transaction_id}"
+            )
+            parent_amount_cents = split_detail["transaction"]["amount_cents"]
+            split_rows = split_detail["splits"]
+            assert split_detail["transaction"]["signed_amount_cents"] == -3000, split_detail
+            assert sum(item["amount_cents"] for item in split_rows) == parent_amount_cents, split_detail
+            assert {
+                item["category"]: item["amount_cents"] for item in split_rows
+            } == {budgeted_category: 1000, unbudgeted_category: 2000}, split_detail
+
+            other_month = _api_json(
+                base_url,
+                "/api/transactions",
+                "POST",
+                {
+                    "date": "2099-03-02",
+                    "description": "三月午餐",
+                    "amount": "-12.00",
+                    "category": budgeted_category,
+                },
+            )
+            other_month_id = other_month["transaction"]["id"]
+
             overview = _api_json(base_url, f"/api/category-budgets?month={month}")
             food = _category(overview, budgeted_category)
             assert food["amount_cents"] == 5000, food
-            assert food["spent_cents"] == 6500, food
-            assert food["remaining_cents"] == -1500, food
+            assert food["spent_cents"] == 7500, food
+            assert food["remaining_cents"] == -2500, food
             assert food["over_budget"] is True, food
             transit = _category(overview, unbudgeted_category)
             assert transit["budgeted"] is False, transit
-            assert transit["spent_cents"] == 580, transit
+            assert transit["spent_cents"] == 2580, transit
             assert transit["amount_cents"] is None, transit
+            assert overview["summary"]["consumption"]["gross_expense_cents"] == 10080, overview
+
+            food_query = urllib.parse.urlencode({"month": month, "category": budgeted_category})
+            food_detail = _api_json(
+                base_url, f"/api/category-budgets/transactions?{food_query}"
+            )
+            food_split = next(
+                item for item in food_detail["transactions"]
+                if item["id"] == split_transaction_id
+            )
+            assert food_split["gross_expense_cents"] == 1000, food_split
+            assert other_month_id not in {
+                item["id"] for item in food_detail["transactions"]
+            }, food_detail
+
+            query = urllib.parse.urlencode({"month": month, "category": "不存在的分类"})
+            unknown_detail = _api_json(
+                base_url, f"/api/category-budgets/transactions?{query}"
+            )
+            assert unknown_detail["transactions"] == [], unknown_detail
 
             budget_list = _run_cli(db_path, "budget", "list", "--month", month)
             assert (
-                f"{budgeted_category}｜预算 50.00 元｜已用 65.00 元｜剩余 -15.00 元｜"
-                "进度 130.0%｜超支提醒｜超支金额 15.00 元"
+                f"{budgeted_category}｜预算 50.00 元｜已用 75.00 元｜剩余 -25.00 元｜"
+                "进度 150.0%｜超支提醒｜超支金额 25.00 元"
             ) in budget_list, budget_list
-            assert f"{unbudgeted_category}｜实际消费 5.80 元｜未设置预算" in budget_list, budget_list
+            assert f"{unbudgeted_category}｜实际消费 25.80 元｜未设置预算" in budget_list, budget_list
 
             summary = _run_cli(db_path, "transaction", "summary", "--month", month)
             assert (
-                f"{budgeted_category}｜预算 50.00 元｜已用 65.00 元｜剩余 -15.00 元｜"
-                "进度 130.0%｜超支提醒｜超支金额 15.00 元"
+                f"{budgeted_category}｜预算 50.00 元｜已用 75.00 元｜剩余 -25.00 元｜"
+                "进度 150.0%｜超支提醒｜超支金额 25.00 元"
             ) in summary, summary
             assert (
-                f"{unbudgeted_category}｜实际消费 5.80 元｜未设置预算"
+                f"{unbudgeted_category}｜实际消费 25.80 元｜未设置预算"
             ) in summary, summary
-            print("分类月预算 CLI/API 冒烟通过：保存、实际消费、剩余金额、超支及无预算分类均正确。")
+            assert "总支出 100.80 元" in summary, summary
+            assert "原始支出 100.80 元" in summary, summary
+            print("分类月预算 CLI/API 冒烟通过：拆分、跨月隔离、超支、无预算及空明细均正确。")
             if arguments.browser:
                 _check_browser(base_url)
                 print("分类月预算浏览器冒烟通过：超支金额与无预算分类面板均正确。")
