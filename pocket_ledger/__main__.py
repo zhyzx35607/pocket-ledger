@@ -19,6 +19,10 @@ from pocket_ledger.cli import (
     run_import_command,
     run_recurring_command,
 )
+from pocket_ledger.recurring_expenses_cli import (
+    add_recurring_expense_commands,
+    run_recurring_expense_command,
+)
 from pocket_ledger.transaction_splits.cli import add_split_commands, run_split_command
 from pocket_ledger.web import serve
 
@@ -35,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = SimplifiedChineseArgumentParser(prog="pocket-ledger", description="本地优先的个人收支账本")
     commands = parser.add_subparsers(dest="command")
     add_account_transfer_commands(commands)
+    add_recurring_expense_commands(commands, _add_db_argument)
     add_recurring_commands(commands)
     add_annual_summary_command(commands)
     add_budget_commands(commands)
@@ -57,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "import":
             return run_import_command(args, db_path)
+        if args.command == "recurring":
+            return run_recurring_expense_command(args, db_path)
         if args.command in {"account", "accounts", "transfer", "transfers"}:
             return run_account_transfer_command(args, db_path)
         if args.command == "budget":

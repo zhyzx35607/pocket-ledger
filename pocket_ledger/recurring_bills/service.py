@@ -149,6 +149,7 @@ class Ledger:
                 bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
                 transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
                 occurrence_date TEXT NOT NULL,
+                generated INTEGER NOT NULL DEFAULT 0 CHECK(generated IN (0, 1)),
                 linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(bill_id, occurrence_date)
             );
@@ -161,6 +162,9 @@ class Ledger:
             );
             """
         )
+        payment_columns = {row["name"] for row in db.execute("PRAGMA table_info(bill_payments)")}
+        if "generated" not in payment_columns:
+            db.execute("ALTER TABLE bill_payments ADD COLUMN generated INTEGER NOT NULL DEFAULT 0")
         # Existing ledgers keep their bills and gain the recurring transaction
         # attributes with the same defaults used before income schedules existed.
         columns = {row["name"] for row in db.execute("PRAGMA table_info(bills)")}
@@ -580,7 +584,7 @@ class Ledger:
             )
             transaction_id = cursor.lastrowid
             db.execute(
-                "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
+                "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date, generated) VALUES (?, ?, ?, 1)",
                 (bill_id, transaction_id, occurrence.isoformat()),
             )
             following = next_due_date(occurrence, bill["cadence"], bill["anchor_day"])
@@ -679,6 +683,7 @@ class Ledger:
     def _backfill_preview(
         db: sqlite3.Connection,
         month: str,
+        monthly_expenses_only: bool = False,
     ) -> dict:
         start, end = Ledger._month_bounds(month)
         bills = db.execute(
@@ -714,6 +719,8 @@ class Ledger:
         total_expense = 0
         total_income = 0
         for bill in bills:
+            if monthly_expenses_only and (bill["cadence"] != "monthly" or bill["kind"] != "expense"):
+                continue
             first_due = _date(bill["first_due_date"] or bill["next_due_date"])
             schedule_end = end
             if bill["end_date"] is not None:
@@ -779,15 +786,15 @@ class Ledger:
             "total_income_cents": total_income,
         }
 
-    def preview_backfill(self, month: str) -> dict:
+    def preview_backfill(self, month: str, monthly_expenses_only: bool = False) -> dict:
         """Preview missing historical bill occurrences for one calendar month."""
         # Validate before opening the database so malformed input has no side
         # effects and reports the same error for both preview and confirmation.
         self._month_bounds(month)
         with self._connect() as db:
-            return self._backfill_preview(db, month)
+            return self._backfill_preview(db, month, monthly_expenses_only)
 
-    def backfill_month(self, month: str) -> dict:
+    def backfill_month(self, month: str, monthly_expenses_only: bool = False) -> dict:
         """Create transactions for every missing occurrence in ``month``.
 
         The schedule is recomputed while holding an immediate SQLite write
@@ -797,7 +804,7 @@ class Ledger:
         self._month_bounds(month)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            preview = self._backfill_preview(db, month)
+            preview = self._backfill_preview(db, month, monthly_expenses_only)
             bills = {
                 row["id"]: row
                 for row in db.execute("SELECT * FROM bills WHERE paused = 0").fetchall()
@@ -826,7 +833,7 @@ class Ledger:
                 )
                 transaction_id = cursor.lastrowid
                 db.execute(
-                    "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date) VALUES (?, ?, ?)",
+                    "INSERT INTO bill_payments(bill_id, transaction_id, occurrence_date, generated) VALUES (?, ?, ?, 1)",
                     (bill["id"], transaction_id, item["due_date"]),
                 )
                 created_item = dict(item)
@@ -844,6 +851,55 @@ class Ledger:
                 )
                 created.append(created_item)
             return {**preview, "created": created}
+
+    def undo_backfill_month(self, month: str, monthly_expenses_only: bool = False) -> dict:
+        """Atomically remove generated payments without deleting dependent data."""
+        start, end = self._month_bounds(month)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            query = """SELECT p.*, b.next_due_date FROM bill_payments p
+                       JOIN bills b ON b.id = p.bill_id
+                       WHERE p.generated = 1 AND p.occurrence_date BETWEEN ? AND ?"""
+            if monthly_expenses_only:
+                query += " AND b.cadence = 'monthly' AND b.kind = 'expense'"
+            query += " ORDER BY p.occurrence_date, p.id"
+            payments = db.execute(query, (start.isoformat(), end.isoformat())).fetchall()
+            transaction_ids = [payment["transaction_id"] for payment in payments]
+            if transaction_ids:
+                tables = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'bill_payments'"
+                ).fetchall()
+                for table in tables:
+                    table_name = '"' + table["name"].replace('"', '""') + '"'
+                    for foreign_key in db.execute(f"PRAGMA foreign_key_list({table_name})").fetchall():
+                        if foreign_key["table"] != "transactions":
+                            continue
+                        column_name = '"' + foreign_key["from"].replace('"', '""') + '"'
+                        for transaction_id in transaction_ids:
+                            if db.execute(
+                                f"SELECT 1 FROM {table_name} WHERE {column_name} = ? LIMIT 1",
+                                (transaction_id,),
+                            ).fetchone():
+                                raise ValueError(
+                                    f"交易 #{transaction_id} 已有关联数据（{table['name']}），"
+                                    "无法撤销；本次未删除任何交易，请先处理关联数据"
+                                )
+            db.executemany("DELETE FROM transactions WHERE id = ?", ((value,) for value in transaction_ids))
+            first_removed_by_bill: dict[int, sqlite3.Row] = {}
+            for payment in payments:
+                first_removed_by_bill.setdefault(payment["bill_id"], payment)
+            for bill_id, payment in first_removed_by_bill.items():
+                occurrence = payment["occurrence_date"]
+                if occurrence >= payment["next_due_date"]:
+                    continue
+                later = db.execute(
+                    "SELECT 1 FROM bill_payments WHERE bill_id = ? AND occurrence_date > ? "
+                    "UNION ALL SELECT 1 FROM bill_skips WHERE bill_id = ? AND occurrence_date > ? LIMIT 1",
+                    (bill_id, occurrence, bill_id, occurrence),
+                ).fetchone()
+                if later is None:
+                    db.execute("UPDATE bills SET next_due_date = ? WHERE id = ?", (occurrence, bill_id))
+            return {"month": month, "removed_count": len(transaction_ids), "transaction_ids": transaction_ids}
 
     def occurrences(
         self,
