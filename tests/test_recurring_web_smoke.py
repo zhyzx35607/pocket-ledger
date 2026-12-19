@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -20,6 +21,29 @@ from pocket_ledger.store import Ledger as TransactionLedger
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class FormParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.forms = []
+        self.current_form = None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "form":
+            self.current_form = {
+                "method": attributes.get("method", "get").upper(),
+                "action": attributes.get("action", ""),
+                "fields": {},
+            }
+            self.forms.append(self.current_form)
+        elif tag == "input" and self.current_form is not None and attributes.get("name"):
+            self.current_form["fields"][attributes["name"]] = attributes.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.current_form = None
 
 
 class RecurringWebSmokeTest(unittest.TestCase):
@@ -160,6 +184,167 @@ class RecurringWebSmokeTest(unittest.TestCase):
         location = urlparse(headers["Location"])
         self.assertEqual(location.path, "/bills")
         self.assertEqual(parse_qs(location.query).get("month"), [month])
+
+    def html_form(self, body, action):
+        parser = FormParser()
+        parser.feed(body.decode("utf-8"))
+        forms = [form for form in parser.forms if form["action"] == action]
+        self.assertEqual(len(forms), 1, f"应有且只有一个表单：{action}")
+        return forms[0]
+
+    def test_create_preview_then_monthly_backfill_is_read_only_until_confirmation(self):
+        month = "2025-02"
+        bills_path = f"/bills?month={month}"
+        create_preview_path = f"/bills/create/preview?month={month}"
+        create_path = f"/bills/create?month={month}"
+        backfill_preview_path = f"/bills/backfill/preview?month={month}"
+        backfill_path = f"/bills/backfill/confirm?month={month}"
+        ledger = RecurringLedger(self.db)
+        status, _, body = self.post_json("/api/accounts", {
+            "name": "固定支出账户", "opening_balance": "1000.00",
+        })
+        self.assertEqual(status, 201)
+        account_id = json.loads(body)["account"]["id"]
+        status, headers, _ = self.request("POST", f"/bills/transaction?month={month}", {
+            "date": "2025-01-01", "description": "分类示例", "amount": "1.01",
+            "kind": "expense", "category": "住房",
+        })
+        self.assert_month_redirect(status, headers, month)
+        transactions_before = ledger.list_transactions()
+        summary_before = self.dashboard(month)["summary"]
+        accounts_before = self.accounts()
+
+        status, _, page = self.get(bills_path)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.html_form(page, create_preview_path)["method"], "POST")
+        self.assertIn(b'id="create-category" name="category" list="ledger-categories"', page)
+        self.assertIn('<option value="住房">'.encode(), page)
+        fields = {
+            "name": "月度房租", "kind": "expense", "category": "住房", "amount": "128.51",
+            "cadence": "monthly", "next_due": "2025-02-28",
+            "account_id": str(account_id), "source_transaction_id": "",
+        }
+        status, _, preview = self.request("POST", create_preview_path, fields)
+        self.assertEqual(status, 200)
+        preview_text = preview.decode("utf-8")
+        self.assertIn("首笔交易预览（尚未入账）", preview_text)
+        self.assertIn("2025-02-28 · 月度房租 · 支出 ¥128.51 · 住房", preview_text)
+        self.assertIn("本计划首月预计总额（2025年2月，1 笔）：¥128.51", preview_text)
+        self.assertIn("确认创建计划（不入账）", preview_text)
+        self.assertIn("固定支出账户", preview_text)
+        self.assertIn(f'<a href="{bills_path}">取消创建</a>', preview_text)
+        create_form = self.html_form(preview, create_path)
+        self.assertEqual(create_form["fields"], fields)
+        self.assertEqual(ledger.list_bills(), [])
+        self.assertEqual(ledger.list_transactions(), transactions_before)
+        self.assertEqual(ledger.list_payments(), [])
+        self.assertEqual(self.dashboard(month)["summary"], summary_before)
+        self.assertEqual(self.accounts(), accounts_before)
+
+        status, _, _ = self.get(bills_path)
+        self.assertEqual(status, 200)
+        self.assertEqual(ledger.list_bills(), [])
+        status, _, preview = self.request("POST", create_preview_path, fields)
+        self.assertEqual(status, 200)
+        create_form = self.html_form(preview, create_path)
+        status, headers, _ = self.request(
+            create_form["method"], create_form["action"], create_form["fields"],
+        )
+        self.assert_month_redirect(status, headers, month)
+        bill, = ledger.list_bills()
+        self.assertEqual(
+            (bill["amount_cents"], bill["category"], bill["account_id"], bill["next_due_date"]),
+            (12851, "住房", account_id, "2025-02-28"),
+        )
+        self.assertEqual(ledger.list_transactions(), transactions_before)
+        self.assertEqual(ledger.list_payments(), [])
+        self.assertEqual(self.dashboard(month)["summary"], summary_before)
+        self.assertEqual(self.accounts(), accounts_before)
+
+        status, _, page = self.get(headers["Location"])
+        self.assertEqual(status, 200)
+        self.assertEqual(self.selected_month(page), month)
+        backfill_preview_form = self.html_form(page, backfill_preview_path)
+        bills_before = ledger.list_bills()
+        status, _, preview = self.request(
+            backfill_preview_form["method"], backfill_preview_form["action"],
+            backfill_preview_form["fields"],
+        )
+        self.assertEqual(status, 200)
+        preview_text = preview.decode("utf-8")
+        for expected in ("2025-02-28", "月度房租", "住房", "−¥128.51", "待补记合计 ¥128.51"):
+            self.assertIn(expected, preview_text)
+        confirm_form = self.html_form(preview, backfill_path)
+        self.assertEqual(confirm_form["fields"], {"month": month})
+        self.assertEqual(ledger.list_bills(), bills_before)
+        self.assertEqual(ledger.list_transactions(), transactions_before)
+        self.assertEqual(ledger.list_payments(), [])
+        self.assertEqual(self.dashboard(month)["summary"], summary_before)
+        self.assertEqual(self.accounts(), accounts_before)
+
+        status, headers, _ = self.request(
+            confirm_form["method"], confirm_form["action"], confirm_form["fields"],
+        )
+        self.assert_month_redirect(status, headers, month)
+        paid = self.dashboard(month)
+        transaction, = paid["transactions"]
+        self.assertEqual(
+            (transaction["date"], transaction["description"], transaction["amount_cents"],
+             transaction["category"], transaction["account_id"]),
+            ("2025-02-28", "月度房租", -12851, "住房", account_id),
+        )
+        self.assertEqual(paid["summary"]["expenses"], 128.51)
+        self.assertEqual(paid["recurring_bills"]["summary"]["actual_expense_cents"], 12851)
+        self.assertEqual(self.accounts()[0]["current_balance_cents"], 87149)
+        transactions_after = ledger.list_transactions()
+        payments_after = ledger.list_payments()
+        self.assertEqual(len(payments_after), 1)
+
+        for attempt in range(2):
+            with self.subTest(replayed_confirmation=attempt):
+                status, headers, _ = self.request(
+                    confirm_form["method"], confirm_form["action"], confirm_form["fields"],
+                )
+                self.assert_month_redirect(status, headers, month)
+                self.assertEqual(
+                    parse_qs(urlparse(headers["Location"]).query)["notice"], ["已补记 0 笔交易"],
+                )
+                self.assertEqual(ledger.list_transactions(), transactions_after)
+                self.assertEqual(ledger.list_payments(), payments_after)
+                self.assertEqual(self.accounts()[0]["current_balance_cents"], 87149)
+        status, _, preview = self.get(backfill_preview_path)
+        self.assertEqual(status, 200)
+        self.assertIn("待补记合计 ¥0.00".encode(), preview)
+        self.assertNotIn(b'action="/bills/backfill/confirm', preview)
+
+    def test_create_preview_first_month_total_and_invalid_input_do_not_write(self):
+        ledger = RecurringLedger(self.db)
+        fields = {
+            "name": "每周订阅", "kind": "expense", "category": "订阅", "amount": "0.29",
+            "cadence": "weekly", "next_due": "2025-01-03", "account_id": "",
+            "source_transaction_id": "",
+        }
+        status, _, preview = self.request("POST", "/bills/create/preview?month=2025-01", fields)
+        self.assertEqual(status, 200)
+        preview_text = preview.decode("utf-8")
+        self.assertIn("2025-01-03 · 每周订阅 · 支出 ¥0.29 · 订阅", preview_text)
+        self.assertIn("本计划首月预计总额（2025年1月，5 笔）：¥1.45", preview_text)
+        invalid_fields = (
+            {"amount": "0.001"}, {"amount": "NaN"}, {"amount": "0"},
+            {"name": " "}, {"category": " "}, {"next_due": "2025-02-30"},
+            {"cadence": "daily"}, {"account_id": "99999"},
+        )
+        for invalid in invalid_fields:
+            with self.subTest(invalid=invalid):
+                status, headers, _ = self.request(
+                    "POST", "/bills/create/preview?month=2025-01", {**fields, **invalid},
+                )
+                self.assert_month_redirect(status, headers, "2025-01")
+                notice = parse_qs(urlparse(headers["Location"]).query)["notice"][0]
+                self.assertIn("操作失败", notice)
+                self.assertEqual(ledger.list_bills(), [])
+                self.assertEqual(ledger.list_transactions(), [])
+                self.assertEqual(ledger.list_payments(), [])
 
     def test_create_edit_view_and_pay_updates_monthly_expense(self):
         today = dt.date.today()

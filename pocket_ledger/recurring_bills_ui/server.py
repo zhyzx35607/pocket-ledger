@@ -130,6 +130,77 @@ def _categories(ledger):
     })
 
 
+def _validated_create_preview(ledger, fields, accounts):
+    name = fields.get("name", "").strip()
+    if not name:
+        raise ValueError("账单名称不能为空")
+    amount_cents = _cents(fields.get("amount", ""))
+    cadence = fields.get("cadence", "monthly")
+    if cadence not in dict(CADENCES):
+        raise ValueError("请选择每周、每月或每年的周期")
+    try:
+        due = dt.date.fromisoformat(fields.get("next_due", ""))
+    except ValueError:
+        raise ValueError("首次日期须采用有效的 YYYY-MM-DD 日期") from None
+    kind = fields.get("kind", "expense")
+    if kind not in {"expense", "income"}:
+        raise ValueError("收支类型不正确")
+    category = (fields.get("category") or ("固定收入" if kind == "income" else "固定支出")).strip()
+    if not category:
+        raise ValueError("账单分类不能为空")
+    account_id = _optional_account_id(fields.get("account_id"))
+    account = next((row for row in accounts if _value(row, "id") == account_id), None)
+    if account_id is not None and account is None:
+        raise ValueError("所选账户不存在，请返回账单列表重新选择")
+    source_id = fields.get("source_transaction_id", "").strip()
+    if source_id and (not source_id.isdecimal() or int(source_id) <= 0):
+        raise ValueError("来源交易编号须为正整数")
+    source = ledger.get_transaction(int(source_id)) if source_id else None
+    if source_id:
+        if source is None:
+            raise ValueError("找不到来源交易")
+        source_amount = int(_value(source, "amount_cents", default=0))
+        if source_amount == 0 or (source_amount < 0) != (kind == "expense"):
+            raise ValueError("来源交易的收支类型与固定账单不一致")
+    return {
+        "name": name, "amount": f"{Decimal(amount_cents) / 100:.2f}",
+        "kind": kind, "category": category, "cadence": cadence,
+        "next_due": due.isoformat(), "account_id": account_id or "",
+        "source_transaction_id": int(source_id) if source_id else "",
+    }, account, source
+
+
+def _create_preview_page(base_path, month_value, fields, account, source):
+    due = dt.date.fromisoformat(fields["next_due"])
+    amount_cents = _cents(fields["amount"])
+    month_days = calendar.monthrange(due.year, due.month)[1]
+    count = (month_days - due.day) // 7 + 1 if fields["cadence"] == "weekly" else 1
+    month_query = f"?month={_esc(month_value)}" if month_value else ""
+    hidden_fields = "".join(
+        f'<input type="hidden" name="{_esc(name)}" value="{_esc(value)}">'
+        for name, value in fields.items()
+    )
+    kind_label = "收入" if fields["kind"] == "income" else "支出"
+    source_detail = (
+        f'<dt>来源交易</dt><dd>#{_esc(fields["source_transaction_id"])} · '
+        f'{_esc(_value(source, "description", default=""))}</dd>'
+        if source is not None else ""
+    )
+    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>预览新计划 · 固定账单</title>
+<style>body{{max-width:680px;margin:36px auto;padding:0 18px;background:#f4f6f8;color:#192a3a;font:16px/1.6 system-ui,sans-serif}}section{{background:white;border:1px solid #e1e7eb;border-radius:10px;padding:20px}}dt{{color:#657684}}dd{{margin:0 0 12px;font-weight:600}}.actions{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px}}a,button{{font:inherit;border-radius:6px;padding:9px 13px}}a{{color:#22516b}}button{{border:0;background:#17638b;color:white;cursor:pointer}}.hint{{color:#657684}}</style></head>
+<body><p><a href="{_esc(base_path or '/')}{month_query}">← 返回固定账单</a></p><section><h1>预览新固定账单计划</h1>
+<p>尚未创建计划，也未入账。确认仅保存计划，不会生成真实交易，也不会改变实际收支统计或账户余额。</p>
+<dl><dt>账单名称</dt><dd>{_esc(fields['name'])}</dd><dt>周期</dt><dd>{_esc(_cadence_label(fields['cadence']))}</dd>
+<dt>首次日期</dt><dd>{_esc(fields['next_due'])}</dd><dt>收支类型</dt><dd>{kind_label}</dd>
+<dt>分类</dt><dd>{_esc(fields['category'])}</dd><dt>账户</dt><dd>{_esc(_value(account, 'name', default='不指定账户'))}</dd>{source_detail}</dl>
+<h2>首笔交易预览（尚未入账）</h2><p>{_esc(fields['next_due'])} · {_esc(fields['name'])} · {kind_label} {_money(amount_cents)} · {_esc(fields['category'])}</p>
+<p><strong>本计划首月预计总额（{due.year}年{due.month}月，{count} 笔）：{_money(amount_cents * count)}</strong></p>
+<p class="hint">预计总额仅包含本计划首次月份内的交易，不含其他账单，也不是已入账金额。后续按所选周期持续安排；月末日期按账单规则调整。</p>
+<p class="hint">创建后如需入账，请在账单列表预览并确认单笔交易，或使用月度补记预览后确认。</p>
+<div class="actions"><form method="post" action="{_esc(base_path)}/create{month_query}">{hidden_fields}<button>确认创建计划（不入账）</button></form><a href="{_esc(base_path or '/')}{month_query}">取消创建</a></div></section></body></html>'''
+
+
 def _validated_preview(ledger, bill_id, fields, accounts):
     bill = ledger.get_bill(bill_id)
     if bill is None:
@@ -466,10 +537,10 @@ def _render(ledger, notice="", base_path="", source_transaction_id=None, account
 <section><h2>未来六个月</h2><table><thead><tr><th>账期</th><th>账单</th><th>预计金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(upcoming_rows)}</tbody></table></section>
 <section><h2>{month_label}已生成或关联的实际交易</h2><table><thead><tr><th>交易日</th><th>账单与交易</th><th>实际金额</th><th>状态</th><th>操作</th></tr></thead><tbody>{''.join(actual_rows)}</tbody></table></section>
 <section><h2>固定账单管理</h2><table><thead><tr><th>账单与下次付款日</th><th>金额</th><th>状态</th><th>管理</th></tr></thead><tbody>{''.join(bill_rows)}</tbody></table></section>
-<section><h2>新增固定账单</h2><form method="post" action="{base_path}/create{month_query}" class="create-grid">
+<section><h2>新增固定账单</h2><p class="muted">先预览首笔交易与首月预计总额，再确认保存计划；创建计划不会自动入账。</p><form method="post" action="{base_path}/create/preview{month_query}" class="create-grid">
 <label>账单名称<input id="create-name" name="name" placeholder="例如：每月房租"{create_name} required></label><label>收支<select id="create-kind" name="kind">{_kind_options('expense')}</select></label><label>分类<input id="create-category" name="category" list="ledger-categories" value="固定支出" required></label><label>金额（元）<input id="create-amount" name="amount" type="number" min="0.01" step="0.01" placeholder="2800.00"{create_amount} required></label>
-<label>周期<select name="cadence">{_cadence_options('monthly')}</select></label><label>下次付款日<input name="next_due" type="date" value="{_default_due()}" required></label>
-<label>账户（可选）<select name="account_id">{account_options}</select></label><label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(source_transactions, source_transaction_id if source_transaction else None)}</select></label><button>创建固定账单</button></form><script>
+<label>周期<select name="cadence">{_cadence_options('monthly')}</select></label><label>首次日期<input name="next_due" type="date" value="{_default_due()}" required></label>
+<label>账户（可选）<select name="account_id">{account_options}</select></label><label>来源交易（可选）<select name="source_transaction_id" id="source-transaction">{_source_options(source_transactions, source_transaction_id if source_transaction else None)}</select></label><button>预览固定账单计划</button></form><script>
 document.getElementById('source-transaction').addEventListener('change', function() {{
   const option = this.selectedOptions[0];
   if (!option || !option.value) return;
@@ -598,6 +669,20 @@ def make_handler(db_path=None, base_path=""):
                         return
                     result = ledger.backfill_month(month)
                     self._redirect(f"已补记 {len(result['created'])} 笔交易", month=month)
+                    return
+                elif path == "/create/preview":
+                    month = parse_qs(urlparse(self.path).query).get("month", [""])[0]
+                    _month_start(month or None)
+                    accounts = AccountLedger(db_path).list_accounts()
+                    preview_fields, account, source = _validated_create_preview(ledger, fields, accounts)
+                    body = _create_preview_page(
+                        self.bill_path, month, preview_fields, account, source,
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                     return
                 elif path == "/create":
                     source = fields.get("source_transaction_id") or None
