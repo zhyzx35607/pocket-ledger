@@ -57,6 +57,10 @@ def _money(amount_cents):
     return f"{sign}{cents // 100:,}.{cents % 100:02d} 元"
 
 
+def _currency_money(amount_cents, currency):
+    return f"{currency} {_money(amount_cents).removesuffix(' 元')}"
+
+
 def _comparison_delta(amount_cents):
     amount_cents = int(amount_cents)
     if amount_cents > 0:
@@ -259,9 +263,25 @@ def add_recurring_commands(commands):
     add_tx.add_argument("--description", required=True, help="交易说明")
     add_tx.add_argument("--amount", required=True, type=_cents, help="金额；支出用负数、收入用正数，例如 -128.50")
     add_tx.add_argument("--category", default="未分类", help="交易分类，默认未分类")
+    add_tx.add_argument("--currency", default="CNY", help="币种代码，默认 CNY")
     add_tx.add_argument("--note", default="", help="交易备注")
     add_tx.add_argument("--account", type=int, help="归属账户编号；省略时保留为未归属账目")
     _db_option(add_tx)
+    categorize_batch_tx = actions.add_parser(
+        "categorize-batch", help="预览并批量归类符合关键词的未分类交易",
+        description="按交易说明字面匹配关键词，不自动建立规则；先生成只读预览，再使用预览令牌显式确认批量归类。",
+    )
+    categorize_batch_tx.add_argument("--keyword", required=True, help="按交易说明字面包含匹配的关键词（不区分大小写）")
+    categorize_batch_tx.add_argument("--category", help="确认时应用的目标分类；预览时可省略")
+    categorize_batch_tx.add_argument(
+        "--from-date", type=_date_argument, metavar="YYYY-MM-DD", help="筛选开始日期（含当天）",
+    )
+    categorize_batch_tx.add_argument(
+        "--to-date", type=_date_argument, metavar="YYYY-MM-DD", help="筛选结束日期（含当天）",
+    )
+    categorize_batch_tx.add_argument("--confirm", action="store_true", help="确认将预览中的交易批量归类")
+    categorize_batch_tx.add_argument("--preview-token", help="确认时必须填写上次预览输出的令牌")
+    _db_option(categorize_batch_tx)
     list_tx = actions.add_parser("list", help="查看真实交易")
     _db_option(list_tx)
     detail_tx = actions.add_parser("detail", help="查看原消费、到账退款与待退款明细")
@@ -999,9 +1019,65 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             tx_date = date.fromisoformat(args.date)
             transaction = AccountLedger(db_path).add_transaction(
                 tx_date, args.description, args.amount, args.category, args.account,
-                note=args.note,
+                note=args.note, currency=args.currency,
             )
-            print(f"已记录真实交易 #{transaction['id']}：{args.description}，{_money(args.amount)}")
+            currency = transaction["currency"]
+            amount = _money(args.amount) if currency == "CNY" else _currency_money(args.amount, currency)
+            print(f"已记录真实交易 #{transaction['id']}：{args.description}，{amount}")
+        elif args.transaction_action == "categorize-batch":
+            keyword = args.keyword.strip()
+            category = args.category.strip() if args.category is not None else None
+            if not keyword:
+                raise ValueError("关键词不能为空")
+            if args.from_date and args.to_date and args.from_date > args.to_date:
+                raise ValueError("开始日期不能晚于结束日期")
+            if args.confirm:
+                if not category:
+                    raise ValueError("确认批量归类时必须指定 --category")
+                if not args.preview_token:
+                    raise ValueError("确认批量归类时必须指定 --preview-token")
+                if not args.preview_token.strip():
+                    raise ValueError("预览令牌不能为空")
+                try:
+                    count = TransactionLedger(db_path).confirm_uncategorized_category(
+                        keyword, category, args.preview_token.strip(),
+                        from_date=args.from_date, to_date=args.to_date,
+                    )
+                except ValueError as exc:
+                    message = str(exc).casefold()
+                    if any(term in message for term in ("stale", "expired", "过期", "失效", "令牌无效")):
+                        raise ValueError(
+                            "批量归类预览已失效，账本未修改；请重新预览、检查交易后再确认"
+                        ) from exc
+                    raise
+                print(f"已将 {count} 笔未分类交易归入“{category}”")
+                return 0
+            if args.preview_token is not None:
+                raise ValueError("--preview-token 仅可与 --confirm 一起使用")
+            preview = TransactionLedger(db_path).preview_uncategorized_category(
+                keyword, from_date=args.from_date, to_date=args.to_date,
+            )
+            print(f"未分类交易批量归类预览｜关键词：{keyword}")
+            if args.from_date or args.to_date:
+                print(f"日期范围：{args.from_date or '不限'} 至 {args.to_date or '不限'}")
+            transactions = preview["transactions"]
+            if transactions:
+                for item in transactions:
+                    currency = item.get("currency") or "CNY"
+                    print(
+                        f"#{item['id']}｜{item['date']}｜{item['description']}｜"
+                        f"{_currency_money(item['amount_cents'], currency)}｜当前分类：{item['category']}"
+                    )
+            else:
+                print("暂无符合条件的未分类交易")
+            print(f"匹配交易：{preview['count']} 笔")
+            for currency, amount_cents in sorted(preview["totals_by_currency_cents"].items()):
+                print(f"合计（{currency}）：{_currency_money(amount_cents, currency)}")
+            if not preview["totals_by_currency_cents"]:
+                print("合计：无交易金额")
+            print(f"预览令牌：{preview['token']}")
+            print("此预览为只读；确认时请指定 --category、--confirm 和此预览令牌。")
+            return 0
         elif args.transaction_action == "merchant":
             merchant_ledger = TransactionLedger(db_path)
             if args.merchant_action == "list":

@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import database
-from .store import Ledger, parse_money
+from .store import Ledger, UNCATEGORIZED, parse_money
 from .account_transfers.service import Ledger as AccountLedger
 from .recurring_bills import Ledger as RecurringLedger
 from .recurring_bills_ui.server import make_handler as make_bill_handler
@@ -308,7 +308,8 @@ _PAGE = r'''<!doctype html>
     .side{display:grid;gap:16px}.form-row{display:flex;gap:8px;margin:12px 0}.form-row input{min-width:0;width:100%}.form-row button{white-space:nowrap}.form-row input[readonly]{background:#f5f6f1;color:var(--muted)}.rule-list{display:grid;gap:8px;color:#4e5e54;font-size:13px}.budget-list{display:grid;gap:14px}.budget-item header{background:none;color:var(--ink);padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.budget-item small{color:var(--muted)}.budget-item .progress{margin:7px 0 3px}.budget-item .fill{background:var(--gold)}.budget-item.near .fill{background:#d8a544}.budget-item.over .fill{background:var(--red)}.budget-item .budget-actions{display:flex;align-items:center;gap:5px}.budget-item .budget-actions b{font-variant-numeric:tabular-nums;white-space:nowrap}.budget-item button{padding:4px 7px;font-size:11px}.budget-item button.danger{background:#fff;border-color:#e6b9b2;color:var(--red)}.budget-item button.danger:hover{background:#fff0ed}#message{position:fixed;right:22px;bottom:20px;background:#173a2c;color:white;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px #0002;display:none;max-width:calc(100vw - 44px)}
     .forecast-note{margin:-8px 0 14px;color:var(--muted);font-size:12px}.forecast-metrics{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted);font-size:13px}.forecast-metrics b{display:block;color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}.forecast-table{min-width:680px}.forecast-table td:first-child{white-space:nowrap;font-weight:600}.forecast-events{display:grid;gap:5px;min-width:200px}.forecast-event{display:flex;align-items:center;gap:7px}.forecast-event .tag{border-radius:99px;padding:2px 7px;font-size:11px;white-space:nowrap}.forecast-event .tag.actual{background:#e7f2eb;color:var(--green)}.forecast-event .tag.planned{background:#fff5dc;color:#96670c}.forecast-event .event-amount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change,.forecast-close{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.forecast-change{font-weight:600}.forecast-change.neutral{color:var(--muted)}.forecast-close{font-weight:700}
     .savings-goal-list{display:grid;gap:14px}.savings-goal{display:grid;gap:7px}.savings-goal-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.savings-goal-heading strong{overflow-wrap:anywhere}.savings-goal-heading span,.savings-goal small{color:var(--muted);font-size:12px}.savings-goal-track{height:9px;background:#edf0eb;border-radius:99px;overflow:hidden}.savings-goal-fill{height:100%;background:#5c9b72;border-radius:99px}.savings-goal.completed .savings-goal-fill{background:var(--gold)}
-    @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-row{grid-template-columns:85px minmax(100px,1fr) auto}.bill-confirm{grid-column:2/4;width:100%}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form{grid-template-columns:1fr}.transaction-split-row{grid-template-columns:1fr 1fr}.transaction-split-row label:nth-child(3){grid-column:1/3}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}.bill-row{grid-template-columns:72px 1fr auto}.bill-confirm{grid-column:1/4;grid-template-columns:1fr 1fr}.bill-confirm button{grid-column:1/3}}
+    .uncategorized-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}.uncategorized-form label,.uncategorized-target{display:grid;gap:4px;color:var(--muted);font-size:12px}.uncategorized-form input,.uncategorized-target select{min-width:0;width:100%}.uncategorized-preview{margin-top:14px}.uncategorized-summary{margin:0 0 10px;color:var(--muted);font-size:13px}.uncategorized-actions{display:flex;gap:8px;align-items:end;margin-top:12px}.uncategorized-actions button.secondary{background:#fff;border-color:var(--line);color:var(--ink)}.uncategorized-error{margin:10px 0 0;color:var(--red);font-size:13px}
+    @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.lower{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.transaction-form{grid-template-columns:repeat(2,minmax(0,1fr))}.bill-row{grid-template-columns:85px minmax(100px,1fr) auto}.bill-confirm{grid-column:2/4;width:100%}}@media(max-width:580px){header{padding:18px 16px}main{padding:0 14px 32px;margin-top:20px}.toolbar{align-items:start}.cards{gap:8px}.card{padding:13px 12px}.card strong{font-size:19px}.side{grid-template-columns:1fr}.transaction-form,.uncategorized-form{grid-template-columns:1fr}.transaction-split-row{grid-template-columns:1fr 1fr}.transaction-split-row label:nth-child(3){grid-column:1/3}.filters{flex:1}.filters input{min-width:80px;width:100%}.section-head{align-items:flex-start;flex-direction:column}.panel{padding:16px}.bill-row{grid-template-columns:72px 1fr auto}.bill-confirm{grid-column:1/4;grid-template-columns:1fr 1fr}.bill-confirm button{grid-column:1/3}}
   </style>
 </head>
 <body>
@@ -325,7 +326,8 @@ _PAGE = r'''<!doctype html>
     <section class="panel"><h3>记录一笔收支</h3><form class="transaction-form" id="transactionForm"><label>收支<select name="direction"><option value="expense">支出</option><option value="income">收入</option></select></label><label>日期<input name="date" type="date" required></label><label>说明<input name="description" maxlength="300" placeholder="例如：午餐" required></label><label>金额（元）<input name="amount" type="number" min="0.01" step="0.01" placeholder="50.00" required></label><label>默认分类<input name="category" placeholder="例如：餐饮" required></label><label>账户<select name="account_id"><option value="">不指定账户</option></select></label><label>小票图片（可多选）<input id="transactionAttachments" type="file" name="attachments" accept="image/*" multiple><small>交易保存后会逐张上传，单张不超过 10 MiB。</small></label><button id="enableTransactionSplits" class="secondary" type="button">按分类拆分</button><fieldset class="transaction-splits" id="transactionSplits" hidden><legend>按分类拆分</legend><p>拆分金额合计需与交易金额一致，月度分类统计将按拆分计算。</p><div class="transaction-split-rows" id="transactionSplitRows"></div><p class="transaction-split-total">已拆分金额：<output id="transactionSplitTotal">¥0.00</output></p><p id="transactionSplitStatus" role="status" aria-live="polite">输入交易金额和各分类金额后自动核对。</p><div class="split-actions"><button id="addTransactionSplit" class="secondary" type="button">添加分类</button><button id="cancelTransactionSplits" class="secondary" type="button">取消拆分</button></div></fieldset><button>保存收支</button></form></section>
     <section class="lower" id="transactions"><article class="panel"><div class="section-head"><h3>交易明细</h3><div class="filters"><a class="transaction-detail" id="exportTransactions" href="/export.csv">导出交易 CSV</a><a class="transaction-detail" id="exportSplits" href="/export-splits.csv">导出拆分 CSV</a><input id="search" type="search" placeholder="搜索摘要" aria-label="搜索摘要"><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option></select></div></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th><th>账户</th><th style="text-align:right">金额</th><th></th></tr></thead><tbody id="transactionRows"></tbody></table></div></article>
       <aside class="side"><section class="panel"><div class="section-head"><h3>预算进度</h3><a class="bill-link" href="/category-budgets">管理分类预算</a></div><div class="budget-list" id="budgets"></div><form class="form-row" id="budgetForm"><input name="category" placeholder="分类" required aria-label="预算分类"><input name="amount" type="number" min="0.01" step="0.01" placeholder="月预算" required aria-label="月预算金额"><button class="small">设置</button><button class="small danger" id="cancelBudgetEdit" type="button" hidden>取消</button></form></section>
-      <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section></aside>
+      <section class="panel"><h3>自动分类规则</h3><form class="form-row" id="ruleForm"><input name="keyword" placeholder="摘要关键词" required aria-label="摘要关键词"><input name="category" placeholder="分类" required aria-label="规则分类"><button class="small">添加</button></form><div class="rule-list" id="rules"></div></section>
+      <section class="panel"><h3>批量归类未分类交易</h3><p class="category-note">按摘要关键词和可选日期范围预览匹配项，确认后统一归入已有分类。</p><form class="uncategorized-form" id="uncategorizedPreviewForm"><label>摘要关键词<input name="keyword" maxlength="300" required></label><label>开始日期<input name="from_date" type="date"></label><label>结束日期<input name="to_date" type="date"></label><button>预览交易</button></form><div class="uncategorized-preview" id="uncategorizedPreview" hidden><p class="uncategorized-summary" id="uncategorizedSummary"></p><div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>金额</th></tr></thead><tbody id="uncategorizedRows"></tbody></table></div><div class="uncategorized-actions"><label class="uncategorized-target">目标分类<select id="uncategorizedCategory"></select></label><button id="confirmUncategorized" type="button">确认批量归类</button><button id="cancelUncategorized" class="secondary" type="button">取消预览</button></div><p class="uncategorized-error" id="uncategorizedError" role="alert" hidden></p></div></section></aside>
     </section>
   </main><div id="message" role="status"></div>
 <script>
@@ -581,6 +583,40 @@ function drawCategoryFilter(categories,transactions) {
   select.innerHTML='<option value="">全部分类</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
   select.value=names.includes(current)?current:(names.includes(requestedCategory)?requestedCategory:'');
 }
+function drawUncategorizedCategories(categories) {
+  const select=$('uncategorizedCategory'), current=select.value;
+  const names=[...new Set((categories||[]).filter(name=>name&&name!=='未分类'))].sort();
+  select.innerHTML='<option value="">选择已有分类</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  select.value=names.includes(current)?current:'';
+  updateUncategorizedControls();
+}
+let uncategorizedPreview=null;
+let uncategorizedBusy=false;
+function updateUncategorizedControls() {
+  for(const field of $('uncategorizedPreviewForm').elements)field.disabled=uncategorizedBusy;
+  $('uncategorizedCategory').disabled=uncategorizedBusy;
+  $('cancelUncategorized').disabled=uncategorizedBusy;
+  $('confirmUncategorized').disabled=uncategorizedBusy||!uncategorizedPreview||!uncategorizedPreview.count||!$('uncategorizedCategory').value;
+}
+function clearUncategorizedPreview() {
+  uncategorizedPreview=null;
+  $('uncategorizedPreview').hidden=true;
+  $('uncategorizedRows').replaceChildren();
+  $('uncategorizedSummary').textContent='';
+  $('uncategorizedError').textContent='';
+  $('uncategorizedError').hidden=true;
+  updateUncategorizedControls();
+}
+function showUncategorizedPreview(data,filters) {
+  uncategorizedPreview={...filters,token:data.token,count:Number(data.count||0)};
+  const totals=Object.entries(data.totals_by_currency_text||{}).map(([currency,amount])=>`${currency} ${amount}`);
+  $('uncategorizedSummary').textContent=`匹配 ${uncategorizedPreview.count} 笔未分类交易${totals.length?'；合计 '+totals.join('、'):''}`;
+  $('uncategorizedRows').innerHTML=uncategorizedPreview.count?(data.transactions||[]).map(item=>`<tr><td>${esc(item.date)}</td><td>${esc(item.description)}</td><td class="amount">${esc(item.amount_text)} ${esc(item.currency)}</td></tr>`).join(''):'<tr><td class="empty" colspan="3">没有匹配的未分类交易</td></tr>';
+  $('uncategorizedPreview').hidden=false;
+  $('uncategorizedError').textContent='';
+  $('uncategorizedError').hidden=true;
+  drawUncategorizedCategories(data.categories);
+}
 function resetBudgetEdit(){const form=$('budgetForm');form.reset();form.elements.category.readOnly=false;form.querySelector('button[type="submit"],button:not([type])').textContent='设置';$('cancelBudgetEdit').hidden=true;}
 month.addEventListener('change',()=>{resetBudgetEdit();refresh();}); $('categoryFilter').addEventListener('change',refresh);
 $('search').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(refresh,250);});
@@ -627,6 +663,43 @@ transactionForm.addEventListener('submit',async event=>{
 $('budgetForm').addEventListener('submit',async event=>{event.preventDefault();const editing=event.target.elements.category.readOnly,form=new FormData(event.target);try{await api('/api/budgets',{method:'POST',body:JSON.stringify({month:month.value,category:form.get('category'),amount:Number(form.get('amount'))})});resetBudgetEdit();notice(editing?'预算已更新':'预算已保存');refresh();}catch(error){notice(error.message);}});
 $('cancelBudgetEdit').addEventListener('click',resetBudgetEdit);
 $('ruleForm').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);try{await api('/api/rules',{method:'POST',body:JSON.stringify({keyword:form.get('keyword'),category:form.get('category')})});event.target.reset();notice('分类规则已保存');refresh();}catch(error){notice(error.message);}});
+$('uncategorizedPreviewForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(uncategorizedBusy)return;
+  const form=event.currentTarget;
+  const filters={keyword:form.elements.keyword.value,from_date:form.elements.from_date.value||null,to_date:form.elements.to_date.value||null};
+  clearUncategorizedPreview();
+  uncategorizedBusy=true;
+  updateUncategorizedControls();
+  try{
+    const data=await api('/api/uncategorized-category/preview',{method:'POST',body:JSON.stringify(filters)});
+    showUncategorizedPreview(data,filters);
+  }catch(error){notice(error.message);}
+  finally{uncategorizedBusy=false;updateUncategorizedControls();}
+});
+$('uncategorizedPreviewForm').addEventListener('input',clearUncategorizedPreview);
+$('uncategorizedPreviewForm').addEventListener('change',clearUncategorizedPreview);
+$('uncategorizedCategory').addEventListener('change',updateUncategorizedControls);
+$('cancelUncategorized').addEventListener('click',clearUncategorizedPreview);
+$('confirmUncategorized').addEventListener('click',async()=>{
+  const category=$('uncategorizedCategory').value;
+  if(uncategorizedBusy||!uncategorizedPreview||!uncategorizedPreview.count||!category)return;
+  $('uncategorizedError').textContent='';
+  $('uncategorizedError').hidden=true;
+  uncategorizedBusy=true;
+  updateUncategorizedControls();
+  try{
+    const result=await api('/api/uncategorized-category/confirm',{method:'POST',body:JSON.stringify({...uncategorizedPreview,category})});
+    clearUncategorizedPreview();
+    notice(`${Number(result.updated||0)} 笔交易已归类`);
+    await refresh();
+  }catch(error){
+    uncategorizedPreview=null;
+    $('uncategorizedError').textContent=error.message;
+    $('uncategorizedError').hidden=false;
+  }
+  finally{uncategorizedBusy=false;updateUncategorizedControls();}
+});
 refreshSavingsGoals();
 refresh();
 </script>
@@ -1544,6 +1617,45 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if path == "/api/uncategorized-category/preview":
+                try:
+                    payload = self._read_json()
+                    preview = ledger.preview_uncategorized_category(
+                        payload.get("keyword"),
+                        payload.get("from_date") or None,
+                        payload.get("to_date") or None,
+                    )
+                    with ledger._connection() as db:
+                        preview["categories"] = [
+                            str(row["category"])
+                            for row in db.execute(
+                                "SELECT DISTINCT category FROM ("
+                                "SELECT category FROM transactions "
+                                "UNION ALL SELECT category FROM splits "
+                                "UNION ALL SELECT category FROM budgets "
+                                "UNION ALL SELECT category FROM rules) "
+                                "WHERE category <> ? AND category <> '' ORDER BY category",
+                                (UNCATEGORIZED,),
+                            )
+                        ]
+                    self._send_json(preview)
+                except (TypeError, ValueError, OverflowError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
+            if path == "/api/uncategorized-category/confirm":
+                try:
+                    payload = self._read_json()
+                    updated = ledger.confirm_uncategorized_category(
+                        payload.get("keyword"),
+                        payload.get("category"),
+                        payload.get("token"),
+                        payload.get("from_date") or None,
+                        payload.get("to_date") or None,
+                    )
+                    self._send_json({"updated": updated})
+                except (TypeError, ValueError, OverflowError, sqlite3.IntegrityError, json.JSONDecodeError) as error:
+                    self._send_json({"error": str(error) or "请求内容格式错误"}, 400)
+                return
             attachment_match = re.fullmatch(r"/api/transactions/(\d+)/attachment", path)
             if attachment_match:
                 transaction_id = int(attachment_match.group(1))

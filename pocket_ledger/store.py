@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import re
 import sqlite3
 import uuid
@@ -118,6 +119,7 @@ class Ledger:
                 description TEXT NOT NULL,
                 amount_cents INTEGER NOT NULL,
                 category TEXT NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'CNY',
                 note TEXT NOT NULL DEFAULT '',
                 source_hash TEXT NOT NULL UNIQUE
             );
@@ -161,6 +163,8 @@ class Ledger:
             db.execute(
                 "UPDATE transactions SET kind = CASE WHEN amount_cents > 0 THEN 'income' ELSE 'expense' END"
             )
+        if "currency" not in columns:
+            db.execute("ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'CNY'")
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS splits (
@@ -254,12 +258,120 @@ class Ledger:
             "amount": _money(amount_cents),
             "amount_cents": amount_cents,
             "category": row["category"],
+            "currency": row["currency"],
             "kind": kind,
             "status": "pending" if kind == "refund_pending" else "received" if kind == "refund" else None,
             "account_id": row["account_id"],
             "account_name": row["account_name"],
             "linked_expense_id": linked_expense_id,
         }
+
+    @staticmethod
+    def _normalize_uncategorized_filters(
+        keyword: str,
+        from_date: str | date | None,
+        to_date: str | date | None,
+    ) -> tuple[str, str | None, str | None]:
+        if not isinstance(keyword, str) or not keyword.strip():
+            raise ValueError("关键词不能为空")
+        keyword = keyword.strip()
+        if isinstance(from_date, date):
+            from_date = from_date.isoformat()
+        if isinstance(to_date, date):
+            to_date = to_date.isoformat()
+        normalized_from = _parse_date(from_date) if from_date is not None else None
+        normalized_to = _parse_date(to_date) if to_date is not None else None
+        if normalized_from and normalized_to and normalized_from > normalized_to:
+            raise ValueError("开始日期不能晚于结束日期")
+        return keyword, normalized_from, normalized_to
+
+    @staticmethod
+    def _transaction_rows(
+        db: sqlite3.Connection,
+        *,
+        month: str | None = None,
+        category: str | None = None,
+        search: str | None = None,
+        account_id: int | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        exclude_splits: bool = False,
+    ) -> list[sqlite3.Row]:
+        conditions: list[str] = []
+        values: list[object] = []
+        if month:
+            month = _month(month)
+            conditions.append("t.date LIKE ?")
+            values.append(month + "-%")
+        if from_date:
+            from_date = _parse_date(from_date)
+            conditions.append("t.date >= ?")
+            values.append(from_date)
+        if to_date:
+            to_date = _parse_date(to_date)
+            conditions.append("t.date <= ?")
+            values.append(to_date)
+        if from_date and to_date and from_date > to_date:
+            raise ValueError("开始日期不能晚于结束日期")
+        if category:
+            conditions.append(
+                "((t.kind = 'expense' AND EXISTS "
+                "(SELECT 1 FROM splits s WHERE s.transaction_id=t.id AND s.category=?)) "
+                "OR (NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id) "
+                "AND t.category=?))"
+            )
+            values.extend((category, category))
+        if search:
+            conditions.append("t.description LIKE ?")
+            values.append("%" + search + "%")
+        if account_id is not None:
+            conditions.append("t.account_id = ?")
+            values.append(account_id)
+        if exclude_splits:
+            conditions.append("NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)")
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        return db.execute(
+            "SELECT t.*, a.name AS account_name, r.expense_id AS linked_expense_id "
+            "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
+            "LEFT JOIN refund_links r ON r.refund_id = t.id"
+            + where
+            + " ORDER BY t.date DESC, t.id DESC",
+            values,
+        ).fetchall()
+
+    @staticmethod
+    def _uncategorized_matches(
+        db: sqlite3.Connection,
+        keyword: str,
+        from_date: str | None,
+        to_date: str | None,
+    ) -> list[sqlite3.Row]:
+        rows = Ledger._transaction_rows(
+            db, category=UNCATEGORIZED, from_date=from_date, to_date=to_date,
+            exclude_splits=True,
+        )
+        folded_keyword = keyword.casefold()
+        return [row for row in rows if folded_keyword in str(row["description"]).casefold()]
+
+    @staticmethod
+    def _uncategorized_token(
+        keyword: str,
+        from_date: str | None,
+        to_date: str | None,
+        rows: list[sqlite3.Row],
+    ) -> str:
+        columns = (
+            "id", "date", "description", "amount_cents", "category", "currency", "note",
+            "source_hash", "source_name", "account_id", "kind",
+        )
+        payload = {
+            "keyword": keyword,
+            "from_date": from_date,
+            "to_date": to_date,
+            "rows": [{column: row[column] for column in columns} for row in rows],
+        }
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _id(value: int | str) -> int:
@@ -461,6 +573,7 @@ class Ledger:
         kind: str | None = None,
         splits: Iterable[Mapping[str, object]] | None = None,
         note: str = "",
+        currency: str = "CNY",
     ) -> dict[str, object]:
         """记录一笔真实收支；金额继续用符号区分支出和流入，退款金额为正数。"""
         if isinstance(tx_date, (date, datetime)):
@@ -472,6 +585,9 @@ class Ledger:
         if not category:
             raise ValueError("交易分类不能为空")
         note = str(note or "").strip()
+        currency = currency.strip().upper() if isinstance(currency, str) else ""
+        if not currency:
+            raise ValueError("交易币种不能为空")
         if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
             raise ValueError("交易金额须以整数分表示")
         if kind is None:
@@ -515,9 +631,9 @@ class Ledger:
             if account_id is not None and not db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
                 raise ValueError(f"找不到账户：{account_id}")
             cursor = db.execute(
-                "INSERT INTO transactions(date, description, amount_cents, category, note, source_hash, account_id, kind) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (transaction_date, description, amount_cents, category, note, uuid.uuid4().hex, account_id, kind),
+                "INSERT INTO transactions(date, description, amount_cents, category, currency, note, source_hash, account_id, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, currency, note, uuid.uuid4().hex, account_id, kind),
             )
             if normalized_splits:
                 db.executemany(
@@ -534,6 +650,7 @@ class Ledger:
                 "amount_cents": amount_cents,
                 "amount": _money(amount_cents),
                 "category": category,
+                "currency": currency,
                 "note": note,
                 "account_id": account_id,
                 "kind": kind,
@@ -571,7 +688,7 @@ class Ledger:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             expense = db.execute(
-                "SELECT id, description, category, account_id, kind FROM transactions WHERE id = ?",
+                "SELECT id, description, category, currency, account_id, kind FROM transactions WHERE id = ?",
                 (expense_id,),
             ).fetchone()
             if expense is None or expense["kind"] != "expense":
@@ -600,9 +717,9 @@ class Ledger:
                 raise ValueError(f"找不到账户：{account_id}")
 
             cursor = db.execute(
-                "INSERT INTO transactions(date, description, amount_cents, category, source_hash, account_id, kind) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (transaction_date, description, amount_cents, category, uuid.uuid4().hex, account_id, kind),
+                "INSERT INTO transactions(date, description, amount_cents, category, currency, source_hash, account_id, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (transaction_date, description, amount_cents, category, expense["currency"], uuid.uuid4().hex, account_id, kind),
             )
             refund_id = int(cursor.lastrowid)
             transactions, links = self._refund_state(db)
@@ -627,6 +744,7 @@ class Ledger:
             "amount": _money(amount_cents),
             "amount_cents": amount_cents,
             "category": category,
+            "currency": expense["currency"],
             "kind": kind,
             "status": "pending" if pending else "received",
             "account_id": account_id,
@@ -652,7 +770,7 @@ class Ledger:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, t.account_id, r.expense_id "
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.currency, t.note, t.kind, t.account_id, r.expense_id "
                 "FROM transactions t LEFT JOIN refund_links r ON r.refund_id = t.id WHERE t.id = ?",
                 (refund_id,),
             ).fetchone()
@@ -696,6 +814,7 @@ class Ledger:
                 "amount": _money(amount),
                 "amount_cents": amount,
                 "category": row["category"],
+                "currency": row["currency"],
                 "kind": new_kind,
                 "status": "pending" if new_kind == "refund_pending" else "received",
                 "account_id": row["account_id"],
@@ -922,50 +1041,84 @@ class Ledger:
         from_date: str | None = None,
         to_date: str | None = None,
     ) -> list[dict[str, object]]:
-        conditions: list[str] = []
-        values: list[object] = []
-        if month:
-            month = _month(month)
-            conditions.append("t.date LIKE ?")
-            values.append(month + "-%")
-        if from_date:
-            from_date = _parse_date(from_date)
-            conditions.append("t.date >= ?")
-            values.append(from_date)
-        if to_date:
-            to_date = _parse_date(to_date)
-            conditions.append("t.date <= ?")
-            values.append(to_date)
-        if from_date and to_date and from_date > to_date:
-            raise ValueError("开始日期不能晚于结束日期")
-        if category:
-            # 分类筛选应与拆分后的分类汇总一致：有拆分的支出按拆分分类匹配，
-            # 其他交易仍按原始分类匹配。
-            conditions.append(
-                "((t.kind = 'expense' AND EXISTS "
-                "(SELECT 1 FROM splits s WHERE s.transaction_id=t.id AND s.category=?)) "
-                "OR (NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id) "
-                "AND t.category=?))"
-            )
-            values.extend((category, category))
-        if search:
-            conditions.append("t.description LIKE ?")
-            values.append("%" + search + "%")
-        if account_id is not None:
-            conditions.append("t.account_id = ?")
-            values.append(account_id)
-        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._connection() as db:
-            rows = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, t.account_id, "
-                "a.name AS account_name, r.expense_id AS linked_expense_id "
-                "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
-                "LEFT JOIN refund_links r ON r.refund_id = t.id"
-                + where
-                + " ORDER BY t.date DESC, t.id DESC",
-                values,
+            rows = self._transaction_rows(
+                db, month=month, category=category, search=search, account_id=account_id,
+                from_date=from_date, to_date=to_date,
             )
             return [self._transaction_dict(row, row["linked_expense_id"]) for row in rows]
+
+    def preview_uncategorized_category(
+        self,
+        keyword: str,
+        from_date: str | date | None = None,
+        to_date: str | date | None = None,
+    ) -> dict[str, object]:
+        keyword, from_date, to_date = self._normalize_uncategorized_filters(
+            keyword, from_date, to_date
+        )
+        with self._connection() as db:
+            rows = self._uncategorized_matches(db, keyword, from_date, to_date)
+            token = self._uncategorized_token(keyword, from_date, to_date, rows)
+        totals_by_currency_cents: dict[str, int] = {}
+        for row in rows:
+            currency = str(row["currency"])
+            totals_by_currency_cents[currency] = totals_by_currency_cents.get(currency, 0) + int(
+                row["amount_cents"]
+            )
+        transactions = [
+            {
+                **self._transaction_dict(row, row["linked_expense_id"]),
+                "amount_text": self._format_csv_money(int(row["amount_cents"])),
+            }
+            for row in rows
+        ]
+        return {
+            "keyword": keyword,
+            "from_date": from_date,
+            "to_date": to_date,
+            "transactions": transactions,
+            "count": len(rows),
+            "totals_by_currency": {
+                currency: _money(cents) for currency, cents in sorted(totals_by_currency_cents.items())
+            },
+            "totals_by_currency_cents": dict(sorted(totals_by_currency_cents.items())),
+            "totals_by_currency_text": {
+                currency: self._format_csv_money(cents)
+                for currency, cents in sorted(totals_by_currency_cents.items())
+            },
+            "token": token,
+        }
+
+    def confirm_uncategorized_category(
+        self,
+        keyword: str,
+        category: str,
+        token: str,
+        from_date: str | date | None = None,
+        to_date: str | date | None = None,
+    ) -> int:
+        keyword, from_date, to_date = self._normalize_uncategorized_filters(
+            keyword, from_date, to_date
+        )
+        category = category.strip() if isinstance(category, str) else ""
+        if not category or category == UNCATEGORIZED:
+            raise ValueError("目标分类无效")
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = self._uncategorized_matches(db, keyword, from_date, to_date)
+            current_token = self._uncategorized_token(keyword, from_date, to_date, rows)
+            if not isinstance(token, str) or token != current_token:
+                raise ValueError("预览已失效，请重新预览后确认")
+            if not db.execute(
+                "SELECT 1 FROM (SELECT category FROM transactions "
+                "UNION ALL SELECT category FROM splits "
+                "UNION ALL SELECT category FROM budgets "
+                "UNION ALL SELECT category FROM rules) WHERE category = ? LIMIT 1",
+                (category,),
+            ).fetchone():
+                raise ValueError("目标分类必须是已有分类")
+            return self._set_categories(db, (int(row["id"]) for row in rows), category)
 
     def refund_links(self) -> list[dict[str, int]]:
         """列出持久化的退款与原支出关联。"""
@@ -1125,7 +1278,7 @@ class Ledger:
         transaction_id = self._id(transaction_id)
         with self._connection() as db:
             transaction_rows = db.execute(
-                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.note, t.kind, "
+                "SELECT t.id, t.date, t.description, t.amount_cents, t.category, t.currency, t.note, t.kind, "
                 "t.account_id, a.name AS account_name, r.expense_id AS linked_expense_id "
                 "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
                 "LEFT JOIN refund_links r ON r.refund_id = t.id"
@@ -1166,13 +1319,24 @@ class Ledger:
             "refundable_cents": max(0, original_cents - refunded_cents - pending_cents),
         }
 
+    @staticmethod
+    def _set_categories(
+        db: sqlite3.Connection,
+        transaction_ids: Iterable[int],
+        category: str,
+    ) -> int:
+        cursor = db.executemany(
+            "UPDATE transactions SET category = ? WHERE id = ?",
+            ((category, transaction_id) for transaction_id in transaction_ids),
+        )
+        return int(cursor.rowcount)
+
     def set_category(self, transaction_id: int, category: str) -> None:
         category = category.strip()
         if not category:
             raise ValueError("分类不能为空")
         with self._connection() as db:
-            cursor = db.execute("UPDATE transactions SET category = ? WHERE id = ?", (category, transaction_id))
-            if not cursor.rowcount:
+            if not self._set_categories(db, (transaction_id,), category):
                 raise ValueError(f"找不到交易：{transaction_id}")
 
     def summary(self, month: str) -> dict[str, object]:
