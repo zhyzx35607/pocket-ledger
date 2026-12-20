@@ -307,10 +307,26 @@ pocket-ledger transaction compare-months --months 2026-10 2026-11 --db "$lifesty
 python3 scripts/smoke_category_month_comparison.py
 ```
 
-如需本地复现或重新运行月度分类对比的 CLI／浏览器 CI 冒烟检查，可在仓库根目录执行恢复脚本；根据输出处理失败项后，可重复运行同一命令：
+在仓库根目录可复核分类月度对比对应的 CI 步骤。真实浏览器检查需要安装 `browser-smoke` 可选依赖和 Chromium；命令使用隔离的临时虚拟环境、账本和测试数据：
 
 ```bash
-python3 scripts/smoke_ledger_ci_recovery.py
+set -e
+ledger_ci_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-ci-XXXXXX")"
+export PIP_CACHE_DIR="$ledger_ci_venv/pip-cache"
+python3 -m venv "$ledger_ci_venv"
+"$ledger_ci_venv/bin/python" -m pip install '.[browser-smoke]'
+"$ledger_ci_venv/bin/python" -m playwright install chromium
+PATH="$ledger_ci_venv/bin:$PATH" \
+  POCKET_LEDGER_CLI="$ledger_ci_venv/bin/pocket-ledger" \
+  "$ledger_ci_venv/bin/python" scripts/smoke_category_month_comparison.py --browser
+"$ledger_ci_venv/bin/python" -m compileall -q pocket_ledger scripts
+"$ledger_ci_venv/bin/python" -m unittest discover -s tests -v
+```
+
+若分类月度对比冒烟失败，可运行恢复脚本隔离重跑 CLI、API 和真实浏览器检查；查看输出定位失败后，修复问题并重复运行：
+
+```bash
+"$ledger_ci_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
 ```
 
 ## 分类月预算
