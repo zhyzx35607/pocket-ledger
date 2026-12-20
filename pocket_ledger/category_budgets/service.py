@@ -160,7 +160,25 @@ def category_transactions(
     """
     month = _validated_month(month)
     category = _category(category)
-    return _category_transactions(_ledger(ledger_or_path), month, category)
+    transactions = _category_transactions(_ledger(ledger_or_path), month, category)
+    return [
+        {
+            key: value
+            for key, value in transaction.items()
+            if key not in {"currency", "note"}
+        }
+        | {
+            "refunds": [
+                {
+                    key: value
+                    for key, value in refund.items()
+                    if key not in {"currency", "note"}
+                }
+                for refund in transaction["refunds"]
+            ]
+        }
+        for transaction in transactions
+    ]
 
 
 def copy_previous_month(

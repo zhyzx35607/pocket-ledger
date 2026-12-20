@@ -58,6 +58,104 @@ def compare_months(
         )
     categories.sort(key=lambda item: (-item["delta_cents"], item["category"]))
 
+    with ledger._connection() as db:
+        transactions, links = ledger._refund_state(db)
+        currency_by_id = {
+            str(row["id"]): str(row["currency"] or "CNY").strip().upper()
+            for row in db.execute("SELECT id, currency FROM transactions")
+        }
+        for item in transactions:
+            item["currency"] = currency_by_id.get(str(item["id"]), "CNY")
+        split_rows = [
+            dict(row)
+            for row in db.execute(
+                "SELECT s.transaction_id, s.category, s.amount_cents "
+                "FROM splits s JOIN transactions t ON t.id = s.transaction_id "
+                "WHERE t.kind = 'expense' ORDER BY s.position, s.id"
+            )
+        ]
+        allocation_rows = [
+            dict(row)
+            for row in db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id"
+            )
+        ]
+
+    currencies = sorted(
+        {
+            str(item.get("currency") or "CNY").strip().upper()
+            for item in transactions
+            if item.get("kind") == "expense"
+            and str(item.get("date", ""))[:7] in {month, base_month}
+        }
+    )
+    by_currency: dict[str, list[dict[str, Any]]] = {}
+    for item in transactions:
+        currency = str(item.get("currency") or "CNY").strip().upper()
+        by_currency.setdefault(currency, []).append(item)
+    transaction_currency = {
+        str(item["id"]): str(item.get("currency") or "CNY").strip().upper()
+        for item in transactions
+    }
+    currencies_result = []
+    for currency in currencies:
+        currency_transactions = by_currency.get(currency, [])
+        currency_links = [
+            link
+            for link in links
+            if transaction_currency.get(str(link["refund_id"])) == currency
+            and transaction_currency.get(str(link["expense_id"])) == currency
+        ]
+        current_currency_summary = calculate_summary(
+            currency_transactions, currency_links, month, split_rows, allocation_rows
+        )
+        base_currency_summary = calculate_summary(
+            currency_transactions, currency_links, base_month, split_rows, allocation_rows
+        )
+        current_currency_cents = int(
+            current_currency_summary["consumption"]["net_expense_cents"]
+        )
+        base_currency_cents = int(
+            base_currency_summary["consumption"]["net_expense_cents"]
+        )
+        current_currency_categories = {
+            str(item["category"]): int(item["net_expense_cents"])
+            for item in current_currency_summary["categories"]
+        }
+        base_currency_categories = {
+            str(item["category"]): int(item["net_expense_cents"])
+            for item in base_currency_summary["categories"]
+        }
+        currency_categories = []
+        for category in current_currency_categories.keys() | base_currency_categories.keys():
+            current_cents = current_currency_categories.get(category, 0)
+            base_cents = base_currency_categories.get(category, 0)
+            if current_cents == 0 and base_cents == 0:
+                continue
+            delta_cents = current_cents - base_cents
+            currency_categories.append(
+                {
+                    "category": category,
+                    "base_cents": base_cents,
+                    "current_cents": current_cents,
+                    "delta_cents": delta_cents,
+                    "change_percent": delta_cents * 100 / base_cents if base_cents else None,
+                }
+            )
+        currency_categories.sort(
+            key=lambda item: (-item["delta_cents"], item["category"])
+        )
+        currencies_result.append(
+            {
+                "currency": currency,
+                "base_cents": base_currency_cents,
+                "current_cents": current_currency_cents,
+                "delta_cents": current_currency_cents - base_currency_cents,
+                "categories": currency_categories,
+            }
+        )
+
     return {
         "month": month,
         "base_month": base_month,
@@ -67,11 +165,12 @@ def compare_months(
         "summary": summary,
         "base_summary": base_summary,
         "categories": categories,
+        "currencies": currencies_result,
     }
 
 
 def category_transactions(
-    ledger: Ledger, month: str, category: str
+    ledger: Ledger, month: str, category: str, currency: str | None = None
 ) -> list[dict[str, Any]]:
     """列出原消费月中归属某分类的源支出贡献和已到账退款分配。
 
@@ -83,13 +182,27 @@ def category_transactions(
     category = category.strip() if isinstance(category, str) else ""
     if not category:
         raise ValueError("分类不能为空")
+    if currency is not None:
+        currency = currency.strip().upper() if isinstance(currency, str) else ""
+        if not currency:
+            raise ValueError("币种不能为空")
 
     with ledger._connection() as db:
         transactions, links = ledger._refund_state(db)
+        currency_by_id = {
+            str(row["id"]): str(row["currency"] or "CNY").strip().upper()
+            for row in db.execute("SELECT id, currency FROM transactions")
+        }
+        for item in transactions:
+            item["currency"] = currency_by_id.get(str(item["id"]), "CNY")
         expense_ids = {
             str(item["id"])
             for item in transactions
             if item.get("kind") == "expense" and str(item.get("date", ""))[:7] == month
+            and (
+                currency is None
+                or str(item.get("currency") or "CNY").strip().upper() == currency
+            )
         }
         splits = (
             [
@@ -114,11 +227,21 @@ def category_transactions(
         ]
 
     by_id = {str(item["id"]): item for item in transactions}
+    transaction_currency = {
+        transaction_id: str(item.get("currency") or "CNY").strip().upper()
+        for transaction_id, item in by_id.items()
+    }
     refunds_by_expense: dict[str, list[dict[str, Any]]] = {}
     for link in links:
         expense_id = str(link["expense_id"])
-        refund = by_id.get(str(link["refund_id"]))
+        refund_id = str(link["refund_id"])
+        refund = by_id.get(refund_id)
         if expense_id in expense_ids and refund and refund.get("kind") == "refund":
+            if currency is not None and (
+                transaction_currency.get(expense_id) != currency
+                or transaction_currency.get(refund_id) != currency
+            ):
+                continue
             refunds_by_expense.setdefault(expense_id, []).append(dict(refund))
 
     splits_by_expense: dict[str, list[dict[str, Any]]] = {}
@@ -176,6 +299,8 @@ def category_transactions(
                                 "id": int(refund["id"]),
                                 "date": str(refund["date"]),
                                 "description": str(refund["description"]),
+                                "currency": transaction_currency[str(refund["id"])],
+                                "note": str(refund.get("note") or ""),
                                 "amount_cents": allocated_cents,
                             }
                         )
@@ -205,7 +330,9 @@ def category_transactions(
                 "id": int(expense["id"]),
                 "date": str(expense["date"]),
                 "description": str(expense["description"]),
+                "note": str(expense.get("note") or ""),
                 "category": category,
+                "currency": transaction_currency[expense_id],
                 "gross_expense_cents": gross_cents,
                 "refund_cents": refund_cents,
                 "amount_cents": gross_cents - refund_cents,

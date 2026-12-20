@@ -1015,16 +1015,27 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     comparison_month = _month(query.get("month", [None])[0])
                     base_month = _month(query.get("base_month", [None])[0])
                     category = query.get("category", [""])[0]
+                    currency = query.get("currency", ["CNY"])[0]
+                    currency = currency.strip().upper() if isinstance(currency, str) else "CNY"
+                    base_transactions = category_transactions(
+                        ledger, base_month, category, currency
+                    )
+                    comparison_transactions = category_transactions(
+                        ledger, comparison_month, category, currency
+                    )
                     self._send_json({
                         "month": comparison_month,
                         "base_month": base_month,
                         "category": category.strip(),
-                        "comparison_transactions": category_transactions(
-                            ledger, comparison_month, category
+                        "currency": currency,
+                        "comparison_total_cents": sum(
+                            int(item["amount_cents"]) for item in comparison_transactions
                         ),
-                        "base_transactions": category_transactions(
-                            ledger, base_month, category
+                        "base_total_cents": sum(
+                            int(item["amount_cents"]) for item in base_transactions
                         ),
+                        "comparison_transactions": comparison_transactions,
+                        "base_transactions": base_transactions,
                     })
                 except (ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)

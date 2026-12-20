@@ -24,6 +24,11 @@ button:hover{background:#195a3d}
 .status{color:var(--muted);margin:12px 0 0;min-height:24px}
 .status.error,.error{color:var(--red)}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin:0 0 20px}
+.currency-summary{margin-bottom:20px}
+.currency-summary h3,.currency-results h3{font-size:15px;margin:0 0 10px}
+.currency-summary .cards{margin-bottom:0}
+.currency-results{margin-bottom:22px}
+.currency-results:last-child{margin-bottom:0}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}
 .card span{color:var(--muted);display:block}
 .card strong{font-size:26px;display:block;margin-top:4px;font-variant-numeric:tabular-nums}
@@ -49,6 +54,10 @@ td.amount,th.amount{text-align:right;font-variant-numeric:tabular-nums}
 .month-transactions td,.month-transactions th{padding:8px 5px;font-size:13px}
 .month-transactions td.amount,.month-transactions th.amount{min-width:64px}
 .description{white-space:normal;min-width:100px;max-width:180px}
+.transaction-note{display:block;color:var(--muted);margin-top:2px}
+.cli-command{white-space:normal;overflow-wrap:anywhere;flex:1}
+.cli-copy{width:auto;flex:0 0 auto;padding:8px 12px;font-size:13px}
+#cliQuery{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:12px 14px;margin-bottom:14px}
 .refund-row td{background:#fcfdfb;color:var(--muted)}
 .empty-state{text-align:center;color:var(--muted);padding:28px 14px;margin:0}
 .transaction-columns>.empty-state,.transaction-columns>.error{grid-column:1/-1}

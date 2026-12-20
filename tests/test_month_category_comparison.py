@@ -208,6 +208,55 @@ class MonthCategoryComparisonTests(unittest.TestCase):
             category_transactions(self.ledger, "2026-01", "   ")
         self.assertEqual(category_transactions(self.ledger, "2026-01", "其他"), [])
 
+    def test_currency_filtered_details_ignore_cross_currency_refunds(self):
+        expense = self.ledger.add_transaction(
+            "2026-01-10", "食品采购", -1000, "食品", currency="cny"
+        )
+        refund = self.ledger.add_transaction(
+            "2026-02-03", "美元退款", 250, "未分类", kind="refund", currency=" usd "
+        )
+        self.ledger.link_refund(refund["id"], expense["id"])
+
+        unfiltered_rows = category_transactions(self.ledger, "2026-01", "食品")
+        cny_rows = category_transactions(
+            self.ledger, "2026-01", "食品", currency="cny"
+        )
+        comparison = compare_months(self.ledger, "2026-01", "2025-12")
+        cny_category = next(
+            category
+            for block in comparison["currencies"]
+            if block["currency"] == "CNY"
+            for category in block["categories"]
+            if category["category"] == "食品"
+        )
+
+        self.assertEqual(unfiltered_rows[0]["amount_cents"], 750)
+        self.assertEqual(unfiltered_rows[0]["refunds"][0]["currency"], "USD")
+        self.assertEqual(
+            (
+                cny_rows[0]["currency"],
+                cny_rows[0]["gross_expense_cents"],
+                cny_rows[0]["refund_cents"],
+                cny_rows[0]["amount_cents"],
+                cny_rows[0]["refunds"],
+            ),
+            ("CNY", 1000, 0, 1000, []),
+        )
+        self.assertEqual(
+            sum(row["amount_cents"] for row in cny_rows), cny_category["current_cents"]
+        )
+
+    def test_compare_months_omits_currency_with_only_income(self):
+        self.add_expense("2026-01-10", "食品采购", 1000, "食品")
+        self.ledger.add_transaction(
+            "2026-01-15", "美元工资", 50000, "工资", currency="usd"
+        )
+
+        result = compare_months(self.ledger, "2026-01", "2025-12")
+
+        self.assertEqual([block["currency"] for block in result["currencies"]], ["CNY"])
+        self.assertEqual(result["currencies"][0]["current_cents"], 1000)
+
 
 if __name__ == "__main__":
     unittest.main()
