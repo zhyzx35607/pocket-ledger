@@ -287,7 +287,7 @@ CLI 和网页在确认时都会重新核对预览。若预览后匹配范围内�
 
 分类净支出按原消费月份统计：原始支出减去已到账且关联原消费的退款；即使退款次月到账，也归回原消费月份和分类抵扣，待退款不抵扣。拆分交易按拆分分类计入，拆分退款按分类分配抵扣；未指定分类的支出归入“未分类”。页面和命令行均列出两个月有净支出的分类，只有一侧有支出的分类仍会显示，另一侧金额为零。展开分类会分别列出两月的原始支出、退款及实际消费，退款明细保留实际到账日期，并可点击编号进入交易详情；某一侧无账目时会明确显示暂无交易。两个月都没有分类消费时，页面显示空结果，CLI 显示零额总计并说明所选月份无净分类支出；空账本会明确提示暂无交易记录。页面和命令均只读账本。
 
-命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
+命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。例如，`pocket-ledger transaction compare-months --months 2025-11 2025-12 --db "$demo_db"` 会把 2025 年 11 月作为基准月、12 月作为对比月，并按分类列出两月净支出、差额和变化率。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。账本含有多种币种时，省略 `--currency` 会按币种分别输出，不会进行汇率换算；例如添加 `--currency USD` 只比较美元。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
 
 下面在临时账本中录入四笔虚构支出，比较 2025 年 11 月和 12 月。金额为负数表示支出：
 
