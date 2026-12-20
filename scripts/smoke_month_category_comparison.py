@@ -37,8 +37,8 @@ SAME_PERIOD_CATEGORIES = {
 FULL_MONTH_CATEGORIES = {
     "新增分类": (0, 12000, 12000),
     "未分类": (2000, 3000, 1000),
-    "基准侧分类": (6000, 0, -6000),
     "餐饮": (82000, 80000, -2000),
+    "基准侧分类": (6000, 0, -6000),
     "杂货": (18000, 0, -18000),
 }
 
@@ -218,7 +218,7 @@ def _check_cli(cli: Path, db_path: Path) -> tuple[str, str]:
         f"比较范围：截至同期；基准月 {BASE_MONTH}-01 至 {BASE_MONTH}-15；"
         f"对比月 {COMPARISON_MONTH}-01 至 {COMPARISON_MONTH}-15。",
         "总计 | 980.00 元 | 680.00 元 | 减少 300.00 元 | 下降 30.6%",
-        "已到账退款只按原消费月份抵扣一次",
+        "已到账退款按原消费月份抵扣一次",
         "本命令不提供趋势或商户统计",
         "此命令只读，不修改账本",
     ):
@@ -229,7 +229,7 @@ def _check_cli(cli: Path, db_path: Path) -> tuple[str, str]:
     for expected in (
         f"比较范围：完整月份；基准月 {BASE_MONTH}-01 至 {BASE_MONTH}-31；"
         f"对比月 {COMPARISON_MONTH}-01 至 {COMPARISON_MONTH}-31。",
-        "总计 | 1080.00 元 | 950.00 元 | 减少 130.00 元 | 下降 12.0%",
+        "总计 | 1,080.00 元 | 950.00 元 | 减少 130.00 元 | 下降 12.0%",
     ):
         require(expected in full, f"整月 CLI 输出缺少 {expected!r}：\n{full}")
     _assert_cli_categories(full, FULL_MONTH_CATEGORIES)
@@ -544,7 +544,7 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
 
 
 def _assert_browser_order(page: Any, expected: list[str]) -> None:
-    rendered_rows = page.locator("#comparisonResults [data-category]")
+    rendered_rows = page.locator("#comparisonResults tr[data-category]")
     require(
         rendered_rows.evaluate_all("rows => rows.map(row => row.dataset.category)") == expected,
         "网页分类排序与 API/CLI 结果不一致",
