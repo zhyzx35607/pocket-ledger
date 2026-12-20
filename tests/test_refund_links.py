@@ -80,6 +80,27 @@ class RefundLinksTests(unittest.TestCase):
 
 
 class MainLedgerRefundTests(unittest.TestCase):
+    def test_refund_detail_and_update_preserve_currency(self):
+        with TemporaryDirectory() as directory:
+            ledger = Ledger(Path(directory) / "ledger.sqlite3")
+            expense = ledger.add_transaction(
+                "2026-11-30", "外币消费", -30000, "家电", currency="USD"
+            )
+            refund = ledger.register_refund(
+                expense["id"], 8000, date="2026-12-02"
+            )
+
+            detail = ledger.refund_detail(expense["id"])
+            self.assertEqual(detail["transaction"]["currency"], "USD")
+            self.assertEqual(detail["linked_refunds"][0]["currency"], "USD")
+
+            updated = ledger.update_refund(refund["id"], amount_cents=7000)
+            self.assertEqual(updated["currency"], "USD")
+            self.assertEqual(
+                ledger.refund_detail(refund["id"])["transaction"]["currency"],
+                "USD",
+            )
+
     def test_partial_received_and_pending_refunds_survive_restart_and_edit(self):
         with TemporaryDirectory() as directory:
             db_path = Path(directory) / "ledger.sqlite3"

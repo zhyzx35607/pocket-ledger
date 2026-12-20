@@ -61,6 +61,13 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: |
           "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install --with-deps chromium
+      - name: 未分类交易批量归类 CLI 与真实浏览器端到端冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_uncategorized_batch_assignment.py
       - name: 分类月度对比 CLI、网页与真实浏览器端到端冒烟
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
