@@ -108,6 +108,89 @@ class MonthCategoryComparisonTests(unittest.TestCase):
         self.assertEqual(result["delta_cents"], 0)
         self.assertEqual(result["categories"], [])
 
+    def test_compare_months_same_period_limits_both_months_to_as_of_day(self):
+        self.add_expense("2026-01-05", "一月食品上旬", 5000, "食品")
+        self.add_expense("2026-01-20", "一月食品下旬", 9000, "食品")
+        self.add_expense("2026-01-10", "一月交通", 4000, "交通")
+        self.add_expense("2026-02-04", "二月食品上旬", 7000, "食品")
+        self.add_expense("2026-02-18", "二月食品下旬", 11000, "食品")
+        self.add_expense("2026-02-13", "二月交通", 3000, "交通")
+
+        result = compare_months(
+            self.ledger,
+            "2026-02",
+            "2026-01",
+            period="same_period",
+            as_of="2026-02-15",
+        )
+
+        self.assertEqual(result["period"], "same_period")
+        self.assertEqual(
+            (
+                result["base_start_date"],
+                result["base_end_date"],
+                result["start_date"],
+                result["end_date"],
+            ),
+            ("2026-01-01", "2026-01-15", "2026-02-01", "2026-02-15"),
+        )
+        self.assertEqual((result["base_total_cents"], result["total_cents"]), (9000, 10000))
+        self.assertEqual(
+            [(row["category"], row["base_cents"], row["current_cents"]) for row in result["categories"]],
+            [("食品", 5000, 7000), ("交通", 4000, 3000)],
+        )
+
+    def test_compare_months_full_month_uses_calendar_month_boundaries(self):
+        self.add_expense("2026-01-05", "一月食品上旬", 5000, "食品")
+        self.add_expense("2026-01-31", "一月食品月底", 9000, "食品")
+        self.add_expense("2026-02-04", "二月食品上旬", 7000, "食品")
+        self.add_expense("2026-02-28", "二月食品月底", 11000, "食品")
+
+        result = compare_months(
+            self.ledger,
+            "2026-02",
+            "2026-01",
+            period="full_month",
+            as_of="2026-02-15",
+        )
+
+        self.assertEqual(result["period"], "full_month")
+        self.assertEqual(
+            (
+                result["base_start_date"],
+                result["base_end_date"],
+                result["start_date"],
+                result["end_date"],
+            ),
+            ("2026-01-01", "2026-01-31", "2026-02-01", "2026-02-28"),
+        )
+        self.assertEqual((result["base_total_cents"], result["total_cents"]), (14000, 18000))
+
+    def test_compare_months_same_period_clamps_to_shorter_month_end(self):
+        self.add_expense("2026-01-31", "一月月底", 1000, "食品")
+        self.add_expense("2026-02-28", "二月月底", 2000, "食品")
+
+        result = compare_months(
+            self.ledger,
+            "2026-02",
+            "2026-01",
+            period="same_period",
+            as_of="2026-03-31",
+        )
+
+        self.assertEqual(result["base_end_date"], "2026-01-31")
+        self.assertEqual(result["end_date"], "2026-02-28")
+        self.assertEqual((result["base_total_cents"], result["total_cents"]), (1000, 2000))
+
+    def test_compare_months_rejects_invalid_period_and_as_of_date(self):
+        for options in (
+            {"period": "quarter"},
+            {"as_of": "2026-02-30"},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    compare_months(self.ledger, "2026-02", "2026-01", **options)
+
     def test_category_details_match_summary_for_split_and_unsplit_refunds(self):
         split_expense = self.add_expense("2026-01-05", "家居采购", 1000, "未分类")
         self.set_splits(
@@ -207,6 +290,26 @@ class MonthCategoryComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "分类不能为空"):
             category_transactions(self.ledger, "2026-01", "   ")
         self.assertEqual(category_transactions(self.ledger, "2026-01", "其他"), [])
+
+    def test_category_details_filter_expenses_by_inclusive_date_range(self):
+        first_expense = self.add_expense("2026-01-05", "范围内支出", 1000, "食品")
+        self.add_expense("2026-01-16", "范围外支出", 2000, "食品")
+        first_refund = self.ledger.register_refund(
+            first_expense["id"], 200, date="2026-02-01"
+        )
+
+        rows = category_transactions(
+            self.ledger,
+            "2026-01",
+            "食品",
+            start_date="2026-01-01",
+            end_date="2026-01-15",
+        )
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["description"], "范围内支出")
+        self.assertEqual((rows[0]["gross_expense_cents"], rows[0]["refund_cents"], rows[0]["amount_cents"]), (1000, 200, 800))
+        self.assertEqual([refund["id"] for refund in rows[0]["refunds"]], [first_refund["id"]])
 
 
 if __name__ == "__main__":

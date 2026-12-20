@@ -648,6 +648,21 @@ def _previous_month(month: str) -> str:
     return (date(year, month_number, 1) - timedelta(days=1)).strftime("%Y-%m")
 
 
+def _comparison_period_options(query: dict[str, list[str]]) -> tuple[str, str | None]:
+    period = query.get("period", ["same_period"])[0]
+    if period not in {"same_period", "full_month"}:
+        raise ValueError("比较范围无效")
+    as_of = query.get("as_of", [None])[0]
+    if as_of is not None:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
+            raise ValueError("截至日期格式应为 YYYY-MM-DD")
+        try:
+            date.fromisoformat(as_of)
+        except ValueError as error:
+            raise ValueError("截至日期须为有效日期") from error
+    return period, as_of
+
+
 def _parse_split_rows(raw_splits: object) -> list[dict[str, object]]:
     if not isinstance(raw_splits, list):
         raise ValueError("拆分明细须为列表")
@@ -899,9 +914,17 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     base_month = _month(
                         query.get("base_month", [_previous_month(comparison_month)])[0]
                     )
+                    period, as_of = _comparison_period_options(query)
                     page = (_MONTH_CATEGORY_COMPARISON_UI / "index.html").read_text(encoding="utf-8")
                     page = page.replace("__BASE_MONTH__", base_month)
                     page = page.replace("__COMPARISON_MONTH__", comparison_month)
+                    page = page.replace("__AS_OF_DATE__", as_of or date.today().isoformat())
+                    page = page.replace(
+                        "__SAME_PERIOD_SELECTED__", "selected" if period == "same_period" else ""
+                    )
+                    page = page.replace(
+                        "__FULL_MONTH_SELECTED__", "selected" if period == "full_month" else ""
+                    )
                     self._send_html(page)
                 except (ValueError, OverflowError) as error:
                     self._send_html(
@@ -932,7 +955,16 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     base_month = _month(
                         query.get("base_month", [None])[0]
                     ) if query.get("base_month") else None
-                    self._send_json(compare_months(ledger, comparison_month, base_month))
+                    period, as_of = _comparison_period_options(query)
+                    self._send_json(
+                        compare_months(
+                            ledger,
+                            comparison_month,
+                            base_month,
+                            period=period,
+                            as_of=as_of,
+                        )
+                    )
                 except (ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
                 return
@@ -942,17 +974,40 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     comparison_month = _month(query.get("month", [None])[0])
                     base_month = _month(query.get("base_month", [None])[0])
                     category = query.get("category", [""])[0]
-                    self._send_json({
-                        "month": comparison_month,
-                        "base_month": base_month,
-                        "category": category.strip(),
-                        "comparison_transactions": category_transactions(
-                            ledger, comparison_month, category
-                        ),
-                        "base_transactions": category_transactions(
-                            ledger, base_month, category
-                        ),
-                    })
+                    period, as_of = _comparison_period_options(query)
+                    comparison = compare_months(
+                        ledger,
+                        comparison_month,
+                        base_month,
+                        period=period,
+                        as_of=as_of,
+                    )
+                    self._send_json(
+                        {
+                            "month": comparison_month,
+                            "base_month": base_month,
+                            "category": category.strip(),
+                            "period": comparison["period"],
+                            "base_start_date": comparison["base_start_date"],
+                            "base_end_date": comparison["base_end_date"],
+                            "start_date": comparison["start_date"],
+                            "end_date": comparison["end_date"],
+                            "comparison_transactions": category_transactions(
+                                ledger,
+                                comparison_month,
+                                category,
+                                start_date=comparison["start_date"],
+                                end_date=comparison["end_date"],
+                            ),
+                            "base_transactions": category_transactions(
+                                ledger,
+                                base_month,
+                                category,
+                                start_date=comparison["base_start_date"],
+                                end_date=comparison["base_end_date"],
+                            ),
+                        }
+                    )
                 except (ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
                 return

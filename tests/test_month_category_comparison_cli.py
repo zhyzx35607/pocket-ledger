@@ -79,6 +79,45 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
         self.assertIn("新分类 | 0.00 元 | 20.00 元 | 增加 20.00 元 | 新增支出", output)
         self.assertNotIn("inf", output.lower())
 
+    def test_same_period_options_limit_totals_and_category_details(self):
+        self.ledger.add_transaction("2026-01-10", "一月上旬食品", -10000, "食品")
+        self.ledger.add_transaction("2026-01-20", "一月下旬食品", -9000, "食品")
+        self.ledger.add_transaction("2026-02-10", "二月上旬食品", -6000, "食品")
+        self.ledger.add_transaction("2026-02-20", "二月下旬食品", -4000, "食品")
+
+        output = self.run_cli(
+            "--months", "2026-01", "2026-02",
+            "--period", "same_period",
+            "--as-of", "2026-02-15",
+            "--category", "食品",
+        )
+
+        self.assertIn("截至同期", output)
+        self.assertIn("2026-01-01 至 2026-01-15", output)
+        self.assertIn("2026-02-01 至 2026-02-15", output)
+        self.assertIn("总计 | 100.00 元 | 60.00 元", output)
+        self.assertIn("一月上旬食品", output)
+        self.assertNotIn("一月下旬食品", output)
+        self.assertIn("二月上旬食品", output)
+        self.assertNotIn("二月下旬食品", output)
+
+    def test_full_month_option_includes_month_end_transactions(self):
+        self.ledger.add_transaction("2026-01-31", "一月月底食品", -9000, "食品")
+        self.ledger.add_transaction("2026-02-28", "二月月底食品", -6000, "食品")
+
+        output = self.run_cli(
+            "--months", "2026-01", "2026-02",
+            "--period", "full_month",
+            "--as-of", "2026-02-15",
+            "--category", "食品",
+        )
+
+        self.assertIn("完整月份", output)
+        self.assertIn("2026-01-01 至 2026-01-31", output)
+        self.assertIn("2026-02-01 至 2026-02-28", output)
+        self.assertIn("一月月底食品", output)
+        self.assertIn("二月月底食品", output)
+
     def test_future_month_is_marked_as_not_started(self):
         next_month = (date.today().replace(day=1) + timedelta(days=32)).replace(day=1)
         following_month = (next_month.replace(day=1) + timedelta(days=32)).replace(day=1)

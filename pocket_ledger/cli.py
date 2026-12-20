@@ -352,7 +352,7 @@ def add_recurring_commands(commands):
         help="比较两个月的分类净支出差额，增加项优先",
         description=(
             "按原消费月份比较两个月各分类净支出，差额为对比月减基准月，"
-            "按净支出差额降序排列（增加优先）。"
+            "按净支出差额降序排列（增加优先）。可比较同日截止的同期区间或完整月份。"
         ),
         epilog=(
             "已到账退款只按原消费月份抵扣一次，待退款不抵扣；明细显示实际到账日期。"
@@ -361,7 +361,15 @@ def add_recurring_commands(commands):
     )
     compare_months_tx.add_argument(
         "--months", nargs=2, type=_month_argument, metavar=("基准月", "对比月"),
-        help="依次指定基准月和对比月 YYYY-MM；变化率以基准月为分母，默认上个自然月与当前月",
+        help="依次指定基准月和对比月 YYYY-MM；指定时默认比较完整月份",
+    )
+    compare_months_tx.add_argument(
+        "--period", choices=("same_period", "full_month"),
+        help="比较截至同期（按 --as-of 的日号截止）或完整月份；省略月份时默认同期，显式指定月份时默认整月",
+    )
+    compare_months_tx.add_argument(
+        "--as-of", type=_date_argument, metavar="YYYY-MM-DD",
+        help="同期比较的截止日，默认今天；也用于推导默认比较月份",
     )
     compare_months_tx.add_argument(
         "--category", metavar="分类", help="展开该分类两个月的账目，显示日期、金额及关联退款",
@@ -1250,21 +1258,33 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     filters.append(f"类别：{category}")
                 print(f"已导出 {count} 条交易明细（{'；'.join(filters)}）至 {args.path}")
         elif args.transaction_action == "compare-months":
-            today = date.today()
-            current_month = today.strftime("%Y-%m")
+            as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
+            current_month = as_of.strftime("%Y-%m")
             if args.months:
                 previous_month, comparison_month = args.months
+                period = args.period or "full_month"
             else:
-                previous_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+                previous_month = (as_of.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
                 comparison_month = current_month
+                period = args.period or "same_period"
 
             transaction_ledger = TransactionLedger(db_path)
             comparison = compare_months(
-                transaction_ledger, comparison_month, base_month=previous_month
+                transaction_ledger,
+                comparison_month,
+                base_month=previous_month,
+                period=period,
+                as_of=as_of,
             )
             previous_total = int(comparison["base_total_cents"])
             comparison_total = int(comparison["total_cents"])
             print(f"月度分类净支出对比（按原消费月份）：{previous_month} → {comparison_month}")
+            period_label = "截至同期" if period == "same_period" else "完整月份"
+            print(
+                f"比较范围：{period_label}；基准月 {comparison['base_start_date']} 至 "
+                f"{comparison['base_end_date']}；对比月 {comparison['start_date']} 至 "
+                f"{comparison['end_date']}。"
+            )
             print("分类按净支出差额降序排列，增加优先；差额为对比月减基准月。")
 
             headers = (
@@ -1311,7 +1331,19 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     (comparison_month, "对比月"),
                 ):
                     details = category_transactions(
-                        transaction_ledger, selected_month, args.category
+                        transaction_ledger,
+                        selected_month,
+                        args.category,
+                        start_date=(
+                            comparison["base_start_date"]
+                            if month_label == "基准月"
+                            else comparison["start_date"]
+                        ),
+                        end_date=(
+                            comparison["base_end_date"]
+                            if month_label == "基准月"
+                            else comparison["end_date"]
+                        ),
                     )
                     month_total = sum(int(item["amount_cents"]) for item in details)
                     print(
