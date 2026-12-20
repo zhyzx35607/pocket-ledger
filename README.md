@@ -1107,6 +1107,14 @@ PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright python3 scripts/smoke_catego
 python3 scripts/smoke_month_category_compare.py
 ```
 
+CI 还会运行分类月差异明细钻取冒烟，验证真实 CLI/API/Chromium 页面、分类收入剔除、跨月退款抵扣、CNY/USD 隔离、空月份、跨年月份、中文备注、只读快照及浏览器后退恢复。需要保留实际 CLI/API 输出和六张关键页面截图时，可指定证据目录：
+
+```bash
+python3 scripts/smoke_month_difference_drilldown.py --evidence-dir artifacts/month-difference-drilldown
+```
+
+该脚本只在隔离的合成账本中运行。`artifacts/month-difference-drilldown/验收记录.md` 记录逐笔独立核算、实际 CLI 输出及关键截图索引；CI 通过工作流步骤 `月差异分类明细钻取 CLI、API 与真实浏览器冒烟` 执行同一冒烟脚本。
+
 运行精简的月度分类预算实跑冒烟测试。脚本在临时 SQLite 账本中启动真实网页服务，通过 HTTP API 写入预算和交易，再用命令行读取同一账本，核对指定月份的分类支出、剩余额度、超支状态以及跨月交易隔离：
 
 ```bash

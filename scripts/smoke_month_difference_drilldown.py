@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -155,6 +156,12 @@ def _seed_ledger(cli: Path, db_path: Path) -> None:
     _add_transaction(
         cli, db_path, f"{COMPARISON_MONTH}-18", "美元对比月餐饮", "-5.67", "餐饮", "USD"
     )
+    _add_transaction(
+        cli, db_path, f"{BASE_MONTH}-25", "基准月工资收入（不计入净支出）", "3000", "工资"
+    )
+    _add_transaction(
+        cli, db_path, f"{COMPARISON_MONTH}-25", "对比月工资收入（不计入净支出）", "3200", "工资"
+    )
 
 
 def _snapshot_database(db_path: Path) -> str:
@@ -180,7 +187,7 @@ def _snapshot_database(db_path: Path) -> str:
         return json.dumps(snapshot, ensure_ascii=False, sort_keys=True, default=str)
 
 
-def _check_cli(cli: Path, db_path: Path) -> None:
+def _check_cli(cli: Path, db_path: Path) -> dict[str, str]:
     output = _run_cli(
         cli,
         db_path,
@@ -199,6 +206,7 @@ def _check_cli(cli: Path, db_path: Path) -> None:
         "此命令只读，不修改账本",
     ):
         require(expected in output, f"CLI 月差异输出缺少 {expected!r}：\n{output}")
+    require("工资收入" not in output, f"CLI 将收入混入分类净支出：\n{output}")
 
     cny_detail = _run_cli(
         cli,
@@ -213,6 +221,7 @@ def _check_cli(cli: Path, db_path: Path) -> None:
         "关联到账退款抵扣 #2｜2025-01-01｜跨月拆分退款｜80.00 元",
     ):
         require(expected in cny_detail, f"CLI CNY 明细缺少 {expected!r}：\n{cny_detail}")
+    require("工资收入" not in cny_detail, f"CLI 将收入混入分类明细：\n{cny_detail}")
 
     usd_detail = _run_cli(
         cli,
@@ -239,6 +248,12 @@ def _check_cli(cli: Path, db_path: Path) -> None:
         "所选月份均无净分类支出。" in empty,
         f"空月份 CLI 对比结果不正确：\n{empty}",
     )
+    return {
+        "cli-summary.txt": output,
+        "cli-cny-detail.txt": cny_detail,
+        "cli-usd-detail.txt": usd_detail,
+        "cli-empty-month.txt": empty,
+    }
 
 
 def _json(url: str, path: str) -> dict[str, Any]:
@@ -324,7 +339,16 @@ def _check_api(url: str) -> dict[str, Any]:
     })
     empty = _json(url, f"/api/month-category-comparison?{empty_query}")
     require(empty["currencies"] == [], f"空月份 API 币种列表应为空：{empty}")
-    return comparison
+    require(
+        "工资" not in {category["category"] for item in comparison["currencies"] for category in item["categories"]},
+        "API 将工资收入混入分类净支出",
+    )
+    return {
+        "summary": comparison,
+        "cny_detail": details,
+        "usd_detail": usd_details,
+        "empty_month": empty,
+    }
 
 
 def _start_server(cli: Path, db_path: Path, port: int, log_path: Path) -> subprocess.Popen[bytes]:
@@ -363,7 +387,7 @@ def _stop_server(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=5)
 
 
-def _check_browser(url: str, screenshot_path: Path) -> None:
+def _check_browser(url: str, evidence_dir: Path) -> None:
     try:
         from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
@@ -400,6 +424,7 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
             expect(page.locator("#baseMonth")).to_have_value(EMPTY_BASE_MONTH)
             expect(page.locator("#comparisonMonth")).to_have_value(EMPTY_COMPARISON_MONTH)
             expect(page.locator("#comparisonResults")).to_contain_text("这两个月暂无分类消费")
+            page.screenshot(path=str(evidence_dir / "browser-empty-month.png"), full_page=True)
 
             page.locator("#baseMonth").fill(BASE_MONTH)
             page.locator("#comparisonMonth").fill(COMPARISON_MONTH)
@@ -411,6 +436,8 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
             expect(usd_summary).to_contain_text("USD 12.34")
             expect(usd_summary).to_contain_text("USD 5.67")
             expect(page.locator("#comparisonResults [data-category]")).to_have_count(4)
+            expect(page.locator("#comparisonResults")).not_to_contain_text("工资收入")
+            page.screenshot(path=str(evidence_dir / "browser-summary.png"), full_page=True)
 
             page.locator('[data-category="餐饮"][data-currency="CNY"]').click()
             cny_detail = page.locator("#categoryTransactions")
@@ -421,7 +448,17 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
             expect(cny_detail).to_contain_text(SPLIT_NOTE)
             expect(cny_detail).to_contain_text("跨月拆分退款")
             cny_base = cny_detail.locator(".month-transactions").nth(0)
+            cny_comparison = cny_detail.locator(".month-transactions").nth(1)
+            expect(cny_base.locator("h3")).to_contain_text("CNY 720.00")
+            expect(cny_comparison.locator("h3")).to_contain_text("CNY 600.00")
+            base_expense = cny_base.locator("tbody tr:not(.refund-row)")
+            expect(base_expense).to_have_count(1)
+            expect(base_expense.locator("td").nth(3)).to_have_text("CNY 800.00")
+            expect(base_expense.locator("td").nth(4)).to_have_text("CNY 80.00")
+            expect(base_expense.locator("td").nth(5)).to_have_text("CNY 720.00")
             expect(cny_base.locator("tbody tr.refund-row td").nth(1)).to_have_text("2025-01-01")
+            expect(cny_comparison.locator("tbody tr.refund-row")).to_have_count(0)
+            page.screenshot(path=str(evidence_dir / "browser-cny-detail.png"), full_page=True)
 
             page.locator('[data-category="餐饮"][data-currency="USD"]').click()
             expect(page.locator("#detailPanel")).to_be_visible()
@@ -430,6 +467,7 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
             )
             expect(page.locator("#categoryTransactions")).to_contain_text("美元基准月餐饮")
             expect(page.locator("#categoryTransactions")).to_contain_text("美元对比月餐饮")
+            page.screenshot(path=str(evidence_dir / "browser-usd-detail.png"), full_page=True)
             params = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
             require(
                 params.get("base_month") == [BASE_MONTH]
@@ -438,7 +476,6 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
                 and params.get("currency") == ["USD"],
                 f"USD 明细钻取 URL 错误：{page.url}",
             )
-            page.screenshot(path=str(screenshot_path), full_page=True)
 
             page.go_back()
             expect(page.locator("#detailPanel")).to_be_visible()
@@ -446,6 +483,7 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
             expect(page.locator("#categoryTransactions")).to_contain_text(SPLIT_NOTE)
             params = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
             require(params.get("currency") == ["CNY"], f"浏览器后退未恢复 CNY 明细：{page.url}")
+            page.screenshot(path=str(evidence_dir / "browser-back-to-cny.png"), full_page=True)
 
             page.go_back()
             expect(page.locator("#detailPanel")).to_be_hidden()
@@ -459,21 +497,24 @@ def _check_browser(url: str, screenshot_path: Path) -> None:
                 and "currency" not in params,
                 f"收起明细后 URL 未保留月份或仍有筛选：{page.url}",
             )
+            page.screenshot(path=str(evidence_dir / "browser-back-to-summary.png"), full_page=True)
             require(not browser_errors, "浏览器检测到错误：\n" + "\n".join(browser_errors))
         finally:
             browser.close()
 
 
 def main() -> None:
-    temporary_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
-    screenshot_fd, screenshot_name = tempfile.mkstemp(
-        prefix="pocket-ledger-month-difference-drilldown-",
-        suffix=".png",
-        dir=temporary_root,
+    parser = argparse.ArgumentParser(description="验证月差异分类明细 CLI、API 与真实浏览器")
+    parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        help="保留 CLI 输出、API 快照和浏览器关键截图的目录",
     )
-    os.close(screenshot_fd)
-    screenshot_path = Path(screenshot_name)
-    screenshot_path.unlink()
+    arguments = parser.parse_args()
+    evidence_dir = arguments.evidence_dir
+    if evidence_dir is None:
+        evidence_dir = Path(tempfile.mkdtemp(prefix="pocket-ledger-month-difference-drilldown-"))
+    evidence_dir.mkdir(parents=True, exist_ok=True)
 
     before_cli: str | None = None
     after_cli: str | None = None
@@ -492,7 +533,9 @@ def main() -> None:
             _seed_ledger(cli, db_path)
             before_cli = _snapshot_database(db_path)
 
-            _check_cli(cli, db_path)
+            cli_outputs = _check_cli(cli, db_path)
+            for name, output in cli_outputs.items():
+                (evidence_dir / name).write_text(output, encoding="utf-8")
             after_cli = _snapshot_database(db_path)
             require(before_cli == after_cli, "只读 CLI 命令修改了账本数据库")
 
@@ -501,8 +544,13 @@ def main() -> None:
             try:
                 _wait_for_server(process, url, log_path)
                 before_web = _snapshot_database(db_path)
-                _check_api(url)
-                _check_browser(url, screenshot_path)
+                api_outputs = _check_api(url)
+                for name, output in api_outputs.items():
+                    (evidence_dir / f"api-{name.replace('_', '-')}.json").write_text(
+                        json.dumps(output, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                _check_browser(url, evidence_dir)
             finally:
                 _stop_server(process)
                 process = None
@@ -518,12 +566,15 @@ def main() -> None:
         and before_web is not None and after_web is not None,
         "数据库快照未能完成",
     )
-    require(screenshot_path.is_file(), f"没有生成浏览器截图：{screenshot_path}")
+    screenshots = sorted(evidence_dir.glob("browser-*.png"))
+    require(len(screenshots) == 6, f"浏览器关键页面截图数量错误：{screenshots}")
     print(
         "月差异钻取冒烟通过：多币种 CLI/API/浏览器明细、跨月退款、"
         "浏览器历史回退与只读行为均正确。"
     )
-    print(f"合成测试数据截图（不含真实账本数据）：{screenshot_path}")
+    print(f"合成测试数据验收证据（CLI/API/浏览器截图）：{evidence_dir}")
+    for screenshot in screenshots:
+        print(f"浏览器关键页面截图：{screenshot}")
 
 
 if __name__ == "__main__":
