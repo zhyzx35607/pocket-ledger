@@ -26,6 +26,7 @@ BASE_MONTH = "2024-12"
 COMPARISON_MONTH = "2025-01"
 EMPTY_BASE_MONTH = "2000-01"
 EMPTY_COMPARISON_MONTH = "2000-02"
+AS_OF_DATE = "2026-12-20"
 CATEGORIES = {
     "新增分类": (0, 5000, 5000),
     "未分类": (2000, 3000, 1000),
@@ -247,7 +248,12 @@ def _json(url: str, path: str) -> dict[str, Any]:
 
 
 def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    query = urllib.parse.urlencode({"month": COMPARISON_MONTH, "base_month": BASE_MONTH})
+    query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "period": "full_month",
+        "as_of": AS_OF_DATE,
+    })
     comparison = _json(url, f"/api/month-category-comparison?{query}")
     require(comparison["month"] == COMPARISON_MONTH, "API 返回的对比月错误")
     require(comparison["base_month"] == BASE_MONTH, "API 返回的基准月错误")
@@ -290,6 +296,8 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "month": COMPARISON_MONTH,
         "base_month": BASE_MONTH,
         "category": "餐饮",
+        "period": "full_month",
+        "as_of": AS_OF_DATE,
     })
     details = _json(url, f"/api/month-category-comparison/transactions?{detail_query}")
     require(details["category"] == "餐饮", "交易明细 API 返回的分类错误")
@@ -329,6 +337,8 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
     empty_query = urllib.parse.urlencode({
         "month": EMPTY_COMPARISON_MONTH,
         "base_month": EMPTY_BASE_MONTH,
+        "period": "full_month",
+        "as_of": AS_OF_DATE,
     })
     empty = _json(url, f"/api/month-category-comparison?{empty_query}")
     require(
@@ -425,37 +435,37 @@ def _check_browser(
             )
             page.goto(
                 f"{url}/month-category-comparison?month={EMPTY_COMPARISON_MONTH}"
-                f"&base_month={EMPTY_BASE_MONTH}",
+                f"&base_month={EMPTY_BASE_MONTH}&period=full_month&as_of={AS_OF_DATE}",
                 wait_until="networkidle",
             )
             expect(page.locator("#baseMonth")).to_have_value(EMPTY_BASE_MONTH)
             expect(page.locator("#comparisonMonth")).to_have_value(EMPTY_COMPARISON_MONTH)
             expect(page.locator("#baseTotalLabel")).to_have_text(
-                f"{EMPTY_BASE_MONTH} 分类净支出"
+                "基准区间 · 完整月份"
             )
             expect(page.locator("#comparisonTotalLabel")).to_have_text(
-                f"{EMPTY_COMPARISON_MONTH} 分类净支出"
+                "对比区间 · 完整月份"
             )
             expect(page.locator("#baseTotal")).to_have_text("¥0.00")
             expect(page.locator("#comparisonTotal")).to_have_text("¥0.00")
             expect(page.locator("#totalDelta")).to_have_text("¥0.00")
             expect(page.locator("#comparisonResults")).to_contain_text(
-                "这两个月暂无分类消费"
+                "所选比较区间暂无分类消费"
             )
 
             page.locator("#baseMonth").fill(BASE_MONTH)
             page.locator("#comparisonMonth").fill(COMPARISON_MONTH)
             page.locator("#compareButton").click()
-            expect(page.locator("#baseTotalLabel")).to_have_text(f"{BASE_MONTH} 分类净支出")
+            expect(page.locator("#baseTotalLabel")).to_have_text("基准区间 · 完整月份")
             expect(page.locator("#comparisonTotalLabel")).to_have_text(
-                f"{COMPARISON_MONTH} 分类净支出"
+                "对比区间 · 完整月份"
             )
             expect(page.locator("#baseTotal")).to_have_text("¥980.00")
             expect(page.locator("#comparisonTotal")).to_have_text("¥680.00")
             expect(page.locator("#totalDelta")).to_have_text("−¥300.00")
 
             expected_order = list(CATEGORIES)
-            rendered_rows = page.locator("#comparisonResults [data-category]")
+            rendered_rows = page.locator("#comparisonResults tr[data-category]")
             expect(rendered_rows).to_have_count(len(expected_order))
             require(
                 rendered_rows.evaluate_all("rows => rows.map(row => row.dataset.category)")
@@ -472,8 +482,8 @@ def _check_browser(
                 expect(values.nth(2)).to_have_text(_money_text(item["current_cents"]))
                 expect(values.nth(3)).to_have_text(_signed_money_text(item["delta_cents"]))
 
-            food_row = page.locator('[data-category="餐饮"]')
-            food_row.click()
+            food_row = page.locator('tr[data-category="餐饮"]')
+            food_row.locator('button[data-category="餐饮"]').click()
             detail_container = page.locator("#categoryTransactions")
             expect(detail_container).to_contain_text("拆分月度消费")
             expect(detail_container).to_contain_text("对比月餐饮消费")
@@ -482,8 +492,12 @@ def _check_browser(
             expect(sections).to_have_count(2)
             base_section = sections.nth(0)
             comparison_section = sections.nth(1)
-            expect(base_section.locator("h3")).to_have_text(BASE_MONTH)
-            expect(comparison_section.locator("h3")).to_have_text(COMPARISON_MONTH)
+            expect(base_section.locator("h3")).to_have_text(
+                "基准区间（2024-12-01 至 2024-12-31）"
+            )
+            expect(comparison_section.locator("h3")).to_have_text(
+                "对比区间（2025-01-01 至 2025-01-31）"
+            )
 
             base_expense = base_section.locator("tbody tr:not(.refund-row)")
             expect(base_expense).to_have_count(1)
