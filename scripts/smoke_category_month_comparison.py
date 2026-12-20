@@ -247,7 +247,11 @@ def _json(url: str, path: str) -> dict[str, Any]:
 
 
 def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    query = urllib.parse.urlencode({"month": COMPARISON_MONTH, "base_month": BASE_MONTH})
+    query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "period": "full_month",
+    })
     comparison = _json(url, f"/api/month-category-comparison?{query}")
     require(comparison["month"] == COMPARISON_MONTH, "API 返回的对比月错误")
     require(comparison["base_month"] == BASE_MONTH, "API 返回的基准月错误")
@@ -290,6 +294,7 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "month": COMPARISON_MONTH,
         "base_month": BASE_MONTH,
         "category": "餐饮",
+        "period": "full_month",
     })
     details = _json(url, f"/api/month-category-comparison/transactions?{detail_query}")
     require(details["category"] == "餐饮", "交易明细 API 返回的分类错误")
@@ -329,6 +334,7 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
     empty_query = urllib.parse.urlencode({
         "month": EMPTY_COMPARISON_MONTH,
         "base_month": EMPTY_BASE_MONTH,
+        "period": "full_month",
     })
     empty = _json(url, f"/api/month-category-comparison?{empty_query}")
     require(
@@ -425,7 +431,7 @@ def _check_browser(
             )
             page.goto(
                 f"{url}/month-category-comparison?month={EMPTY_COMPARISON_MONTH}"
-                f"&base_month={EMPTY_BASE_MONTH}",
+                f"&base_month={EMPTY_BASE_MONTH}&period=full_month",
                 wait_until="networkidle",
             )
             expect(page.locator("#baseMonth")).to_have_value(EMPTY_BASE_MONTH)

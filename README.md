@@ -307,6 +307,28 @@ pocket-ledger transaction compare-months --months 2026-10 2026-11 --db "$lifesty
 python3 scripts/smoke_category_month_comparison.py
 ```
 
+在仓库根目录可复核分类月度对比对应的 CI 步骤。真实浏览器检查需要安装 `browser-smoke` 可选依赖和 Chromium；命令使用隔离的临时虚拟环境、账本和测试数据：
+
+```bash
+set -e
+ledger_ci_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-ci-XXXXXX")"
+export PIP_CACHE_DIR="$ledger_ci_venv/pip-cache"
+python3 -m venv "$ledger_ci_venv"
+"$ledger_ci_venv/bin/python" -m pip install '.[browser-smoke]'
+"$ledger_ci_venv/bin/python" -m playwright install chromium
+PATH="$ledger_ci_venv/bin:$PATH" \
+  POCKET_LEDGER_CLI="$ledger_ci_venv/bin/pocket-ledger" \
+  "$ledger_ci_venv/bin/python" scripts/smoke_category_month_comparison.py --browser
+"$ledger_ci_venv/bin/python" -m compileall -q pocket_ledger scripts
+"$ledger_ci_venv/bin/python" -m unittest discover -s tests -v
+```
+
+若分类月度对比冒烟失败，可运行恢复脚本隔离重跑 CLI、API 和真实浏览器检查；查看输出定位失败后，修复问题并重复运行：
+
+```bash
+"$ledger_ci_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
+```
+
 ## 分类月预算
 
 预算按“月份 + 分类”分别保存，可沿用交易中已有的分类，不需要另建分类表。在首页选择月份后，可在“预算进度”面板新增预算、编辑金额或删除预算；从首页顶栏的“分类预算”可打开独立预算页，也可直接访问 <http://127.0.0.1:8000/category-budgets>。预算页支持按月切换，页面只展示当前所选月份的预算与真实交易，并按分类显示预算、已花金额、剩余额度或超支金额；未设置预算但有支出的分类也会显示实际消费和“尚未设置预算”，方便发现后补设。若所选月份既没有预算也没有交易，页面会显示“还没有支出分类”，提示先记录一笔支出或直接输入分类名称预设预算。点击分类卡片内的“查看分类交易”，可在卡片中展开当前所选月份和分类的交易明细。提交交易或预算后，首页会重新计算并显示进度；在其他页面或命令行录入交易后，重新载入网页即可查看更新结果。达到预算的 80% 后显示接近预算提示，超过预算时显示超支金额。
