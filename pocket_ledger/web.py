@@ -609,9 +609,9 @@ function clearUncategorizedPreview() {
 }
 function showUncategorizedPreview(data,filters) {
   uncategorizedPreview={...filters,token:data.token,count:Number(data.count||0)};
-  const totals=Object.entries(data.totals_by_currency_cents||{}).map(([currency,cents])=>`${currency} ${Number(cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}`);
+  const totals=Object.entries(data.totals_by_currency_text||{}).map(([currency,amount])=>`${currency} ${amount}`);
   $('uncategorizedSummary').textContent=`匹配 ${uncategorizedPreview.count} 笔未分类交易${totals.length?'；合计 '+totals.join('、'):''}`;
-  $('uncategorizedRows').innerHTML=uncategorizedPreview.count?(data.transactions||[]).map(item=>`<tr><td>${esc(item.date)}</td><td>${esc(item.description)}</td><td class="amount">${esc(item.amount)} ${esc(item.currency)}</td></tr>`).join(''):'<tr><td class="empty" colspan="3">没有匹配的未分类交易</td></tr>';
+  $('uncategorizedRows').innerHTML=uncategorizedPreview.count?(data.transactions||[]).map(item=>`<tr><td>${esc(item.date)}</td><td>${esc(item.description)}</td><td class="amount">${esc(item.amount_text)} ${esc(item.currency)}</td></tr>`).join(''):'<tr><td class="empty" colspan="3">没有匹配的未分类交易</td></tr>';
   $('uncategorizedPreview').hidden=false;
   $('uncategorizedError').textContent='';
   $('uncategorizedError').hidden=true;

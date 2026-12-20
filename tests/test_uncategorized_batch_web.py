@@ -115,6 +115,18 @@ class UncategorizedBatchWebTest(unittest.TestCase):
         self.assertTrue(preview["token"])
         self.assertEqual(self.ledger.transactions(), before)
 
+    def test_preview_returns_exact_amount_text_for_large_values(self):
+        self.ledger.add_transaction(
+            "2026-12-10", "coffee 大额", -9_007_199_254_740_001, "未分类"
+        )
+
+        preview = self.preview()
+
+        large = next(item for item in preview["transactions"] if item["description"] == "coffee 大额")
+        self.assertEqual(large["amount_cents"], -9_007_199_254_740_001)
+        self.assertEqual(large["amount_text"], "-90071992547400.01")
+        self.assertEqual(preview["totals_by_currency_text"]["CNY"], "-90071992547408.01")
+
     def test_preview_includes_categories_used_only_in_splits_budgets_or_rules(self):
         with database.connect(self.db) as connection:
             split_service.set_splits(connection, self.old_category["id"], [

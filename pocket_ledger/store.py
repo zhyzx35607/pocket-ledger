@@ -1066,16 +1066,27 @@ class Ledger:
             totals_by_currency_cents[currency] = totals_by_currency_cents.get(currency, 0) + int(
                 row["amount_cents"]
             )
+        transactions = [
+            {
+                **self._transaction_dict(row, row["linked_expense_id"]),
+                "amount_text": self._format_csv_money(int(row["amount_cents"])),
+            }
+            for row in rows
+        ]
         return {
             "keyword": keyword,
             "from_date": from_date,
             "to_date": to_date,
-            "transactions": [self._transaction_dict(row, row["linked_expense_id"]) for row in rows],
+            "transactions": transactions,
             "count": len(rows),
             "totals_by_currency": {
                 currency: _money(cents) for currency, cents in sorted(totals_by_currency_cents.items())
             },
             "totals_by_currency_cents": dict(sorted(totals_by_currency_cents.items())),
+            "totals_by_currency_text": {
+                currency: self._format_csv_money(cents)
+                for currency, cents in sorted(totals_by_currency_cents.items())
+            },
             "token": token,
         }
 

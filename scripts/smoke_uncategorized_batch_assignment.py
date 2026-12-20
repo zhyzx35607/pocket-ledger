@@ -19,7 +19,6 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +38,7 @@ FIXTURES = (
     ("2025-03-14", "星河咖啡 海外门店", -10, "USD", UNCATEGORIZED, True),
     ("2025-03-15", "星河咖啡 旅行补给", -20, "USD", UNCATEGORIZED, True),
     ("2025-03-20", "星河咖啡 欧洲出差", -100101, "EUR", UNCATEGORIZED, True),
+    ("2025-03-17", "星河咖啡 大额精度", -9007199254740001, "CNY", UNCATEGORIZED, True),
     ("2025-03-13", "星河咖 啡 相似摘要不匹配", -456, "CNY", UNCATEGORIZED, False),
     ("2025-03-14", "星河咖非 近似汉字不匹配", -789, "CNY", UNCATEGORIZED, False),
     ("2025-03-16", "星河咖啡 已归类", -888, "CNY", "差旅", False),
@@ -393,21 +393,15 @@ def _check_preview_data(
         evidence.check(
             all(actual[field] == fixture[field] for field in (
                 "id", "date", "description", "amount_cents", "currency", "category",
-            )) and Decimal(str(actual["amount"])) * 100 == fixture["amount_cents"],
+            )) and actual.get("amount_text") == _money(fixture["amount_cents"]),
             name + " exact transaction fields and cents", actual,
         )
     totals = _totals(expected)
-    reported_totals = data.get("totals_by_currency", {})
-    try:
-        totals_match = set(reported_totals) == set(totals) and all(
-            Decimal(str(reported_totals[currency])) * 100 == cents
-            for currency, cents in totals.items()
-        )
-    except (TypeError, ValueError):
-        totals_match = False
+    reported_totals_text = data.get("totals_by_currency_text", {})
+    expected_totals_text = {currency: _money(cents) for currency, cents in totals.items()}
     evidence.check(
         data.get("totals_by_currency_cents") == totals
-        and totals_match,
+        and reported_totals_text == expected_totals_text,
         name + " exact per-currency totals without mixing", data,
     )
     evidence.check(isinstance(data.get("token"), str) and bool(data["token"]), name + " token exists")
@@ -439,7 +433,7 @@ def _browser_preview(
     summary = f"匹配 {len(expected)} 笔未分类交易"
     if expected:
         summary += "；合计 " + "、".join(
-            f"{currency} {_money(cents, grouped=True)}"
+            f"{currency} {_money(cents)}"
             for currency, cents in _totals(expected).items()
         )
     expect(page.locator("#uncategorizedSummary")).to_have_text(summary)
@@ -451,7 +445,7 @@ def _browser_preview(
         expect(cells.nth(1)).to_have_text(fixture["description"])
         amount, currency = cells.nth(2).inner_text().rsplit(" ", 1)
         evidence.check(
-            currency == fixture["currency"] and Decimal(amount) * 100 == fixture["amount_cents"],
+            currency == fixture["currency"] and amount == _money(fixture["amount_cents"]),
             name + " rendered exact cents and currency", cells.nth(2).inner_text(),
         )
     if not expected:

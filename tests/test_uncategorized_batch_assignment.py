@@ -81,6 +81,20 @@ class UncategorizedBatchAssignmentTest(unittest.TestCase):
         self.assertEqual(preview["count"], 5)
         self.assertEqual(preview["totals_by_currency_cents"], {"CNY": -30, "EUR": -40, "USD": -75})
         self.assertEqual(preview["totals_by_currency"], {"CNY": -0.3, "EUR": -0.4, "USD": -0.75})
+        self.assertEqual(
+            preview["totals_by_currency_text"], {"CNY": "-0.30", "EUR": "-0.40", "USD": "-0.75"}
+        )
+
+    def test_preview_money_text_preserves_cents_beyond_javascript_number_precision(self):
+        amount_cents = -9_007_199_254_740_001
+        self.ledger.add_transaction("2026-12-03", "青禾超市 大额", amount_cents, "未分类")
+
+        preview = self.ledger.preview_uncategorized_category("青禾超市")
+
+        self.assertEqual(preview["transactions"][0]["amount_cents"], amount_cents)
+        self.assertEqual(preview["transactions"][0]["amount_text"], "-90071992547400.01")
+        self.assertEqual(preview["totals_by_currency_cents"], {"CNY": amount_cents})
+        self.assertEqual(preview["totals_by_currency_text"], {"CNY": "-90071992547400.01"})
 
     def test_confirmation_only_changes_categories_of_previewed_transactions(self):
         with closing(sqlite3.connect(self.ledger.db_path)) as database, database:
