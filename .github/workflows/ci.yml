@@ -81,7 +81,7 @@ jobs:
         run: |
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
-            python3 scripts/smoke_month_difference_recovery.py \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_month_difference_recovery.py \
               --evidence-dir "$RUNNER_TEMP/month-difference-recovery-evidence"
       - name: 保存月差异恢复核对证据
         uses: actions/upload-artifact@v4

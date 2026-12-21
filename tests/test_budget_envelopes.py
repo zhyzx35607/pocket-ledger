@@ -402,6 +402,7 @@ class BudgetEnvelopesSmokeTest(unittest.TestCase):
                     "id": received_refund["id"],
                     "date": "2099-03-02",
                     "description": received_refund["description"],
+                    "currency": "CNY",
                     "amount_cents": 1500,
                 }],
             )

@@ -188,43 +188,91 @@ def _snapshot_database(db_path: Path) -> str:
 
 
 def _check_cli(cli: Path, db_path: Path) -> dict[str, str]:
-    output = _run_cli(
+    cny_summary = _run_cli(
         cli,
         db_path,
         "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
+        "--currency", "CNY",
     )
     for expected in (
         f"月度分类净支出对比（按原消费月份）：{BASE_MONTH} → {COMPARISON_MONTH}",
-        "总计 | 992.34 元 | 685.67 元",
-        "餐饮 | 732.34 元 | 605.67 元",
+        "币种：CNY；不同币种不合计、不换汇。",
+        "总计 | 980.00 元 | 680.00 元",
+        "餐饮 | 720.00 元 | 600.00 元",
         "杂货 | 180.00 元 | 0.00 元",
         "未分类 | 80.00 元 | 80.00 元",
         "此命令只读，不修改账本",
     ):
-        require(expected in output, f"CLI 月差异输出缺少 {expected!r}：\n{output}")
-    require("工资收入" not in output, f"CLI 将收入混入分类净支出：\n{output}")
+        require(expected in cny_summary, f"CLI CNY 月差异输出缺少 {expected!r}：\n{cny_summary}")
+    require("工资收入" not in cny_summary, f"CLI 将收入混入分类净支出：\n{cny_summary}")
 
-    food_detail = _run_cli(
+    usd_summary = _run_cli(
         cli,
         db_path,
         "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
-        "--category", "餐饮",
+        "--currency", "USD",
     )
     for expected in (
+        "币种：USD；不同币种不合计、不换汇。",
+        "总计 | USD 12.34 | USD 5.67",
+        "餐饮 | USD 12.34 | USD 5.67",
+    ):
+        require(expected in usd_summary, f"CLI USD 月差异输出缺少 {expected!r}：\n{usd_summary}")
+    require("杂货" not in usd_summary, f"CLI USD 汇总混入 CNY 分类：\n{usd_summary}")
+
+    cny_food_detail = _run_cli(
+        cli,
+        db_path,
+        "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
+        "--currency", "CNY", "--category", "餐饮",
+    )
+    for expected in (
+        "币种：CNY；不同币种不合计、不换汇。",
         "分类明细：餐饮",
-        f"{BASE_MONTH}（基准月）｜分类净支出 732.34 元",
-        f"{COMPARISON_MONTH}（对比月）｜分类净支出 605.67 元",
+        f"{BASE_MONTH}（基准月）｜分类净支出 720.00 元",
+        f"{COMPARISON_MONTH}（对比月）｜分类净支出 600.00 元",
         "交易 #1｜2024-12-15｜拆分月度消费｜原支出 800.00 元｜退款抵扣 80.00 元｜分类净贡献 720.00 元",
         "关联到账退款抵扣 #2｜2025-01-01｜跨月拆分退款｜80.00 元",
-        "美元基准月餐饮",
-        "原支出 12.34 元",
         "对比月餐饮消费",
         "原支出 600.00 元",
-        "美元对比月餐饮",
-        "原支出 5.67 元",
     ):
-        require(expected in food_detail, f"CLI 餐饮明细缺少 {expected!r}：\n{food_detail}")
-    require("工资收入" not in food_detail, f"CLI 将收入混入分类明细：\n{food_detail}")
+        require(expected in cny_food_detail, f"CLI CNY 餐饮明细缺少 {expected!r}：\n{cny_food_detail}")
+    require("美元" not in cny_food_detail, f"CLI CNY 明细混入 USD 交易：\n{cny_food_detail}")
+    require("工资收入" not in cny_food_detail, f"CLI 将收入混入分类明细：\n{cny_food_detail}")
+
+    usd_food_detail = _run_cli(
+        cli,
+        db_path,
+        "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
+        "--currency", "USD", "--category", "餐饮",
+    )
+    for expected in (
+        f"{BASE_MONTH}（基准月）｜分类净支出 USD 12.34",
+        f"{COMPARISON_MONTH}（对比月）｜分类净支出 USD 5.67",
+        "美元基准月餐饮",
+        "原支出 USD 12.34",
+        "美元对比月餐饮",
+        "原支出 USD 5.67",
+    ):
+        require(expected in usd_food_detail, f"CLI USD 餐饮明细缺少 {expected!r}：\n{usd_food_detail}")
+    require("拆分月度消费" not in usd_food_detail, f"CLI USD 明细混入 CNY 交易：\n{usd_food_detail}")
+
+    grocery_detail = _run_cli(
+        cli,
+        db_path,
+        "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
+        "--currency", "CNY", "--category", "杂货",
+    )
+    for expected in (
+        f"{BASE_MONTH}（基准月）｜分类净支出 180.00 元",
+        f"{COMPARISON_MONTH}（对比月）｜分类净支出 0.00 元",
+        "交易 #1｜2024-12-15｜拆分月度消费",
+        "原支出 200.00 元",
+        "退款抵扣 20.00 元",
+        "分类净贡献 180.00 元",
+        f"{COMPARISON_MONTH}（对比月）｜分类净支出 0.00 元\n  无分类交易",
+    ):
+        require(expected in grocery_detail, f"CLI 单侧空分类明细缺少 {expected!r}：\n{grocery_detail}")
 
     empty = _run_cli(
         cli,
@@ -237,8 +285,11 @@ def _check_cli(cli: Path, db_path: Path) -> dict[str, str]:
         f"空月份 CLI 对比结果不正确：\n{empty}",
     )
     return {
-        "cli-summary.txt": output,
-        "cli-food-detail.txt": food_detail,
+        "cli-cny-summary.txt": cny_summary,
+        "cli-usd-summary.txt": usd_summary,
+        "cli-cny-food-detail.txt": cny_food_detail,
+        "cli-usd-food-detail.txt": usd_food_detail,
+        "cli-one-sided-empty-category.txt": grocery_detail,
         "cli-empty-month.txt": empty,
     }
 
@@ -253,19 +304,21 @@ def _check_api(url: str) -> dict[str, Any]:
     query = urllib.parse.urlencode({
         "month": COMPARISON_MONTH,
         "base_month": BASE_MONTH,
+        "currency": "CNY",
     })
-    comparison = _json(url, f"/api/month-category-comparison?{query}")
-    require(comparison["month"] == COMPARISON_MONTH, "API 返回的对比月错误")
-    require(comparison["base_month"] == BASE_MONTH, "API 返回的基准月错误")
-    require(comparison["base_total_cents"] == 99234, "API 基准月总额应为 99234 分")
-    require(comparison["total_cents"] == 68567, "API 对比月总额应为 68567 分")
-    require(comparison["delta_cents"] == -30667, "API 总差额应为 -30667 分")
+    cny_comparison = _json(url, f"/api/month-category-comparison?{query}")
+    require(cny_comparison["month"] == COMPARISON_MONTH, "API 返回的对比月错误")
+    require(cny_comparison["base_month"] == BASE_MONTH, "API 返回的基准月错误")
+    require(cny_comparison["currency"] == "CNY", "API CNY 对比币种错误")
+    require(cny_comparison["base_total_cents"] == 98000, "API CNY 基准月总额应为 98000 分")
+    require(cny_comparison["total_cents"] == 68000, "API CNY 对比月总额应为 68000 分")
+    require(cny_comparison["delta_cents"] == -30000, "API CNY 总差额应为 -30000 分")
     expected_categories = {
         "未分类": (8000, 8000, 0),
-        "餐饮": (73234, 60567, -12667),
+        "餐饮": (72000, 60000, -12000),
         "杂货": (18000, 0, -18000),
     }
-    categories = {item["category"]: item for item in comparison["categories"]}
+    categories = {item["category"]: item for item in cny_comparison["categories"]}
     require(set(categories) == set(expected_categories), f"API 分类集合错误：{set(categories)}")
     for category, expected in expected_categories.items():
         item = categories[category]
@@ -277,34 +330,58 @@ def _check_api(url: str) -> dict[str, Any]:
         "API 分类未按净支出差额降序排列",
     )
     require(
-        sum(item["base_cents"] for item in comparison["categories"])
-        == comparison["base_total_cents"],
+        sum(item["base_cents"] for item in cny_comparison["categories"])
+        == cny_comparison["base_total_cents"],
         "API 基准月分类合计与总额不一致",
     )
     require(
-        sum(item["current_cents"] for item in comparison["categories"])
-        == comparison["total_cents"],
+        sum(item["current_cents"] for item in cny_comparison["categories"])
+        == cny_comparison["total_cents"],
         "API 对比月分类合计与总额不一致",
+    )
+
+    usd_query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "currency": "USD",
+    })
+    usd_comparison = _json(url, f"/api/month-category-comparison?{usd_query}")
+    require(
+        (usd_comparison["currency"], usd_comparison["base_total_cents"], usd_comparison["total_cents"], usd_comparison["delta_cents"])
+        == ("USD", 1234, 567, -667),
+        f"API USD 汇总错误：{usd_comparison}",
+    )
+    require(
+        [(item["category"], item["base_cents"], item["current_cents"])
+         for item in usd_comparison["categories"]]
+        == [("餐饮", 1234, 567)],
+        f"API USD 分类集合或金额错误：{usd_comparison['categories']}",
+    )
+    require(
+        set(usd_comparison["currencies"]) == {"CNY", "USD"},
+        f"API 可选币种列表错误：{usd_comparison['currencies']}",
     )
 
     details_query = urllib.parse.urlencode({
         "month": COMPARISON_MONTH,
         "base_month": BASE_MONTH,
         "category": "餐饮",
+        "currency": "CNY",
     })
-    details = _json(url, f"/api/month-category-comparison/transactions?{details_query}")
-    require(details["category"] == "餐饮", "API 返回的明细分类错误")
+    cny_details = _json(url, f"/api/month-category-comparison/transactions?{details_query}")
+    require(cny_details["category"] == "餐饮", "API 返回的明细分类错误")
+    require(cny_details["currency"] == "CNY", "API 返回的 CNY 明细币种错误")
     require(
-        [item["description"] for item in details["base_transactions"]]
-        == ["拆分月度消费", "美元基准月餐饮"],
-        f"API 基准月餐饮明细不正确：{details['base_transactions']}",
+        [item["description"] for item in cny_details["base_transactions"]]
+        == ["拆分月度消费"],
+        f"API 基准月 CNY 餐饮明细不正确：{cny_details['base_transactions']}",
     )
     require(
-        [item["description"] for item in details["comparison_transactions"]]
-        == ["对比月餐饮消费", "美元对比月餐饮"],
-        f"API 对比月餐饮明细不正确：{details['comparison_transactions']}",
+        [item["description"] for item in cny_details["comparison_transactions"]]
+        == ["对比月餐饮消费"],
+        f"API 对比月 CNY 餐饮明细不正确：{cny_details['comparison_transactions']}",
     )
-    split_expense = details["base_transactions"][0]
+    split_expense = cny_details["base_transactions"][0]
     require(
         split_expense["note"] == SPLIT_NOTE,
         f"API 未保留拆分消费备注：{split_expense}",
@@ -324,12 +401,48 @@ def _check_api(url: str) -> dict[str, Any]:
         f"API 跨月退款实际日期或金额错误：{split_expense}",
     )
     require(
-        sum(item["amount_cents"] for item in details["base_transactions"]) == 73234,
-        "API 餐饮基准明细合计应为 73234 分",
+        sum(item["amount_cents"] for item in cny_details["base_transactions"]) == 72000,
+        "API CNY 餐饮基准明细合计应为 72000 分",
     )
     require(
-        sum(item["amount_cents"] for item in details["comparison_transactions"]) == 60567,
-        "API 餐饮对比明细合计应为 60567 分",
+        sum(item["amount_cents"] for item in cny_details["comparison_transactions"]) == 60000,
+        "API CNY 餐饮对比明细合计应为 60000 分",
+    )
+
+    usd_details_query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "category": "餐饮",
+        "currency": "USD",
+    })
+    usd_details = _json(url, f"/api/month-category-comparison/transactions?{usd_details_query}")
+    require(usd_details["currency"] == "USD", "API 返回的 USD 明细币种错误")
+    require(
+        [item["description"] for item in usd_details["base_transactions"]]
+        == ["美元基准月餐饮"]
+        and [item["description"] for item in usd_details["comparison_transactions"]]
+        == ["美元对比月餐饮"],
+        f"API USD 餐饮明细混入其他币种或交易：{usd_details}",
+    )
+    require(
+        [item["amount_cents"] for item in usd_details["base_transactions"]]
+        == [1234]
+        and [item["amount_cents"] for item in usd_details["comparison_transactions"]]
+        == [567],
+        f"API USD 餐饮明细金额错误：{usd_details}",
+    )
+
+    grocery_query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "category": "杂货",
+        "currency": "CNY",
+    })
+    grocery_details = _json(url, f"/api/month-category-comparison/transactions?{grocery_query}")
+    require(
+        [item["amount_cents"] for item in grocery_details["base_transactions"]] == [18000]
+        and grocery_details["comparison_transactions"] == [],
+        f"API 单侧空分类明细错误：{grocery_details}",
     )
 
     empty_query = urllib.parse.urlencode({
@@ -344,13 +457,12 @@ def _check_api(url: str) -> dict[str, Any]:
         and empty["categories"] == [],
         f"空月份 API 结果应为零总额和空分类：{empty}",
     )
-    require(
-        "工资" not in categories,
-        "API 将工资收入混入分类净支出",
-    )
     return {
-        "summary": comparison,
-        "food_detail": details,
+        "cny_summary": cny_comparison,
+        "usd_summary": usd_comparison,
+        "cny_food_detail": cny_details,
+        "usd_food_detail": usd_details,
+        "one_sided_empty_category": grocery_details,
         "empty_month": empty,
     }
 

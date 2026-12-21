@@ -418,7 +418,7 @@ PATH="$ledger_ci_venv/bin:$PATH" \
 月差异分类明细的回归恢复验收可运行下列专用冒烟脚本；需先安装上述 `browser-smoke` 依赖和 Chromium，或直接使用前面创建的临时虚拟环境解释器：
 
 ```bash
-python3 scripts/smoke_month_difference_recovery.py
+"$ledger_ci_venv/bin/python" scripts/smoke_month_difference_recovery.py
 ```
 
 脚本只在临时账本中录入合成数据，通过正式 CLI、API 和真实 Chromium 浏览器分别核对 CNY / USD 汇总及分类明细、拆分与跨月退款、已有备注、空月份和只读行为，不读取或改写日常账本。完成后会输出 CLI 记录、API 快照和合成数据页面截图的保存目录；可用 `--evidence-dir 路径` 指定证据目录，截图不包含日常账本数据。

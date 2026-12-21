@@ -322,6 +322,7 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
             "id": split_expense["refunds"][0]["id"],
             "date": f"{COMPARISON_MONTH}-01",
             "description": "跨月拆分退款",
+            "currency": "CNY",
             "amount_cents": 8000,
         }],
         f"跨月退款明细没有保留实际到账日期或金额：{split_expense}",
