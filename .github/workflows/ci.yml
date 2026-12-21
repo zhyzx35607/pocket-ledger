@@ -9,7 +9,7 @@ on:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -165,6 +165,13 @@ jobs:
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             python3 scripts/smoke_recurring_month_backfill.py
+      - name: 每月历史重复扣款 CLI 与网页端到端冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_ledger_recurring_charges.py
       - name: 固定收支生成与预算持久化端到端冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

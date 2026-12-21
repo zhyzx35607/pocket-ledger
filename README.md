@@ -11,6 +11,7 @@
 - 按年度汇总收入、支出和分类金额，可筛选年度交易明细并导出 CSV，便于自行核对报税资料。
 - 在网页或命令行比较两个月的分类净支出，查看各分类增加或减少的金额、变化率，并展开交易与关联退款明细。
 - 在“商家汇总”按日期范围查看各商家的消费笔数、退款抵扣后的实际支出和最近消费日期，并按实际支出排序；进入详情查看月度趋势与账单，并跳转到原交易修改。
+- 从历史交易识别连续至少三个月出现的月度重复扣款候选，按币种汇总目标月份的实际扣款，并保留原交易供人工核对。
 - 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
@@ -205,6 +206,40 @@ pocket-ledger serve --db "$merchant_db"
 ```
 
 打开商家汇总并选择 2026 年 12 月，青禾超市应显示 2 笔、实际支出 144.50 元（原支出 164.50 元减去已到账退款 20 元）、最近消费日期为 2026-12-08；点击商家可查看按原消费月份抵扣退款后的趋势和交易明细。
+
+## 识别月度重复扣款
+
+命令行使用 `pocket-ledger transaction recurring-charges` 从全部历史真实支出中寻找重复扣款候选。
+
+```bash
+pocket-ledger transaction recurring-charges --month 2026-12
+pocket-ledger transaction recurring-charges --month 2026-12 --json
+```
+
+候选需要满足交易说明去除首尾空白后完全相同、币种相同、单笔正数扣款金额相同，并在至少连续三个自然月出现。断开的月份会分成不同连续区间。同一月份的多笔同额交易会全部保留，月份数只计算一次。输出包括商家、币种、每笔金额、连续区间、月份数、最近扣款日期、原交易编号、日期、分类和金额。识别只纳入普通负支出，因此会排除收入、转账、退款、撤销类流水和已关联退款的原支出，包含部分到账退款和待退款原支出。
+
+`--month YYYY-MM` 默认当前月，只改变目标月份的候选实际扣款汇总，候选识别始终遍历全部历史。汇总按原交易日期计算，并按币种分别列出。文本输出适合直接查看，`--json` 会返回 `month`、`min_months`、`candidates`、`monthly_totals_by_currency_cents` 和 `scope` 字段，候选内含 `transactions` 原交易明细。候选的 `amount_cents` 为每笔扣款的正数绝对值，`transactions.amount_cents` 保留原交易的负数金额，金额字段均以整数分表示。该命令以只读方式分析账本，候选仍需人工核对是否属于订阅或固定扣款。
+
+网页首页的“月度重复扣款”入口对应 <http://127.0.0.1:8000/recurring-charges?month=2026-12>，接口为 <http://127.0.0.1:8000/api/recurring-charges?month=2026-12>。页面显示商家、币种、正数扣款金额、连续月份和原交易明细。点击交易编号可打开 `/transactions/<id>` 继续核对原记录。
+
+下面的合成样例会写入连续扣款、同月重复、断月以及退款、收入和转账等对照数据。
+
+```bash
+recurring_charges_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度重复扣款-XXXXXX.sqlite3")"
+python3 examples/recurring_charges/seed.py --db "$recurring_charges_db"
+pocket-ledger transaction recurring-charges --month 2026-12 --db "$recurring_charges_db"
+pocket-ledger transaction recurring-charges --month 2026-12 --json --db "$recurring_charges_db"
+pocket-ledger serve --db "$recurring_charges_db"
+```
+
+样例的 2026 年 12 月候选实际扣款合计按币种分别列出 CNY 39.89 和 USD 9.99。启动网页后打开上面的月度重复扣款地址即可查看相同账本。
+
+运行以下端到端冒烟流程可核对样例导入、候选识别、退款排除、连续月份和按币种汇总。指定独立输出目录后，脚本会保存实际 CLI 命令及 stdout/stderr、JSON 报告、HTTP API 响应、浏览器检查记录和截图；`browser-observations.json` 逐笔记录候选交易链接、目标详情 URL，以及详情页核对到的摘要、日期和分类。SQLite 样例账本只在临时目录创建，不会写入仓库。
+
+```bash
+python3 scripts/smoke_ledger_recurring_charges.py \
+  --output-dir "${TMPDIR:-/tmp}/pocket-ledger-recurring-charges-evidence"
+```
 
 ## 按月查看分类收支汇总
 
