@@ -223,7 +223,7 @@ def _check_comparison(cli: Path, db_path: Path) -> None:
         "transaction", "compare-months", "--months", "2000-01", "2000-02",
     )
     require(
-        "总计 | 0.00 元 | 0.00 元 | 无变化 | 无变化" in empty,
+        "总计 | 0.00 | 0.00 | 无变化 | 无变化" in empty,
         f"空月份对比结果不正确：\n{empty}",
     )
     require(
@@ -247,7 +247,7 @@ def _check_empty_ledger(cli: Path, db_path: Path) -> None:
         f"空账本没有明确说明：\n{output}",
     )
     require(
-        "总计 | 0.00 元 | 0.00 元 | 无变化 | 无变化" in output,
+        "总计 | 0.00 | 0.00 | 无变化 | 无变化" in output,
         f"空账本总计不正确：\n{output}",
     )
 

@@ -27,10 +27,15 @@ button:hover{background:#195a3d}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}
 .card span{color:var(--muted);display:block}
 .card strong{font-size:26px;display:block;margin-top:4px;font-variant-numeric:tabular-nums}
+.card small{display:block;color:var(--muted);margin-top:4px}
 .income{color:var(--green)}
 .expense{color:var(--red)}
 .section-heading{display:flex;justify-content:space-between;gap:20px;align-items:baseline}
 .section-heading p{color:var(--muted);font-size:13px;margin:0}
+.comparison-summary{margin-bottom:14px;padding:12px 14px;background:#f5f8f3;border-radius:7px}
+.comparison-summary p{margin:0}
+.comparison-summary p+p{margin-top:5px}
+#periodStatus{color:var(--muted);font-size:13px}
 .table-wrap{overflow:auto}
 table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
 th{font-size:13px;color:var(--muted);font-weight:500;background:#f8faf7}

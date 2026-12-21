@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let comparisonRequest = 0;
 let transactionRequest = 0;
 let activeCategory = '';
+let activeComparison = null;
 
 function money(cents) {
   return (Number(cents || 0) / 100).toLocaleString('zh-CN', {
@@ -10,9 +11,14 @@ function money(cents) {
   });
 }
 
-function signedMoney(cents) {
+function currencyMoney(cents, currency) {
+  const prefix = currency === 'CNY' ? '¥' : currency ? currency + ' ' : '';
+  return prefix + money(cents);
+}
+
+function signedMoney(cents, currency) {
   const amount = Number(cents || 0);
-  return (amount > 0 ? '+' : amount < 0 ? '−' : '') + '¥' + money(Math.abs(amount));
+  return (amount > 0 ? '+' : amount < 0 ? '−' : '') + currencyMoney(Math.abs(amount), currency);
 }
 
 function cell(row, text, className = '') {
@@ -36,12 +42,39 @@ async function getJson(path, params) {
 }
 
 function renderComparison(data) {
+  const unit = data.currency === 'CNY' ? '元' : data.currency;
+  const unitLabel = unit ? '（' + unit + '）' : '';
   $('baseTotalLabel').textContent = data.base_month + ' 分类净支出';
   $('comparisonTotalLabel').textContent = data.month + ' 分类净支出';
-  $('baseTotal').textContent = '¥' + money(data.base_total_cents);
-  $('comparisonTotal').textContent = '¥' + money(data.total_cents);
-  $('totalDelta').textContent = signedMoney(data.delta_cents);
+  $('baseTotal').textContent = currencyMoney(data.base_total_cents, data.currency);
+  $('comparisonTotal').textContent = currencyMoney(data.total_cents, data.currency);
+  $('totalDelta').textContent = signedMoney(data.delta_cents, data.currency);
   $('totalDelta').className = data.delta_cents > 0 ? 'expense' : data.delta_cents < 0 ? 'income' : '';
+  $('baseColumnLabel').textContent = data.base_month + ' 基准' + unitLabel;
+  $('comparisonColumnLabel').textContent = data.month + ' 对比' + unitLabel;
+
+  let change = '与基准月持平';
+  if (data.delta_cents !== 0) {
+    change = data.delta_cents > 0 ? '较基准月增加' : '较基准月减少';
+    if (data.base_total_cents) {
+      change += ' ' + Math.abs(data.delta_cents * 100 / data.base_total_cents).toFixed(1) + '%';
+    } else {
+      change = '较基准月新增支出';
+    }
+  }
+  $('totalChange').textContent = change;
+
+  const currentMonths = new Map();
+  if (data.base_as_of_date) currentMonths.set(data.base_month, data.base_as_of_date);
+  if (data.as_of_date) currentMonths.set(data.month, data.as_of_date);
+  $('periodStatus').textContent = currentMonths.size
+    ? Array.from(currentMonths, ([month, asOfDate]) => month + ' 数据读取截至 ' + asOfDate + '（自然月尚未结束）。').join(' ')
+    : '按所选自然月全部已记账记录统计。';
+  const increases = data.categories.filter(item => item.delta_cents > 0).slice(0, 3);
+  $('increaseSummary').textContent = increases.length
+    ? '主要增支分类（按差额取前三项）为' + increases.map(item => item.category + ' ' + signedMoney(item.delta_cents, data.currency)).join('、') + '。'
+    : '所选月份各分类净支出均未增加。';
+  $('comparisonSummary').hidden = false;
 
   const results = $('comparisonResults');
   results.replaceChildren();
@@ -54,7 +87,7 @@ function renderComparison(data) {
     cell(row, item.category, 'category-name');
     cell(row, money(item.base_cents), 'amount');
     cell(row, money(item.current_cents), 'amount');
-    cell(row, signedMoney(item.delta_cents), 'amount ' + (item.delta_cents > 0 ? 'expense' : item.delta_cents < 0 ? 'income' : ''));
+    cell(row, signedMoney(item.delta_cents, data.currency), 'amount ' + (item.delta_cents > 0 ? 'expense' : item.delta_cents < 0 ? 'income' : ''));
     cell(row, item.change_percent === null ? '—' : (item.change_percent > 0 ? '+' : '') + Number(item.change_percent).toFixed(1) + '%', 'amount muted');
   }
   if (!data.categories.length) emptyRow(results, 5, '这两个月暂无分类消费');
@@ -90,7 +123,7 @@ function addExpenseRow(body, item) {
   }
 }
 
-function renderMonthTransactions(container, month, items) {
+function renderMonthTransactions(container, month, items, currency) {
   const section = document.createElement('section');
   section.className = 'month-transactions';
   const heading = document.createElement('h3');
@@ -108,7 +141,15 @@ function renderMonthTransactions(container, month, items) {
   const wrap = document.createElement('div');
   wrap.className = 'table-wrap';
   const table = document.createElement('table');
-  table.innerHTML = '<thead><tr><th>编号</th><th>日期</th><th>摘要</th><th class="amount">支出（元）</th><th class="amount">退款（元）</th><th class="amount">净支出（元）</th></tr></thead>';
+  const unit = currency === 'CNY' ? '元' : currency;
+  const unitLabel = unit ? '（' + unit + '）' : '';
+  const head = table.createTHead().insertRow();
+  for (const label of ['编号', '日期', '摘要', '支出' + unitLabel, '退款' + unitLabel, '净支出' + unitLabel]) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    if (head.cells.length >= 3) th.className = 'amount';
+    head.append(th);
+  }
   const body = document.createElement('tbody');
   for (const item of items) addExpenseRow(body, item);
   table.append(body);
@@ -118,9 +159,8 @@ function renderMonthTransactions(container, month, items) {
 }
 
 async function showCategory(category) {
-  const baseMonth = $('baseMonth').value;
-  const comparisonMonth = $('comparisonMonth').value;
-  if (!baseMonth || !comparisonMonth) return;
+  if (!activeComparison) return;
+  const {base_month: baseMonth, month: comparisonMonth, currency} = activeComparison;
   activeCategory = category;
   for (const row of $('comparisonResults').querySelectorAll('[data-category]')) {
     row.classList.toggle('selected', row.dataset.category === category);
@@ -138,8 +178,8 @@ async function showCategory(category) {
     if (request !== transactionRequest) return;
     const container = $('categoryTransactions');
     container.replaceChildren();
-    renderMonthTransactions(container, data.base_month, data.base_transactions);
-    renderMonthTransactions(container, data.month, data.comparison_transactions);
+    renderMonthTransactions(container, data.base_month, data.base_transactions, data.base_transactions[0]?.currency || currency);
+    renderMonthTransactions(container, data.month, data.comparison_transactions, data.comparison_transactions[0]?.currency || currency);
   } catch (error) {
     if (request !== transactionRequest) return;
     $('categoryTransactions').replaceChildren();
@@ -155,8 +195,20 @@ async function compare() {
   const request = ++comparisonRequest;
   ++transactionRequest;
   activeCategory = '';
+  activeComparison = null;
   $('status').className = 'status';
   $('status').textContent = '正在读取账本…';
+  $('baseTotalLabel').textContent = $('baseMonth').value + ' 分类净支出';
+  $('comparisonTotalLabel').textContent = $('comparisonMonth').value + ' 分类净支出';
+  $('baseTotal').textContent = '—';
+  $('comparisonTotal').textContent = '—';
+  $('totalDelta').textContent = '—';
+  $('totalDelta').className = '';
+  $('totalChange').textContent = '';
+  $('comparisonSummary').hidden = true;
+  $('comparisonResults').replaceChildren();
+  $('comparisonResults').setAttribute('aria-busy', 'true');
+  emptyRow($('comparisonResults'), 5, '正在读取分类对比…');
   $('categoryTransactions').replaceChildren();
   $('selectedCategory').textContent = '选择上方分类查看两个月的明细';
   const empty = document.createElement('p');
@@ -167,13 +219,18 @@ async function compare() {
   try {
     const data = await getJson('/api/month-category-comparison', params);
     if (request !== comparisonRequest) return;
+    activeComparison = data;
     renderComparison(data);
-    $('status').textContent = '按净支出差额降序排列，增加优先；退款按原消费月份抵扣一次。点击分类名称查看两月明细。';
+    $('status').textContent = '差额为对比月减基准月，正数表示净支出增加。点击分类名称查看两月明细。';
     history.replaceState(null, '', '/month-category-comparison?' + params);
   } catch (error) {
     if (request !== comparisonRequest) return;
     $('status').className = 'status error';
     $('status').textContent = error.message;
+    $('comparisonResults').replaceChildren();
+    emptyRow($('comparisonResults'), 5, '请检查所选月份后重新比较。');
+  } finally {
+    if (request === comparisonRequest) $('comparisonResults').setAttribute('aria-busy', 'false');
   }
 }
 
