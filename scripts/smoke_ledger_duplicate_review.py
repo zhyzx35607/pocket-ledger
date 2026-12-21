@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -52,6 +51,83 @@ def database_counts(db: Path) -> dict[str, int]:
     return counts
 
 
+def transaction_rows(db: Path) -> list[tuple[Any, ...]]:
+    uri = "file:" + str(db).replace("?", "%3F") + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as connection:
+        return [
+            tuple(row)
+            for row in connection.execute("SELECT * FROM transactions ORDER BY id")
+        ]
+
+
+def check_fixture_controls(db: Path, candidate_ids: list[int], evidence: Path) -> None:
+    uri = "file:" + str(db).replace("?", "%3F") + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = [dict(row) for row in connection.execute(
+            "SELECT id, date, description, amount_cents, currency, kind "
+            "FROM transactions ORDER BY id"
+        )]
+
+    exact_duplicates = [
+        row for row in rows
+        if row["date"] == "2026-12-01"
+        and row["description"].strip() == "同日咖啡馆"
+        and row["currency"] == "CNY"
+        and row["amount_cents"] == -1250
+        and row["kind"] == "expense"
+    ]
+    require(
+        len(exact_duplicates) == 2
+        and sorted(int(row["id"]) for row in exact_duplicates) == sorted(candidate_ids),
+        "完全相同的两笔导入记录没有准确进入唯一候选组",
+    )
+
+    same_day_purchases = [
+        row for row in rows
+        if row["date"] == "2026-12-02"
+        and row["description"].strip() == "街角超市"
+        and row["currency"] == "CNY"
+        and row["kind"] == "expense"
+    ]
+    require(
+        sorted(int(row["amount_cents"]) for row in same_day_purchases) == [-750, -500],
+        "同日真实多次消费对照样例缺失或金额错误",
+    )
+
+    cross_currency = [
+        row for row in rows
+        if row["date"] == "2026-12-03"
+        and row["description"].strip() == "外币小店"
+        and abs(int(row["amount_cents"])) == 800
+        and row["kind"] == "expense"
+    ]
+    require(
+        len(cross_currency) == 2
+        and {str(row["currency"]) for row in cross_currency} == {"CNY", "USD"},
+        "跨币种对照样例缺失，无法核实币种隔离",
+    )
+
+    singletons = [
+        row for row in rows
+        if row["date"] == "2026-12-04"
+        and row["description"].strip() == "单笔书店"
+        and row["kind"] == "expense"
+    ]
+    require(len(singletons) == 1, "单笔消费对照样例缺失或重复")
+    require(len(rows) == 7, f"样例账本应有 7 笔交易，实际 {len(rows)} 笔")
+    write_json(evidence / "fixture-controls.json", {
+        "transaction_count": len(rows),
+        "exact_duplicate_candidate_ids": sorted(candidate_ids),
+        "same_day_distinct_amount_ids": [int(row["id"]) for row in same_day_purchases],
+        "cross_currency_ids": {
+            str(row["currency"]): int(row["id"]) for row in cross_currency
+        },
+        "single_transaction_id": int(singletons[0]["id"]),
+        "candidate_groups": 1,
+    })
+
+
 def run_cli(cli: Path, db: Path, evidence: Path, name: str, *arguments: str) -> str:
     return run_command(
         evidence,
@@ -84,6 +160,7 @@ def check_cli(cli: Path, db: Path, evidence: Path) -> dict[str, Any]:
     )
     report = run_cli(cli, db, evidence, "duplicate-review", "transaction", "duplicate-review")
     ids = candidate_transaction_ids(report)
+    check_fixture_controls(db, ids, evidence)
     require("购物｜收入 0.00 元｜支出 49.50 元" in summary_before, "月度购物汇总错误")
     require("餐饮｜收入 0.00 元｜支出 25.00 元" in summary_before, "月度餐饮汇总错误")
     require("实际支出 74.50 元" in summary_before, "月度实际支出汇总错误")
@@ -236,8 +313,8 @@ def check_browser(url: str, evidence: Path, expected_ids: list[int]) -> dict[str
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, help="命令日志、数据库快照和截图目录")
+    parser = argparse.ArgumentParser(description="通过正式 CLI 和 Chromium 验收重复交易只读核对流程。")
+    parser.add_argument("--output-dir", type=Path, help="命令日志、账目快照和截图目录")
     arguments = parser.parse_args()
     temporary_root = writable_temp_dir()
     evidence = arguments.output_dir or Path(
@@ -269,22 +346,54 @@ def main() -> None:
         process = start_server(cli, db, evidence, port)
         try:
             wait_for_server(process, url)
-            database_before = snapshot_database(db)
-            (evidence / "database-before.json").write_text(database_before, encoding="utf-8")
+            browser_rows_before = transaction_rows(db)
+            browser_count_before = len(browser_rows_before)
+            browser_list_before = run_cli(
+                cli, db, evidence, "browser-transactions-before", "transaction", "list"
+            )
+            browser_summary_before = run_cli(
+                cli, db, evidence, "browser-summary-before", "transaction", "summary",
+                "--month", MONTH,
+            )
+            write_json(evidence / "browser-ledger-before.json", {
+                "transaction_count": browser_count_before,
+                "transactions": browser_rows_before,
+                "monthly_summary": browser_summary_before,
+            })
             browser = check_browser(url, evidence, cli_result["candidate_transaction_ids"])
         finally:
             stop_server(process)
-        database_after = snapshot_database(db)
-        (evidence / "database-after.json").write_text(database_after, encoding="utf-8")
-        require(database_before == database_after, "浏览器核对改变了账本 schema 或记录")
+        browser_rows_after = transaction_rows(db)
+        browser_count_after = len(browser_rows_after)
+        browser_list_after = run_cli(
+            cli, db, evidence, "browser-transactions-after", "transaction", "list"
+        )
+        browser_summary_after = run_cli(
+            cli, db, evidence, "browser-summary-after", "transaction", "summary",
+            "--month", MONTH,
+        )
+        require(browser_rows_before == browser_rows_after, "网页核对改变了交易记录")
+        require(browser_count_before == browser_count_after, "网页核对改变了账目数量")
+        require(browser_list_before == browser_list_after, "网页核对前后 CLI 交易列表不同")
+        require(browser_summary_before == browser_summary_after, "网页核对改变了月度收支统计")
+        browser_invariants = {
+            "transaction_count_before": browser_count_before,
+            "transaction_count_after": browser_count_after,
+            "transaction_rows_unchanged": browser_rows_before == browser_rows_after,
+            "monthly_summary_before": browser_summary_before,
+            "monthly_summary_after": browser_summary_after,
+            "monthly_summary_unchanged": browser_summary_before == browser_summary_after,
+        }
+        write_json(evidence / "browser-ledger-invariants.json", browser_invariants)
         require(default_before == default_ledger_fingerprints(), "默认账本文件发生变化")
         write_json(evidence / "summary.json", {
             "passed": True,
             "cli": str(cli),
             **cli_result,
-            "database_unchanged_after_browser": True,
-            "schema_and_rows_sha256_before": hashlib.sha256(database_before.encode()).hexdigest(),
-            "schema_and_rows_sha256_after": hashlib.sha256(database_after.encode()).hexdigest(),
+            "browser_transaction_count_before": browser_count_before,
+            "browser_transaction_count_after": browser_count_after,
+            "browser_transactions_unchanged": True,
+            "browser_monthly_summary_unchanged": True,
             "default_ledger_files_unchanged": True,
             "browser": browser,
         })

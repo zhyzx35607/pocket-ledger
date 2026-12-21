@@ -12,6 +12,7 @@
 - 在网页或命令行比较两个月的分类净支出，查看各分类增加或减少的金额、变化率，并展开交易与关联退款明细。
 - 在“商家汇总”按日期范围查看各商家的消费笔数、退款抵扣后的实际支出和最近消费日期，并按实际支出排序；进入详情查看月度趋势与账单，并跳转到原交易修改。
 - 从历史交易识别连续至少三个月出现的月度重复扣款候选，按币种汇总目标月份的实际扣款，并保留原交易供人工核对。
+- 按日期、商户、币种和金额精确列出疑似重复支出，可并排核对导入来源并跳转原交易；只读检查不会删除账目或改变统计。
 - 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
 - 为现金和银行卡建立账户，填写期初余额并随时查看账户余额；账户间转账独立记录，不计入收入、支出或分类预算。
@@ -209,7 +210,7 @@ pocket-ledger serve --db "$merchant_db"
 
 ## 核对疑似重复交易
 
-只读报告按交易日期、去除商家名称首尾空白后的文本、币种和金额完全一致来分组候选；仅检查支出，不做近似日期、商家或金额的模糊匹配。候选组不是已确认的重复交易，报告不会自动删除记录，也不会改变收支或分类统计。请逐组核对：网页报告会并列展示交易和来源信息，点击组内交易编号可打开原交易详情；命令行可用报告列出的编号运行 `pocket-ledger transaction detail <交易编号>` 查看原记录。
+只读报告按交易日期、去除商家名称首尾空白后的文本、币种和金额完全一致来分组候选；仅检查支出，不做近似日期、商家或金额的模糊匹配。候选组不是已确认的重复交易，报告不会自动删除记录，也不会改变收支或分类统计。该功能只读取本地账本，不调用外部服务。请逐组核对：网页报告会并列展示交易和来源信息，点击组内交易编号可打开原交易详情；命令行可用报告列出的编号运行 `pocket-ledger transaction detail <交易编号>` 查看原记录。
 
 命令行报告：
 
@@ -218,6 +219,28 @@ pocket-ledger transaction duplicate-review
 ```
 
 网页报告可从首页进入“重复交易人工核对”，也可直接访问 <http://127.0.0.1:8000/duplicate-review>。
+
+下面用仓库样例在临时 SQLite 账本中准备核对数据：账单重复导入的同日咖啡消费会列为候选；同日不同金额、同日同商家但币种不同，以及单笔消费作为对照。先创建临时目录，再把尚不存在的账本文件交给 seed 脚本：
+
+```bash
+duplicate_review_dir="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-duplicate-review-XXXXXX")"
+duplicate_review_db="$duplicate_review_dir/ledger.sqlite3"
+POCKET_LEDGER_CLI="$(command -v pocket-ledger)" \
+  python3 examples/duplicate_review/seed.py --db "$duplicate_review_db"
+pocket-ledger transaction duplicate-review --db "$duplicate_review_db"
+pocket-ledger transaction detail 1 --db "$duplicate_review_db"
+pocket-ledger transaction detail 6 --db "$duplicate_review_db"
+pocket-ledger serve --db "$duplicate_review_db"
+```
+
+报告应列出 2026-12-01 的两笔同日咖啡记录，并注明候选尚未确认且命令只读。CLI 可用编号 1 和 6 查看两笔原记录；保持网页服务运行后，打开 <http://127.0.0.1:8000/duplicate-review>，逐笔点击交易编号查看详情。也可在另一终端再次运行 `pocket-ledger transaction duplicate-review --db "$duplicate_review_db"`，确认核对前后报告一致。人工判断后如需更正，请到原交易详情中自行处理；候选报告本身不会执行删除或合并。
+
+完成基础安装后，可在当前虚拟环境中安装真实浏览器冒烟依赖并运行端到端检查。检查会另建临时账本，通过正式 CLI 导入样例，启动本地网页并用 Chromium 逐笔打开候选原交易；需要当前环境已有 Playwright Chromium。脚本会在临时目录保存 CLI 输出、账本不变性核对、页面截图和原交易跳转记录：
+
+```bash
+python3 -m pip install '.[browser-smoke]'
+python scripts/smoke_ledger_duplicate_review.py
+```
 
 ## 识别月度重复扣款
 
