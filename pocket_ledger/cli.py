@@ -319,6 +319,11 @@ def add_recurring_commands(commands):
     )
     recurring_charges_tx.add_argument("--json", action="store_true", help="以 JSON 输出完整候选、原交易和月度汇总")
     _db_option(recurring_charges_tx)
+    duplicate_review_tx = actions.add_parser(
+        "duplicate-review", help="只读查看疑似重复交易候选",
+        description="按账本交易查找疑似重复候选并列出原交易编号和来源；候选不是已确认重复，且不会修改账本。",
+    )
+    _db_option(duplicate_review_tx)
     refund_tx = actions.add_parser("refund", help="从一笔消费登记全部或部分退款")
     refund_tx.add_argument("expense_id", type=int, metavar="原消费编号", help="原消费交易编号")
     refund_tx.add_argument("--amount", required=True, type=_cents, help="退款金额（元），填写正数，例如 80.00")
@@ -1150,6 +1155,25 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
             else:
                 _print_recurring_charges(report)
+        elif args.transaction_action == "duplicate-review":
+            from pocket_ledger.duplicate_review import find_duplicate_candidates
+
+            candidates = find_duplicate_candidates(TransactionLedger(db_path))
+            for index, candidate in enumerate(candidates, start=1):
+                print(
+                    f"候选组 {index}｜{candidate['date']}｜{candidate['description']}｜"
+                    f"{_currency_money(candidate['amount_cents'], candidate['currency'])}"
+                )
+                for transaction in candidate["transactions"]:
+                    source = transaction.get("source_name")
+                    source_label = f"｜来源：{source}" if source else ""
+                    print(
+                        f"  交易 #{transaction['id']}｜{transaction['date']}｜"
+                        f"{transaction['description']}{source_label}"
+                    )
+            if not candidates:
+                print("暂无疑似重复交易候选")
+            print("以上仅为疑似重复候选，并非已确认重复；本命令只读，未修改账本数据。")
         elif args.transaction_action == "list":
             for item in AccountLedger(db_path).transactions():
                 account = item["account_name"] or "未归属"
