@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from pocket_ledger.refund_links import calculate_summary
-from pocket_ledger.store import Ledger, _month
+from pocket_ledger.store import Ledger, _currency, _month
 
 
 def _previous_month(month: str) -> str:
@@ -15,19 +15,29 @@ def _previous_month(month: str) -> str:
 
 
 def compare_months(
-    ledger: Ledger, month: str, base_month: str | None = None
+    ledger: Ledger, month: str, base_month: str | None = None, *, currency: str = "CNY"
 ) -> dict[str, Any]:
     """比较指定月份和基准月份的净支出，金额单位为整数分。
 
     ``month`` 是对比月，``base_month`` 是基准月。省略基准月时使用
     对比月的上一个自然月。分类按净支出差额降序排列，增加的分类优先。
+    只比较 ``currency`` 指定的币种，不做汇率换算，默认使用 CNY。
     """
     month = _month(month)
     base_month = (
         _month(base_month) if base_month is not None else _previous_month(month)
     )
-    summary = ledger.summary(month)
-    base_summary = ledger.summary(base_month)
+    currency = _currency(currency)
+    summary = ledger.summary(month, currency=currency)
+    base_summary = ledger.summary(base_month, currency=currency)
+    with ledger._connection() as db:
+        currencies = sorted(
+            {"CNY", currency}
+            | {
+                str(row["currency"])
+                for row in db.execute("SELECT DISTINCT currency FROM transactions")
+            }
+        )
     current_total_cents = int(summary["consumption"]["net_expense_cents"])
     base_total_cents = int(base_summary["consumption"]["net_expense_cents"])
     current_by_category = {
@@ -61,6 +71,8 @@ def compare_months(
     return {
         "month": month,
         "base_month": base_month,
+        "currency": currency,
+        "currencies": currencies,
         "total_cents": current_total_cents,
         "base_total_cents": base_total_cents,
         "delta_cents": current_total_cents - base_total_cents,
@@ -71,21 +83,32 @@ def compare_months(
 
 
 def category_transactions(
-    ledger: Ledger, month: str, category: str
+    ledger: Ledger, month: str, category: str, *, currency: str = "CNY"
 ) -> list[dict[str, Any]]:
     """列出原消费月中归属某分类的源支出贡献和已到账退款分配。
 
     拆分支出会按分类生成多行。同一笔支出的退款仍归回原消费月，退款明细
     保留实际到账日期。每行 ``amount_cents`` 是该笔支出的分类净贡献，
-    所有行相加等于月度分类摘要的 ``net_expense_cents``。
+    只包含 ``currency`` 指定的币种，默认使用 CNY；所有行相加等于
+    同币种月度分类摘要的 ``net_expense_cents``。
     """
     month = _month(month)
     category = category.strip() if isinstance(category, str) else ""
     if not category:
         raise ValueError("分类不能为空")
+    currency = _currency(currency)
 
     with ledger._connection() as db:
         transactions, links = ledger._refund_state(db)
+        transactions = [
+            item for item in transactions if item["currency"] == currency
+        ]
+        transaction_ids = {str(item["id"]) for item in transactions}
+        links = [
+            item for item in links
+            if str(item["refund_id"]) in transaction_ids
+            and str(item["expense_id"]) in transaction_ids
+        ]
         expense_ids = {
             str(item["id"])
             for item in transactions
@@ -111,6 +134,7 @@ def category_transactions(
                 "SELECT refund_id, category, amount_cents FROM refund_allocations "
                 "ORDER BY position, id"
             )
+            if str(row["refund_id"]) in transaction_ids
         ]
 
     by_id = {str(item["id"]): item for item in transactions}
@@ -176,6 +200,7 @@ def category_transactions(
                                 "id": int(refund["id"]),
                                 "date": str(refund["date"]),
                                 "description": str(refund["description"]),
+                                "currency": str(refund["currency"]),
                                 "amount_cents": allocated_cents,
                             }
                         )
@@ -205,7 +230,9 @@ def category_transactions(
                 "id": int(expense["id"]),
                 "date": str(expense["date"]),
                 "description": str(expense["description"]),
+                "note": str(expense["note"]),
                 "category": category,
+                "currency": str(expense["currency"]),
                 "gross_expense_cents": gross_cents,
                 "refund_cents": refund_cents,
                 "amount_cents": gross_cents - refund_cents,

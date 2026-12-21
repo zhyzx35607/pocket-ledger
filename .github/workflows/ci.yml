@@ -75,6 +75,20 @@ jobs:
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_category_month_comparison.py --browser
+      - name: 月差异恢复 CLI、API 与真实浏览器冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            python3 scripts/smoke_month_difference_recovery.py \
+              --evidence-dir "$RUNNER_TEMP/month-difference-recovery-evidence"
+      - name: 保存月差异恢复核对证据
+        uses: actions/upload-artifact@v4
+        with:
+          name: month-difference-recovery-evidence
+          path: ${{ runner.temp }}/month-difference-recovery-evidence
+          if-no-files-found: error
       - name: 分类月预算网页与命令行端到端冒烟
         run: python3 scripts/smoke_category_budgets.py
       - name: 月度分类预算对比 CLI 与网页端到端冒烟

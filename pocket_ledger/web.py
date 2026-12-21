@@ -999,31 +999,36 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                 self.wfile.write(body)
                 return
             if parsed.path == "/api/month-category-comparison":
-                query = parse_qs(parsed.query)
+                query = parse_qs(parsed.query, keep_blank_values=True)
                 try:
                     comparison_month = _month(query.get("month", [None])[0])
                     base_month = _month(
                         query.get("base_month", [None])[0]
                     ) if query.get("base_month") else None
-                    self._send_json(compare_months(ledger, comparison_month, base_month))
+                    self._send_json(compare_months(
+                        ledger, comparison_month, base_month,
+                        currency=query.get("currency", ["CNY"])[0],
+                    ))
                 except (ValueError, OverflowError) as error:
                     self._send_json({"error": str(error)}, 400)
                 return
             if parsed.path == "/api/month-category-comparison/transactions":
-                query = parse_qs(parsed.query)
+                query = parse_qs(parsed.query, keep_blank_values=True)
                 try:
                     comparison_month = _month(query.get("month", [None])[0])
                     base_month = _month(query.get("base_month", [None])[0])
                     category = query.get("category", [""])[0]
+                    currency = query.get("currency", ["CNY"])[0]
                     self._send_json({
                         "month": comparison_month,
                         "base_month": base_month,
                         "category": category.strip(),
+                        "currency": currency.strip().upper(),
                         "comparison_transactions": category_transactions(
-                            ledger, comparison_month, category
+                            ledger, comparison_month, category, currency=currency,
                         ),
                         "base_transactions": category_transactions(
-                            ledger, base_month, category
+                            ledger, base_month, category, currency=currency,
                         ),
                     })
                 except (ValueError, OverflowError) as error:

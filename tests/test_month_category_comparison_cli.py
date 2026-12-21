@@ -92,6 +92,61 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
             output,
         )
 
+    def test_currency_selection_keeps_totals_refunds_details_and_notes_separate(self):
+        cny = self.ledger.add_transaction(
+            "2026-01-05", "人民币食品", -10000, "食品", note="人民币备注"
+        )
+        self.ledger.register_refund(
+            cny["id"], 2000, date="2026-02-02", description="人民币到账退款"
+        )
+        self.ledger.add_transaction("2026-02-05", "人民币本月", -4000, "食品")
+        usd = self.ledger.add_transaction(
+            "2026-01-06", "美元食品", -3000, "食品", currency="USD", note="美元备注"
+        )
+        usd_refund = self.ledger.register_refund(
+            usd["id"], 500, date="2026-02-03", description="美元到账退款"
+        )
+        self.ledger.add_transaction("2026-02-06", "美元本月", -1200, "食品", currency="USD")
+        self.ledger.add_transaction("2026-02-07", "美元书籍", -700, "阅读", currency="USD")
+
+        default_output = self.run_cli("--months", "2026-01", "2026-02", "--category", "食品")
+        usd_output = self.run_cli(
+            "--months", "2026-01", "2026-02", "--category", "食品", "--currency", " usd "
+        )
+
+        self.assertIn("币种：CNY", default_output)
+        self.assertIn("总计 | 80.00 元 | 40.00 元 | 减少 40.00 元 | 下降 50.0%", default_output)
+        self.assertIn("备注：人民币备注", default_output)
+        self.assertIn("人民币到账退款", default_output)
+        self.assertNotIn("美元", default_output)
+        self.assertNotIn("阅读 |", default_output)
+        self.assertIn("币种：USD", usd_output)
+        self.assertIn("总计 | 25.00 USD | 19.00 USD | 减少 6.00 USD | 下降 24.0%", usd_output)
+        self.assertIn("食品 | 25.00 USD | 12.00 USD | 减少 13.00 USD | 下降 52.0%", usd_output)
+        self.assertIn("阅读 | 0.00 USD | 7.00 USD | 增加 7.00 USD | 新增支出", usd_output)
+        self.assertIn("2026-01（基准月）｜分类净支出 25.00 USD", usd_output)
+        self.assertIn("2026-02（对比月）｜分类净支出 12.00 USD", usd_output)
+        self.assertIn("原支出 30.00 USD｜退款抵扣 5.00 USD｜分类净贡献 25.00 USD", usd_output)
+        self.assertIn(f"关联到账退款抵扣 #{usd_refund['id']}｜2026-02-03｜美元到账退款｜5.00 USD", usd_output)
+        self.assertIn("备注：美元备注", usd_output)
+        self.assertNotIn("人民币", usd_output)
+        self.assertNotIn(" 元", usd_output)
+
+    def test_currency_without_matching_transactions_has_zero_totals_and_no_details(self):
+        self.ledger.add_transaction("2026-01-05", "人民币食品", -10000, "食品")
+
+        output = self.run_cli(
+            "--months", "2026-01", "2026-02", "--category", "食品", "--currency", "USD"
+        )
+
+        self.assertIn("总计 | 0.00 USD | 0.00 USD | 无变化 | 无变化", output)
+        self.assertIn("所选月份均无净分类支出。", output)
+        self.assertIn("2026-01（基准月）｜分类净支出 0.00 USD", output)
+        self.assertIn("2026-02（对比月）｜分类净支出 0.00 USD", output)
+        self.assertEqual(output.count("无分类交易"), 2)
+        self.assertNotIn("人民币食品", output)
+        self.assertNotIn(" 元", output)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -49,24 +49,25 @@ def _refund_allocation_argument(value):
     return {"category": category, "amount_cents": int(amount * 100)}
 
 
-def _money(amount_cents):
+def _money(amount_cents, currency="CNY"):
     """以整数分格式化金额，避免浮点除法造成精度误差。"""
     cents = int(amount_cents)
     sign = "-" if cents < 0 else ""
     cents = abs(cents)
-    return f"{sign}{cents // 100:,}.{cents % 100:02d} 元"
+    unit = "元" if currency == "CNY" else currency
+    return f"{sign}{cents // 100:,}.{cents % 100:02d} {unit}"
 
 
 def _currency_money(amount_cents, currency):
     return f"{currency} {_money(amount_cents).removesuffix(' 元')}"
 
 
-def _comparison_delta(amount_cents):
+def _comparison_delta(amount_cents, currency="CNY"):
     amount_cents = int(amount_cents)
     if amount_cents > 0:
-        return f"增加 {_money(amount_cents)}"
+        return f"增加 {_money(amount_cents, currency)}"
     if amount_cents < 0:
-        return f"减少 {_money(-amount_cents)}"
+        return f"减少 {_money(-amount_cents, currency)}"
     return "无变化"
 
 
@@ -385,6 +386,10 @@ def add_recurring_commands(commands):
     )
     compare_months_tx.add_argument(
         "--category", metavar="分类", help="展开该分类两个月的账目，显示日期、金额及关联退款",
+    )
+    compare_months_tx.add_argument(
+        "--currency", default="CNY", metavar="币种",
+        help="仅比较该币种，默认 CNY；不同币种不合计、不换汇",
     )
     _db_option(compare_months_tx)
 
@@ -1336,11 +1341,14 @@ def run_recurring_command(args, db_path: str | Path) -> int:
 
             transaction_ledger = TransactionLedger(db_path)
             comparison = compare_months(
-                transaction_ledger, comparison_month, base_month=previous_month
+                transaction_ledger, comparison_month, base_month=previous_month,
+                currency=args.currency,
             )
+            currency = comparison["currency"]
             previous_total = int(comparison["base_total_cents"])
             comparison_total = int(comparison["total_cents"])
             print(f"月度分类净支出对比（按原消费月份）：{previous_month} → {comparison_month}")
+            print(f"币种：{currency}；不同币种不合计、不换汇。")
             print("分类按净支出差额降序排列，增加优先；差额为对比月减基准月。")
 
             headers = (
@@ -1351,8 +1359,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
             print(" | ".join("-" * len(header) for header in headers))
             print(
                 " | ".join((
-                    "总计", _money(previous_total), _money(comparison_total),
-                    _comparison_delta(comparison_total - previous_total),
+                    "总计", _money(previous_total, currency), _money(comparison_total, currency),
+                    _comparison_delta(comparison_total - previous_total, currency),
                     _comparison_change(previous_total, comparison_total),
                 ))
             )
@@ -1374,8 +1382,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     continue
                 print(
                     " | ".join((
-                        category, _money(previous_amount), _money(comparison_amount),
-                        _comparison_delta(comparison_amount - previous_amount),
+                        category, _money(previous_amount, currency), _money(comparison_amount, currency),
+                        _comparison_delta(comparison_amount - previous_amount, currency),
                         _comparison_change(previous_amount, comparison_amount),
                     ))
                 )
@@ -1387,25 +1395,28 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                     (comparison_month, "对比月"),
                 ):
                     details = category_transactions(
-                        transaction_ledger, selected_month, args.category
+                        transaction_ledger, selected_month, args.category,
+                        currency=currency,
                     )
                     month_total = sum(int(item["amount_cents"]) for item in details)
                     print(
-                        f"{selected_month}（{month_label}）｜分类净支出 {_money(month_total)}"
+                        f"{selected_month}（{month_label}）｜分类净支出 {_money(month_total, currency)}"
                     )
                     if not details:
                         print("  无分类交易")
                     for item in details:
                         print(
                             f"  交易 #{item['id']}｜{item['date']}｜{item['description']}｜"
-                            f"原支出 {_money(item['gross_expense_cents'])}｜"
-                            f"退款抵扣 {_money(item['refund_cents'])}｜"
-                            f"分类净贡献 {_money(item['amount_cents'])}"
+                            f"原支出 {_money(item['gross_expense_cents'], currency)}｜"
+                            f"退款抵扣 {_money(item['refund_cents'], currency)}｜"
+                            f"分类净贡献 {_money(item['amount_cents'], currency)}"
                         )
+                        if item["note"]:
+                            print(f"    备注：{item['note']}")
                         for refund in item["refunds"]:
                             print(
                                 f"    关联到账退款抵扣 #{refund['id']}｜{refund['date']}｜"
-                                f"{refund['description']}｜{_money(refund['amount_cents'])}"
+                                f"{refund['description']}｜{_money(refund['amount_cents'], currency)}"
                             )
 
             month_statuses = []

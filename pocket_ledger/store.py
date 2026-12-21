@@ -65,6 +65,13 @@ def _month(value: str) -> str:
     return value
 
 
+def _currency(value: str) -> str:
+    currency = value.strip().upper() if isinstance(value, str) else ""
+    if not currency:
+        raise ValueError("币种不能为空")
+    return currency
+
+
 def _parse_date(value: str) -> str:
     value = value.strip()
     if not value:
@@ -232,12 +239,14 @@ class Ledger:
                 "id": row["id"],
                 "date": row["date"],
                 "description": row["description"],
+                "note": row["note"],
                 "category": row["category"],
+                "currency": row["currency"],
                 "kind": row["kind"],
                 "amount_cents": abs(row["amount_cents"]),
             }
             for row in db.execute(
-                "SELECT id, date, description, category, kind, amount_cents FROM transactions"
+                "SELECT id, date, description, note, category, currency, kind, amount_cents FROM transactions"
             )
         ]
         links = [
@@ -1339,8 +1348,11 @@ class Ledger:
             if not self._set_categories(db, (transaction_id,), category):
                 raise ValueError(f"找不到交易：{transaction_id}")
 
-    def summary(self, month: str) -> dict[str, object]:
+    def summary(self, month: str, *, currency: str | None = None) -> dict[str, object]:
+        """汇总月份收支；指定币种时只统计该币种，不指定时保持原有口径。"""
         month = _month(month)
+        if currency is not None:
+            currency = _currency(currency)
         with self._connection() as db:
             transactions, links = self._refund_state(db)
             split_rows = db.execute(
@@ -1355,6 +1367,24 @@ class Ledger:
                 "ORDER BY position, id",
             ).fetchall()
             allocation_data = [dict(row) for row in allocation_rows]
+            if currency is not None:
+                transactions = [
+                    item for item in transactions if item["currency"] == currency
+                ]
+                transaction_ids = {str(item["id"]) for item in transactions}
+                links = [
+                    item for item in links
+                    if str(item["refund_id"]) in transaction_ids
+                    and str(item["expense_id"]) in transaction_ids
+                ]
+                split_data = [
+                    item for item in split_data
+                    if str(item["transaction_id"]) in transaction_ids
+                ]
+                allocation_data = [
+                    item for item in allocation_data
+                    if str(item["refund_id"]) in transaction_ids
+                ]
             month_transactions = [item for item in transactions if str(item["date"])[:7] == month]
             ordinary_income_by_category: dict[str, int] = {}
             for item in month_transactions:

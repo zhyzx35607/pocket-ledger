@@ -15,13 +15,14 @@
   </header>
   <main>
     <section class="intro">
-      <div><p class="eyebrow">按原消费月份归集</p><h1>月度分类对比</h1><p class="subtitle">比较两个月各分类的净支出差额，增加项优先；点击分类查看两月账目及关联退款。</p></div>
+      <div><p class="eyebrow">按原消费月份归集</p><h1>月度分类对比</h1><p class="subtitle">按币种比较两个月各分类的净支出差额，增加项优先；点击分类查看两月账目及关联退款。</p></div>
     </section>
     <section class="panel" aria-labelledby="filtersTitle">
-      <h2 id="filtersTitle">选择对比月份</h2>
+      <h2 id="filtersTitle">选择对比月份与币种</h2>
       <form id="comparisonForm">
         <label>基准月份<input id="baseMonth" name="base_month" type="month" value="__BASE_MONTH__" required></label>
         <label>对比月份<input id="comparisonMonth" name="month" type="month" value="__COMPARISON_MONTH__" required></label>
+        <label>币种<select id="currency" name="currency" required><option value="CNY">CNY · 人民币</option></select></label>
         <button id="compareButton" type="submit">比较月份</button>
       </form>
       <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -34,7 +35,7 @@
     <section class="panel" aria-labelledby="comparisonTitle">
       <div class="section-heading"><h2 id="comparisonTitle">分类净支出差额</h2><p>按净支出差额降序排列，增加优先</p></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>分类</th><th class="amount">基准月（元）</th><th class="amount">对比月（元）</th><th class="amount">净支出差额（元）</th><th class="amount">变化比例</th></tr></thead>
+        <thead><tr><th>分类</th><th id="baseAmountHeader" class="amount">基准月（CNY）</th><th id="comparisonAmountHeader" class="amount">对比月（CNY）</th><th id="deltaAmountHeader" class="amount">净支出差额（CNY）</th><th class="amount">变化比例</th></tr></thead>
         <tbody id="comparisonResults"></tbody>
       </table></div>
     </section>

@@ -283,18 +283,18 @@ CLI 和网页在确认时都会重新核对预览。若预览后匹配范围内�
 
 ## 按月对比分类净支出
 
-网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”和“对比月份”后点击“开始对比”；默认选择上月和本月。基准月是比较参照，差额等于对比月净支出减去基准月净支出；差额为正表示净支出增加。结果表按净支出差额从高到低排列，增加项优先。变化率以基准月净支出为基数；某行基准月为零时不计算增长百分比，网页显示“—”。点击分类可查看两个所选月份内该分类的账目，再点击交易进入现有详情页核对记录。
+网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”“对比月份”和“币种”后点击“比较月份”；默认选择上月、本月和 CNY，可切换为账本中的 USD 等币种。每次只比较所选币种，不同币种不合计，也不进行汇率换算。基准月是比较参照，差额等于对比月净支出减去基准月净支出；差额为正表示净支出增加。结果表按净支出差额从高到低排列，增加项优先。变化率以基准月净支出为基数；某行基准月为零时不计算增长百分比，网页显示“—”。点击分类可查看两个所选月份内该分类的同币种账目，再点击交易进入现有详情页核对记录。
 
 分类净支出按原消费月份统计：原始支出减去已到账且关联原消费的退款；即使退款次月到账，也归回原消费月份和分类抵扣，待退款不抵扣。拆分交易按拆分分类计入，拆分退款按分类分配抵扣；未指定分类的支出归入“未分类”。页面和命令行均列出两个月有净支出的分类，只有一侧有支出的分类仍会显示，另一侧金额为零。展开分类会分别列出两月的原始支出、退款及实际消费，退款明细保留实际到账日期，并可点击编号进入交易详情；某一侧无账目时会明确显示暂无交易。两个月都没有分类消费时，页面显示空结果，CLI 显示零额总计并说明所选月份无净分类支出；空账本会明确提示暂无交易记录。页面和命令均只读账本。
 
-命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
+命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。默认只比较 CNY，可用 `--currency USD` 切换币种，汇总和分类明细始终使用同一币种。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
 
 下面在临时账本中录入四笔虚构支出，比较 2025 年 11 月和 12 月。金额为负数表示支出：
 
 ```bash
 demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度对比-XXXXXX.sqlite3")"
 pocket-ledger transaction add --date 2025-11-15 --description "午餐" \
-  --amount -800 --category 餐饮 --db "$demo_db"
+  --amount -800 --category 餐饮 --note "虚构示例：月度餐费" --db "$demo_db"
 pocket-ledger transaction add --date 2025-11-18 --description "地铁" \
   --amount -120 --category 交通 --db "$demo_db"
 pocket-ledger transaction add --date 2025-12-08 --description "午餐" \
@@ -308,16 +308,57 @@ pocket-ledger transaction compare-months --months 2025-11 2025-12 --db "$demo_db
 
 ```text
 月度分类净支出对比（按原消费月份）：2025-11 → 2025-12
+币种：CNY；不同币种不合计、不换汇。
 分类按净支出差额降序排列，增加优先；差额为对比月减基准月。
 分类 | 2025-11（基准） | 2025-12（对比） | 净支出差额（对比-基准） | 变化率（相对基准月）
--- | ----------- | ----------- | --------- | ----------
+-- | ----------- | ----------- | ------------ | ----------
 总计 | 920.00 元 | 850.00 元 | 减少 70.00 元 | 下降 7.6%
 购物 | 0.00 元 | 250.00 元 | 增加 250.00 元 | 新增支出
-餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
 交通 | 120.00 元 | 0.00 元 | 减少 120.00 元 | 下降 100.0%
+餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
 月份状态：2025-11 已结束；2025-12 已结束。
-口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
+口径：已到账退款按原消费月份抵扣一次，待退款不抵扣实际支出；拆分交易按拆分分类计入。本命令不提供趋势或商户统计。此命令只读，不修改账本。
 ```
+
+加上 `--category` 可在比较结果后展开该分类两个月的逐笔账目，包含源支出编号、原支出、退款抵扣、分类净贡献，以及关联退款的编号和实际到账日期。交易已有的 `note` 备注也会显示，不会被展开操作修改。可把输出中的源支出编号传给 `transaction detail`，核对原始交易和退款关联；下面的演示账本中，第一笔支出编号为 1：
+
+```bash
+pocket-ledger transaction compare-months --months 2025-11 2025-12 \
+  --category 餐饮 --db "$demo_db"
+pocket-ledger transaction detail 1 --db "$demo_db"
+```
+
+再录入两笔虚构的 USD 餐饮支出，分别核对两种币种。CNY 总额仍为 920.00 → 850.00 元；USD 总额独立为 12.34 → 5.67 USD，减少 6.67 USD，不会叠加到人民币金额中：
+
+```bash
+pocket-ledger transaction add --date 2025-11-20 --description "美元午餐" \
+  --amount -12.34 --category 餐饮 --currency USD --db "$demo_db"
+pocket-ledger transaction add --date 2025-12-20 --description "美元午餐" \
+  --amount -5.67 --category 餐饮 --currency USD --db "$demo_db"
+pocket-ledger transaction compare-months --months 2025-11 2025-12 \
+  --currency CNY --db "$demo_db"
+pocket-ledger transaction compare-months --months 2025-11 2025-12 \
+  --currency USD --category 餐饮 --db "$demo_db"
+```
+
+网页选择月份和币种并开始对比后，点击“餐饮”即可展开相同两个月的同币种账目及已有备注；点击源支出或退款编号会打开对应的 `/transactions/{编号}` 详情页。若以 API 核对同一演示账本，先在一个终端运行 `pocket-ledger serve --db "$demo_db"`，再在另一个终端请求：
+
+```bash
+curl 'http://127.0.0.1:8000/api/month-category-comparison?base_month=2025-11&month=2025-12'
+curl --get 'http://127.0.0.1:8000/api/month-category-comparison/transactions' \
+  --data-urlencode 'base_month=2025-11' \
+  --data-urlencode 'month=2025-12' \
+  --data-urlencode 'category=餐饮'
+curl 'http://127.0.0.1:8000/api/month-category-comparison?base_month=2025-11&month=2025-12&currency=USD'
+curl --get 'http://127.0.0.1:8000/api/month-category-comparison/transactions' \
+  --data-urlencode 'base_month=2025-11' \
+  --data-urlencode 'month=2025-12' \
+  --data-urlencode 'category=餐饮' \
+  --data-urlencode 'currency=USD'
+curl 'http://127.0.0.1:8000/api/transactions/1'
+```
+
+比较 API 的 `base_month` 是基准月、`month` 是对比月；汇总与分类明细 API 都接受 `currency=USD`，省略时默认 CNY，响应中的 `currency` 标明本次币种，汇总响应的 `currencies` 列出账本可选币种。金额和差额字段均为该币种的整数分，不换汇、不跨币种相加。明细 API 分别在 `base_transactions` 与 `comparison_transactions` 中返回两月账目，`id` 是源支出编号，`note` 是已有备注，`refunds[].id` 是关联退款编号，`gross_expense_cents`、`refund_cents`、`amount_cents` 分别表示原支出、退款抵扣和净贡献（例如 CNY 的 `80000` 分即 800 元）。将任一返回编号代入 `/api/transactions/{编号}` 可读取真实交易详情，网页路径为 `/transactions/{编号}`，CLI 则使用 `pocket-ledger transaction detail 编号 --db "$demo_db"`。
 
 也可以按日常账目记录收入和开销，再查看两个月的分类净支出变化。下面的工资用正数记录，支出用负数记录；金额为虚构示例，工资不计入分类净支出：
 
@@ -373,6 +414,14 @@ PATH="$ledger_ci_venv/bin:$PATH" \
 ```bash
 "$ledger_ci_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
 ```
+
+月差异分类明细的回归恢复验收可运行下列专用冒烟脚本；需先安装上述 `browser-smoke` 依赖和 Chromium，或直接使用前面创建的临时虚拟环境解释器：
+
+```bash
+python3 scripts/smoke_month_difference_recovery.py
+```
+
+脚本只在临时账本中录入合成数据，通过正式 CLI、API 和真实 Chromium 浏览器分别核对 CNY / USD 汇总及分类明细、拆分与跨月退款、已有备注、空月份和只读行为，不读取或改写日常账本。完成后会输出 CLI 记录、API 快照和合成数据页面截图的保存目录；可用 `--evidence-dir 路径` 指定证据目录，截图不包含日常账本数据。
 
 ## 分类月预算
 
