@@ -214,8 +214,8 @@ def _check_cli(cli: Path, db_path: Path) -> dict[str, str]:
     )
     for expected in (
         "币种：USD；不同币种不合计、不换汇。",
-        "总计 | USD 12.34 | USD 5.67",
-        "餐饮 | USD 12.34 | USD 5.67",
+        "总计 | 12.34 USD | 5.67 USD | 减少 6.67 USD | 下降 54.1%",
+        "餐饮 | 12.34 USD | 5.67 USD | 减少 6.67 USD | 下降 54.1%",
     ):
         require(expected in usd_summary, f"CLI USD 月差异输出缺少 {expected!r}：\n{usd_summary}")
     require("杂货" not in usd_summary, f"CLI USD 汇总混入 CNY 分类：\n{usd_summary}")
@@ -247,12 +247,12 @@ def _check_cli(cli: Path, db_path: Path) -> dict[str, str]:
         "--currency", "USD", "--category", "餐饮",
     )
     for expected in (
-        f"{BASE_MONTH}（基准月）｜分类净支出 USD 12.34",
-        f"{COMPARISON_MONTH}（对比月）｜分类净支出 USD 5.67",
+        f"{BASE_MONTH}（基准月）｜分类净支出 12.34 USD",
+        f"{COMPARISON_MONTH}（对比月）｜分类净支出 5.67 USD",
         "美元基准月餐饮",
-        "原支出 USD 12.34",
+        "原支出 12.34 USD",
         "美元对比月餐饮",
-        "原支出 USD 5.67",
+        "原支出 5.67 USD",
     ):
         require(expected in usd_food_detail, f"CLI USD 餐饮明细缺少 {expected!r}：\n{usd_food_detail}")
     require("拆分月度消费" not in usd_food_detail, f"CLI USD 明细混入 CNY 交易：\n{usd_food_detail}")
@@ -325,7 +325,7 @@ def _check_api(url: str) -> dict[str, Any]:
         actual = (item["base_cents"], item["current_cents"], item["delta_cents"])
         require(actual == expected, f"API {category} 金额错误：{actual}，预期 {expected}")
     require(
-        [item["category"] for item in comparison["categories"]]
+        [item["category"] for item in cny_comparison["categories"]]
         == ["未分类", "餐饮", "杂货"],
         "API 分类未按净支出差额降序排列",
     )
@@ -545,26 +545,26 @@ def _check_browser(url: str, evidence_dir: Path) -> None:
             page.locator("#baseMonth").fill(BASE_MONTH)
             page.locator("#comparisonMonth").fill(COMPARISON_MONTH)
             page.locator("#compareButton").click()
-            expect(page.locator("#baseTotal")).to_have_text("¥992.34")
-            expect(page.locator("#comparisonTotal")).to_have_text("¥685.67")
+            expect(page.locator("#currency")).to_have_value("CNY")
+            expect(page.locator("#baseTotal")).to_have_text("¥980.00")
+            expect(page.locator("#comparisonTotal")).to_have_text("¥680.00")
             rows = page.locator("#comparisonResults [data-category]")
             expect(rows).to_have_count(3)
             expect(rows.nth(0).locator("td").nth(0)).to_have_text("未分类")
             expect(rows.nth(1).locator("td").nth(0)).to_have_text("餐饮")
-            expect(rows.nth(1).locator("td").nth(1)).to_have_text("732.34")
-            expect(rows.nth(1).locator("td").nth(2)).to_have_text("605.67")
-            expect(rows.nth(1).locator("td").nth(3)).to_have_text("−¥126.67")
+            expect(rows.nth(1).locator("td").nth(1)).to_have_text("720.00")
+            expect(rows.nth(1).locator("td").nth(2)).to_have_text("600.00")
+            expect(rows.nth(1).locator("td").nth(3)).to_have_text("−¥120.00")
             expect(rows.nth(2).locator("td").nth(0)).to_have_text("杂货")
             expect(page.locator("#comparisonResults")).not_to_contain_text("工资收入")
-            page.screenshot(path=str(evidence_dir / "browser-summary.png"), full_page=True)
+            page.screenshot(path=str(evidence_dir / "browser-summary-cny.png"), full_page=True)
 
             page.locator('[data-category="餐饮"]').click()
             food_detail = page.locator("#categoryTransactions")
             expect(food_detail).to_contain_text("拆分月度消费")
             expect(food_detail).to_contain_text("跨月拆分退款")
-            expect(food_detail).to_contain_text("美元基准月餐饮")
             expect(food_detail).to_contain_text("对比月餐饮消费")
-            expect(food_detail).to_contain_text("美元对比月餐饮")
+            expect(food_detail).not_to_contain_text("美元")
             sections = food_detail.locator(".month-transactions")
             expect(sections).to_have_count(2)
             base_section = sections.nth(0)
@@ -573,24 +573,59 @@ def _check_browser(url: str, evidence_dir: Path) -> None:
             expect(comparison_section.locator("h3")).to_have_text(COMPARISON_MONTH)
 
             base_expenses = base_section.locator("tbody tr:not(.refund-row)")
-            expect(base_expenses).to_have_count(2)
+            expect(base_expenses).to_have_count(1)
             split_expense = base_expenses.filter(has_text="拆分月度消费")
             expect(split_expense.locator("td").nth(3)).to_have_text("800.00")
             expect(split_expense.locator("td").nth(4)).to_have_text("80.00")
             expect(split_expense.locator("td").nth(5)).to_have_text("720.00")
-            usd_base_expense = base_expenses.filter(has_text="美元基准月餐饮")
-            expect(usd_base_expense.locator("td").nth(3)).to_have_text("12.34")
-            expect(usd_base_expense.locator("td").nth(5)).to_have_text("12.34")
             expect(base_section.locator("tbody tr.refund-row td").nth(1)).to_have_text("2025-01-01")
 
             comparison_expenses = comparison_section.locator("tbody tr:not(.refund-row)")
-            expect(comparison_expenses).to_have_count(2)
+            expect(comparison_expenses).to_have_count(1)
             cny_comparison_expense = comparison_expenses.filter(has_text="对比月餐饮消费")
             expect(cny_comparison_expense.locator("td").nth(3)).to_have_text("600.00")
-            usd_comparison_expense = comparison_expenses.filter(has_text="美元对比月餐饮")
-            expect(usd_comparison_expense.locator("td").nth(3)).to_have_text("5.67")
             expect(comparison_section.locator("tbody tr.refund-row")).to_have_count(0)
-            page.screenshot(path=str(evidence_dir / "browser-food-detail.png"), full_page=True)
+            page.screenshot(path=str(evidence_dir / "browser-food-detail-cny.png"), full_page=True)
+
+            page.locator('[data-category="杂货"]').click()
+            grocery_detail = page.locator("#categoryTransactions")
+            grocery_sections = grocery_detail.locator(".month-transactions")
+            expect(grocery_sections).to_have_count(2)
+            expect(grocery_sections.nth(0).locator("tbody tr:not(.refund-row)")).to_have_count(1)
+            expect(grocery_sections.nth(0)).to_contain_text("拆分月度消费")
+            expect(grocery_sections.nth(1)).to_contain_text("该月此分类暂无交易")
+            expect(grocery_sections.nth(1).locator("tbody tr")).to_have_count(0)
+            page.screenshot(
+                path=str(evidence_dir / "browser-one-sided-empty-category.png"), full_page=True
+            )
+
+            page.locator("#currency").select_option("USD")
+            expect(page.locator("#baseTotal")).to_have_text("USD 12.34")
+            expect(page.locator("#comparisonTotal")).to_have_text("USD 5.67")
+            expect(page.locator("#totalDelta")).to_have_text("−USD 6.67")
+            usd_rows = page.locator("#comparisonResults [data-category]")
+            expect(usd_rows).to_have_count(1)
+            expect(usd_rows.nth(0).locator("td").nth(0)).to_have_text("餐饮")
+            expect(usd_rows.nth(0).locator("td").nth(1)).to_have_text("USD 12.34")
+            expect(usd_rows.nth(0).locator("td").nth(2)).to_have_text("USD 5.67")
+            expect(usd_rows.nth(0).locator("td").nth(3)).to_have_text("−USD 6.67")
+            page.screenshot(path=str(evidence_dir / "browser-summary-usd.png"), full_page=True)
+
+            usd_rows.nth(0).click()
+            usd_detail = page.locator("#categoryTransactions")
+            expect(usd_detail).to_contain_text("美元基准月餐饮")
+            expect(usd_detail).to_contain_text("美元对比月餐饮")
+            expect(usd_detail).not_to_contain_text("拆分月度消费")
+            usd_sections = usd_detail.locator(".month-transactions")
+            expect(usd_sections).to_have_count(2)
+            usd_base_expenses = usd_sections.nth(0).locator("tbody tr:not(.refund-row)")
+            expect(usd_base_expenses).to_have_count(1)
+            expect(usd_base_expenses.nth(0).locator("td").nth(3)).to_have_text("USD 12.34")
+            expect(usd_base_expenses.nth(0).locator("td").nth(5)).to_have_text("USD 12.34")
+            usd_comparison_expenses = usd_sections.nth(1).locator("tbody tr:not(.refund-row)")
+            expect(usd_comparison_expenses).to_have_count(1)
+            expect(usd_comparison_expenses.nth(0).locator("td").nth(3)).to_have_text("USD 5.67")
+            page.screenshot(path=str(evidence_dir / "browser-food-detail-usd.png"), full_page=True)
             require(not browser_errors, "浏览器检测到错误：\n" + "\n".join(browser_errors))
         finally:
             browser.close()
@@ -660,7 +695,7 @@ def main() -> None:
         "数据库快照未能完成",
     )
     screenshots = sorted(evidence_dir.glob("browser-*.png"))
-    require(len(screenshots) == 3, f"浏览器关键页面截图数量错误：{screenshots}")
+    require(len(screenshots) == 6, f"浏览器关键页面截图数量错误：{screenshots}")
     print(
         "月差异恢复冒烟通过：CLI/API/浏览器汇总与分类明细、跨月退款、"
         "空月份和只读行为均正确。"
