@@ -172,6 +172,13 @@ jobs:
           PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
             "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_ledger_recurring_charges.py
+      - name: 疑似重复交易 CLI 与网页端到端冒烟
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" \
+          POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \
+            "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_ledger_duplicate_review.py
       - name: 固定收支生成与预算持久化端到端冒烟
         run: |
           POCKET_LEDGER_CLI="${TMPDIR:-/tmp}/venv/bin/pocket-ledger" \

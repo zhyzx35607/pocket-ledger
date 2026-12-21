@@ -35,6 +35,7 @@ from .savings_goals import SavingsGoalStore
 from .annual_tax_summary import build_annual_summary, export_annual_csv
 from .merchant_summary import list_merchants, merchant_detail
 from .merchant_summary.ui import render_merchant_detail, render_merchant_list
+from .duplicate_review import find_duplicate_candidates
 from . import receipt_attachments
 from .month_category_comparison.service import category_transactions, compare_months
 from .recurring_charges import recurring_charges_report
@@ -115,6 +116,49 @@ form{{display:flex;align-items:end;gap:12px;flex-wrap:wrap}}label{{display:grid;
 <section><form id="recurring-charges-filters" action="/recurring-charges" method="get"><label>汇总月份<input id="recurring-charges-month" type="month" name="month" value="{month}" required></label><button>查看汇总</button></form><p class="muted" id="recurring-charges-readonly">本页提供只读分析，重复扣款候选需人工核对。</p><p class="muted" id="recurring-charges-scope">{escape(str(report["scope"]))}</p></section>
 <section><h2>{month} 实际扣款</h2><div id="recurring-charges-totals">{totals}</div></section>
 <section><h2>历史重复扣款候选</h2><div id="recurring-charges-candidates">{listing}</div></section>
+</main></body></html>'''
+
+
+def _render_duplicate_review_report(candidates: list[dict[str, object]]) -> str:
+    """并列展示交易去重候选，供用户人工核对。"""
+    groups = []
+    for candidate in candidates:
+        group_date = escape(str(candidate["date"]))
+        merchant_value = str(candidate["description"]).strip()
+        merchant = escape(merchant_value)
+        currency = str(candidate["currency"])
+        amount = _recurring_currency_amount(candidate["amount_cents"], currency)
+        records = []
+        for transaction in candidate["transactions"]:
+            transaction_id = int(transaction["id"])
+            source_name = escape(str(transaction.get("source_name") or "—"))
+            note = escape(str(transaction.get("note") or "—"))
+            description = escape(str(transaction.get("description") or merchant_value))
+            records.append(
+                f'<article class="duplicate-record"><h4><a href="/transactions/{transaction_id}">'
+                f'交易 #{transaction_id} 详情</a></h4><dl><dt>摘要</dt><dd>{description}</dd>'
+                f'<dt>来源文件</dt><dd>{source_name}</dd><dt>备注</dt><dd>{note}</dd></dl></article>'
+            )
+        groups.append(
+            f'<article class="duplicate-candidate"><h3>{group_date} · {merchant}</h3>'
+            f'<p class="duplicate-key">币种与金额：{amount}</p>'
+            f'<div class="duplicate-records" aria-label="候选交易并列比较">{"".join(records)}</div></article>'
+        )
+    listing = "".join(groups) or (
+        '<p class="muted" id="duplicate-review-empty">目前没有重复交易候选。</p>'
+    )
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>重复交易人工核对 · 口袋账本</title><style>
+:root{{--ink:#192923;--muted:#718078;--paper:#f5f6f1;--line:#e5e9e2;--green:#226c4b}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}
+header{{background:#173a2c;color:white;padding:18px max(18px,calc((100% - 1040px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}}header h1{{font-size:22px;margin:0}}header a{{color:white}}
+main{{max-width:1040px;margin:24px auto;padding:0 18px 48px}}section{{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}}h2{{font-size:19px;margin:0 0 12px}}h3{{font-size:17px;margin:0}}h4{{font-size:15px;margin:0}}a{{color:var(--green)}}.muted{{color:var(--muted)}}
+.duplicate-candidate{{border-top:1px solid var(--line);padding:18px 0}}.duplicate-candidate:first-child{{border-top:0}}.duplicate-key{{color:var(--muted);margin:4px 0 12px}}.duplicate-records{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}}.duplicate-record{{min-width:0;border:1px solid var(--line);border-radius:9px;padding:14px}}dl{{display:grid;grid-template-columns:78px minmax(0,1fr);gap:6px 10px;margin:10px 0 0;font-size:14px}}dt{{color:var(--muted)}}dd{{margin:0;overflow-wrap:anywhere}}
+@media(max-width:600px){{header{{align-items:start}}header h1{{font-size:20px}}section{{padding:16px}}}}
+</style></head><body><header><h1>重复交易人工核对</h1><a href="/">返回账本</a></header><main>
+<section><p id="duplicate-review-readonly">以下记录只是按相同日期、商家、币种和金额筛出的候选，尚未确认是重复交易；请人工核对。</p><p>本页为只读报告，不会自动删除交易，也不会修改统计。</p></section>
+<section aria-labelledby="duplicate-review-heading"><h2 id="duplicate-review-heading">待核对候选（{len(candidates)} 组）</h2><div id="duplicate-review-candidates">{listing}</div></section>
 </main></body></html>'''
 
 
@@ -379,7 +423,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a id="recurring-charges-link" class="local" href="/recurring-charges" style="color:white;text-decoration:none;margin-right:8px">月度重复扣款</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a id="duplicate-review-link" class="local" href="/duplicate-review" style="color:white;text-decoration:none;margin-right:8px">重复交易核对</a><a id="recurring-charges-link" class="local" href="/recurring-charges" style="color:white;text-decoration:none;margin-right:8px">月度重复扣款</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
@@ -1003,6 +1047,9 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if parsed.path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
+                return
+            if parsed.path == "/duplicate-review":
+                self._send_html(_render_duplicate_review_report(find_duplicate_candidates(ledger)))
                 return
             if parsed.path in ("/recurring-charges", "/api/recurring-charges"):
                 query = parse_qs(parsed.query)
