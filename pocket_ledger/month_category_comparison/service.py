@@ -24,44 +24,12 @@ def _single_currency(currencies: set[str], scope: str) -> str | None:
     return next(iter(currencies), None)
 
 
-def compare_months(
-    ledger: Ledger, month: str, base_month: str | None = None
-) -> dict[str, Any]:
-    """比较指定月份和基准月份的净支出，金额单位为整数分。
-
-    ``month`` 是对比月，``base_month`` 是基准月。省略基准月时使用
-    对比月的上一个自然月。分类按净支出差额降序排列，增加的分类优先。
-    所选月份的源支出及其已到账关联退款必须使用同一币种，全额退款的支出也参与币种检查。
-    """
-    month = _month(month)
-    base_month = (
-        _month(base_month) if base_month is not None else _previous_month(month)
-    )
-    with ledger._connection() as db:
-        currencies = {
-            str(row["currency"])
-            for row in db.execute(
-                """WITH expenses AS (
-                       SELECT id, currency FROM transactions
-                       WHERE kind = 'expense' AND (date LIKE ? OR date LIKE ?)
-                   )
-                   SELECT currency FROM expenses
-                   UNION
-                   SELECT refund.currency FROM expenses
-                   JOIN refund_links link ON link.expense_id = expenses.id
-                   JOIN transactions refund ON refund.id = link.refund_id
-                   WHERE refund.kind = 'refund'""",
-                (month + "-%", base_month + "-%"),
-            )
-        }
-    currency = _single_currency(currencies, "所选月份的支出")
-    summary = ledger.summary(month)
-    base_summary = ledger.summary(base_month)
-    current_total_cents = int(summary["consumption"]["net_expense_cents"])
-    base_total_cents = int(base_summary["consumption"]["net_expense_cents"])
+def _comparison_categories(
+    current_summary: dict[str, Any], base_summary: dict[str, Any]
+) -> list[dict[str, Any]]:
     current_by_category = {
         str(item["category"]): int(item["net_expense_cents"])
-        for item in summary["categories"]
+        for item in current_summary["categories"]
     }
     base_by_category = {
         str(item["category"]): int(item["net_expense_cents"])
@@ -86,25 +54,167 @@ def compare_months(
             }
         )
     categories.sort(key=lambda item: (-item["delta_cents"], item["category"]))
-    today = date.today().isoformat()
+    return categories
 
-    return {
+
+def _currency_summary(
+    transactions: list[dict[str, Any]],
+    links: list[dict[str, Any]],
+    splits: list[dict[str, Any]],
+    allocations: list[dict[str, Any]],
+    month: str,
+    currency: str,
+) -> dict[str, Any]:
+    currency_transactions = [
+        item for item in transactions if str(item.get("currency", "")) == currency
+    ]
+    transaction_ids = {str(item["id"]) for item in currency_transactions}
+    currency_links = [
+        link
+        for link in links
+        if str(link["expense_id"]) in transaction_ids
+        and str(link["refund_id"]) in transaction_ids
+    ]
+    expense_ids = {
+        str(item["id"])
+        for item in currency_transactions
+        if item.get("kind") == "expense"
+    }
+    refund_ids = {
+        str(item["id"])
+        for item in currency_transactions
+        if item.get("kind") in ("refund", "refund_pending")
+    }
+    return calculate_summary(
+        currency_transactions,
+        currency_links,
+        month,
+        [split for split in splits if str(split["transaction_id"]) in expense_ids],
+        [allocation for allocation in allocations if str(allocation["refund_id"]) in refund_ids],
+    )
+
+
+def compare_months(
+    ledger: Ledger, month: str, base_month: str | None = None
+) -> dict[str, Any]:
+    """比较指定月份和基准月份的净支出，金额单位为整数分。
+
+    ``month`` 是对比月，``base_month`` 是基准月。省略基准月时使用
+    对比月的上一个自然月。分类按净支出差额降序排列，增加的分类优先。
+    各币种分别计算；退款只抵扣同币种的源支出。
+    """
+    month = _month(month)
+    base_month = (
+        _month(base_month) if base_month is not None else _previous_month(month)
+    )
+    with ledger._connection() as db:
+        currencies = {
+            str(row["currency"])
+            for row in db.execute(
+                """WITH expenses AS (
+                       SELECT id, currency FROM transactions
+                       WHERE kind = 'expense' AND (date LIKE ? OR date LIKE ?)
+                   )
+                   SELECT currency FROM expenses
+                   UNION
+                   SELECT refund.currency FROM expenses
+                   JOIN refund_links link ON link.expense_id = expenses.id
+                   JOIN transactions refund ON refund.id = link.refund_id
+                   WHERE refund.kind = 'refund'""",
+                (month + "-%", base_month + "-%"),
+            )
+        }
+
+        transactions, links = ledger._refund_state(db)
+        transaction_currencies = {
+            str(row["id"]): str(row["currency"])
+            for row in db.execute("SELECT id, currency FROM transactions")
+        }
+        for item in transactions:
+            item["currency"] = transaction_currencies[str(item["id"])]
+        splits = [
+            dict(row)
+            for row in db.execute(
+                "SELECT transaction_id, category, amount_cents FROM splits "
+                "ORDER BY position, id"
+            )
+        ]
+        allocations = [
+            dict(row)
+            for row in db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id"
+            )
+        ]
+
+    today = date.today().isoformat()
+    currency_results = []
+    for item_currency in sorted(currencies):
+        summary = _currency_summary(
+            transactions, links, splits, allocations, month, item_currency
+        )
+        base_summary = _currency_summary(
+            transactions, links, splits, allocations, base_month, item_currency
+        )
+        current_total_cents = int(summary["consumption"]["net_expense_cents"])
+        base_total_cents = int(base_summary["consumption"]["net_expense_cents"])
+        currency_results.append(
+            {
+                "currency": item_currency,
+                "total_cents": current_total_cents,
+                "base_total_cents": base_total_cents,
+                "delta_cents": current_total_cents - base_total_cents,
+                "summary": summary,
+                "base_summary": base_summary,
+                "categories": _comparison_categories(summary, base_summary),
+            }
+        )
+
+    currency = next(iter(currencies), None) if len(currencies) <= 1 else None
+    if currency is not None:
+        selected = currency_results[0]
+        summary = ledger.summary(month)
+        base_summary = ledger.summary(base_month)
+        current_total_cents = int(selected["total_cents"])
+        base_total_cents = int(selected["base_total_cents"])
+        categories = selected["categories"]
+    elif not currencies:
+        summary = ledger.summary(month)
+        base_summary = ledger.summary(base_month)
+        current_total_cents = int(summary["consumption"]["net_expense_cents"])
+        base_total_cents = int(base_summary["consumption"]["net_expense_cents"])
+        categories = _comparison_categories(summary, base_summary)
+    else:
+        summary = None
+        base_summary = None
+        current_total_cents = None
+        base_total_cents = None
+        categories = None
+
+    result = {
         "month": month,
         "base_month": base_month,
         "currency": currency,
         "as_of_date": today if month == today[:7] else None,
         "base_as_of_date": today if base_month == today[:7] else None,
-        "total_cents": current_total_cents,
-        "base_total_cents": base_total_cents,
-        "delta_cents": current_total_cents - base_total_cents,
-        "summary": summary,
-        "base_summary": base_summary,
-        "categories": categories,
+        "currencies": currency_results,
     }
+    if len(currencies) <= 1:
+        result.update(
+            {
+                "total_cents": current_total_cents,
+                "base_total_cents": base_total_cents,
+                "delta_cents": current_total_cents - base_total_cents,
+                "summary": summary,
+                "base_summary": base_summary,
+                "categories": categories,
+            }
+        )
+    return result
 
 
 def category_transactions(
-    ledger: Ledger, month: str, category: str
+    ledger: Ledger, month: str, category: str, currency: str | None = None
 ) -> list[dict[str, Any]]:
     """列出原消费月中归属某分类的源支出贡献和已到账退款分配。
 
@@ -116,6 +226,10 @@ def category_transactions(
     category = category.strip() if isinstance(category, str) else ""
     if not category:
         raise ValueError("分类不能为空")
+    if currency is not None:
+        currency = currency.strip()
+        if not currency:
+            raise ValueError("币种不能为空")
 
     with ledger._connection() as db:
         transactions, links = ledger._refund_state(db)
@@ -129,7 +243,12 @@ def category_transactions(
         expense_ids = {
             str(item["id"])
             for item in transactions
-            if item.get("kind") == "expense" and str(item.get("date", ""))[:7] == month
+            if item.get("kind") == "expense"
+            and str(item.get("date", ""))[:7] == month
+            and (
+                currency is None
+                or transaction_currencies[str(item["id"])] == currency
+            )
         }
         splits = [
             dict(row)
@@ -154,7 +273,15 @@ def category_transactions(
     for link in links:
         expense_id = str(link["expense_id"])
         refund = by_id.get(str(link["refund_id"]))
-        if expense_id in expense_ids and refund and refund.get("kind") == "refund":
+        if (
+            expense_id in expense_ids
+            and refund
+            and refund.get("kind") == "refund"
+            and (
+                currency is None
+                or transaction_currencies[str(refund["id"])] == currency
+            )
+        ):
             refunds_by_expense.setdefault(expense_id, []).append(dict(refund))
 
     splits_by_expense: dict[str, list[dict[str, Any]]] = {}
@@ -251,7 +378,8 @@ def category_transactions(
         for item in results
         for refund in item["refunds"]
     )
-    _single_currency(currencies, "所选月份的分类支出")
+    if currency is None:
+        _single_currency(currencies, "所选月份的分类支出")
     return results
 
 

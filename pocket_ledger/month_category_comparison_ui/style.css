@@ -32,10 +32,18 @@ button:hover{background:#195a3d}
 .expense{color:var(--red)}
 .section-heading{display:flex;justify-content:space-between;gap:20px;align-items:baseline}
 .section-heading p{color:var(--muted);font-size:13px;margin:0}
+.sort-control{flex-direction:row;align-items:center;gap:8px;white-space:nowrap}
+.sort-control select{font:inherit;font-size:13px;border:1px solid #d5ded5;border-radius:7px;background:#fff;color:var(--ink);padding:7px 10px}
 .comparison-summary{margin-bottom:14px;padding:12px 14px;background:#f5f8f3;border-radius:7px}
 .comparison-summary p{margin:0}
 .comparison-summary p+p{margin-top:5px}
 #periodStatus{color:var(--muted);font-size:13px}
+.currency-sections{display:grid;gap:16px}
+.currency-section{min-width:0;border:1px solid var(--line);border-radius:10px;padding:16px;background:#fcfdfb}
+.currency-section h3{font-size:16px;margin:0 0 12px}
+.currency-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.currency-cards .card{padding:14px;background:#fff}
+.currency-cards .card strong{font-size:21px}
 .table-wrap{overflow:auto}
 table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
 th{font-size:13px;color:var(--muted);font-weight:500;background:#f8faf7}
@@ -45,9 +53,9 @@ td.amount,th.amount{text-align:right;font-variant-numeric:tabular-nums}
 .empty{text-align:center;color:var(--muted);padding:30px}
 .muted{color:var(--muted)}
 .category-name{font-weight:650;color:var(--green)}
-#comparisonResults tr[data-category]{cursor:pointer;outline-offset:-2px}
-#comparisonResults tr[data-category]:hover,#comparisonResults tr.selected{background:#f1f7f2}
-#comparisonResults tr[data-category]:focus-visible{outline:2px solid var(--green)}
+#currencySections tr[data-category]{cursor:pointer;outline-offset:-2px}
+#currencySections tr[data-category]:hover,#currencySections tr.selected{background:#f1f7f2}
+#currencySections tr[data-category]:focus-visible{outline:2px solid var(--green)}
 .transaction-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .month-transactions{min-width:0}
 .month-transactions h3{font-size:15px;margin:0 0 10px}
@@ -59,5 +67,5 @@ td.amount,th.amount{text-align:right;font-variant-numeric:tabular-nums}
 .transaction-columns>.empty-state,.transaction-columns>.error{grid-column:1/-1}
 footer{display:flex;gap:24px;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:26px}
 @media(max-width:900px){.transaction-columns{grid-template-columns:1fr}}
-@media(max-width:780px){header{gap:14px;padding:18px 20px}.local{display:none}main{margin-top:24px;padding:0 16px 28px}.intro{align-items:flex-start;flex-direction:column;gap:18px}.cards{gap:10px}.card{padding:15px}.card strong{font-size:22px}.panel{padding:16px}.section-heading{flex-direction:column;gap:0;margin-bottom:10px}footer{flex-direction:column;gap:10px}}
+@media(max-width:780px){header{gap:14px;padding:18px 20px}.local{display:none}main{margin-top:24px;padding:0 16px 28px}.intro{align-items:flex-start;flex-direction:column;gap:18px}.cards,.currency-cards{gap:10px}.card{padding:15px}.card strong,.currency-cards .card strong{font-size:22px}.panel{padding:16px}.currency-section{padding:12px}.section-heading{flex-direction:column;gap:8px;margin-bottom:10px}footer{flex-direction:column;gap:10px}}
 @media(max-width:560px){.cards{grid-template-columns:1fr}.card strong{font-size:21px}form{gap:12px}label,input,button{width:100%}nav{gap:12px;font-size:13px}}

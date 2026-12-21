@@ -45,12 +45,17 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
             check=True,
         ).stdout
 
-    def test_compare_months_displays_net_changes_and_category_refund_details(self):
+    def test_compare_months_displays_refunds_and_is_read_only(self):
         food = self.ledger.add_transaction("2026-01-10", "食品采购", -10000, "食品")
         self.ledger.add_transaction("2026-01-12", "交通卡", -5000, "交通")
         self.ledger.register_refund(food["id"], 2000, date="2026-02-02")
         self.ledger.add_transaction("2026-02-05", "食品采购", -4000, "食品")
         self.ledger.add_transaction("2026-02-06", "书籍", -2000, "阅读")
+        before = self.ledger.transactions()
+        before_summaries = (
+            self.ledger.summary("2026-01"),
+            self.ledger.summary("2026-02"),
+        )
 
         output = self.run_cli(
             "--months", "2026-01", "2026-02", "--category", "食品"
@@ -65,6 +70,15 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
         self.assertIn("2026-01（基准月）｜分类净支出 80.00 元", output)
         self.assertIn("关联到账退款抵扣", output)
         self.assertIn("2026-02（对比月）｜分类净支出 40.00 元", output)
+        self.assertIn("此命令只读，不修改账本。", output)
+        self.assertEqual(self.ledger.transactions(), before)
+        self.assertEqual(
+            (
+                self.ledger.summary("2026-01"),
+                self.ledger.summary("2026-02"),
+            ),
+            before_summaries,
+        )
 
     def test_empty_ledger_has_clear_no_spending_message(self):
         output = self.run_cli("--months", "2026-01", "2026-02")

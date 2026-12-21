@@ -356,9 +356,9 @@ CLI 和网页在确认时都会重新核对预览。若预览后匹配范围内�
 
 ## 按月对比分类净支出
 
-从首页导航进入“月份分类对比”，选择“基准月份”和“对比月份”，点击“开始对比”。默认比较上个自然月与当前月，结果按分类净支出差额降序排列，增加项优先。差额等于对比月净支出减去基准月净支出，变化率等于差额除以基准月净支出。基准月为零时，网页显示“—”，CLI 将新增消费标为“新增支出”。
+从首页导航进入“月份分类对比”，选择“基准月份”和“对比月份”，点击“开始对比”。默认比较上个自然月与当前月，结果默认按分类净支出差额降序排列，增加项优先；也可切换为按分类名称排序。差额等于对比月净支出减去基准月净支出，变化率等于差额除以基准月净支出。基准月为零时，网页显示“—”，CLI 将新增消费标为“新增支出”。
 
-点击分类可展开两个月的原始支出、退款抵扣与分类净贡献，再点击交易编号查看详情。只有一侧有净支出的分类也会列出，另一侧金额为零。两个月均无净支出时显示空结果，CLI 同时列出零额总计。对比查询只读账本。
+点击分类名称，可在下方“分类交易明细”查看基准月和对比月的原始支出、退款抵扣与分类净贡献；点击交易编号可打开该交易详情。只有一侧有净支出的分类也会列出，另一侧金额为零。两个月均无净支出时显示空结果，CLI 同时列出零额总计。对比查询只读账本。
 
 ### 复制即跑的双月对比示例
 
@@ -404,38 +404,49 @@ pocket-ledger serve --db "$demo_db"
 ### 金额与统计口径
 
 - 金额以整数分存储，命令行 `--amount` 接受元金额，例如 `--amount -12.34` 表示 12.34 元支出。普通收入用正数、支出用负数，展示金额保留两位小数。未指定币种时默认为 CNY。
-- 分类净支出按原消费月计算，等于原始支出减去已到账且关联原消费的退款。跨月到账退款归回原消费月份和分类抵扣一次，现金流按实际到账月记录。待退款单独展示，到账前不抵扣分类净支出。
+- 分类净支出按原消费月计算，等于原始支出减去已到账且关联原消费的退款。跨月到账退款归回原消费月份和分类抵扣一次，现金流按退款实际到账月记录。待退款单独展示，到账前不抵扣分类净支出。
 - 拆分交易按保存的分类分摊计入，拆分退款按分类分配抵扣。未指定分类的支出归入“未分类”。普通收入与账户转账均排除在分类净支出之外。
-- 月度对比要求单一币种，结果显示币种。遇到多币种会拒绝合计并提示使用单一币种账本。应用不进行汇率换算。
+- 单一币种月度对比会显示币种。币种检查覆盖基准月和对比月的支出，以及关联到这些支出的已到账退款；即使原支出已全额退款，也仍参与检查。待退款和其他月份无关支出的币种不影响本次对比。所选范围出现多种币种时，CLI 和网页均拒绝比较、不输出合计，并提示使用单一币种账本；应用不进行汇率换算。
 - 当前自然月会显示“数据读取截至 YYYY-MM-DD（自然月尚未结束）”，日期使用运行应用的本机日期，表示读取账本的时间。统计包含所选自然月的全部已记账记录，也包括该月内未来日期的记录。已结束月份标记为“已结束”，未来月份标记为“尚未开始”。
+
+下面用独立临时账本验证多币种拒绝：基准月记录 CNY 支出、对比月记录 USD 支出，最后一条比较命令预期报错，不会输出任何合计。
+
+```bash
+mixed_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-mixed-currency-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-01-10 --description "合成 CNY 支出" \
+  --amount -10.00 --category 测试 --currency CNY --db "$mixed_db"
+pocket-ledger transaction add --date 2026-02-10 --description "合成 USD 支出" \
+  --amount -10.00 --category 测试 --currency USD --db "$mixed_db"
+pocket-ledger transaction compare-months --months 2026-01 2026-02 --db "$mixed_db"
+```
+
+错误信息包含 `所选月份的支出包含多种币种（CNY、USD），无法直接合计。请使用单一币种账本进行比较`。此处的 `mixed_db` 与上面的人民币演示账本相互独立。
 
 ### 真实浏览器与命令行验收
 
-在项目根目录安装浏览器可选依赖，并优先复用本机已有的、与 Playwright 版本匹配的 Chromium。以下命令沿用安装步骤中的 `$ledger_venv`；已设置 `PLAYWRIGHT_BROWSERS_PATH` 时保留原值，否则使用当前用户的 Playwright 缓存目录：
+在项目根目录安装浏览器可选依赖，并优先复用本机已有的、与 Playwright 版本匹配的 Chromium。请在完成“安装与运行”步骤的同一终端执行；此前加入 `PATH` 的虚拟环境会供 `python3` 使用：
 
 ```bash
-"$ledger_venv/bin/python" -m pip install '.[browser-smoke]'
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
-"$ledger_venv/bin/python" scripts/smoke_ledger_month_comparison.py \
-  --output-dir /tmp/pocket-ledger-month-comparison-evidence
+python3 -m pip install '.[browser-smoke]'
+python3 scripts/smoke_ledger_month_comparison.py
 ```
 
-缓存中没有匹配的 Chromium 时，才需要下载一次：
+脚本默认在系统临时目录创建验收证据目录，并在运行时打印目录位置。若 Playwright 缓存中没有匹配的 Chromium，再下载一次：
 
 ```bash
-"$ledger_venv/bin/python" -m playwright install chromium
+python3 -m playwright install chromium
 ```
 
-Linux 缺少 Chromium 所需系统库时，可改用 `"$ledger_venv/bin/python" -m playwright install --with-deps chromium`。安装系统库需要相应权限。
+Linux 缺少 Chromium 所需系统库时，可改用 `python3 -m playwright install --with-deps chromium`。安装系统库需要相应权限。
 
-脚本默认启动真实浏览器，并使用临时账本核对 CLI、页面、分类明细与退款口径。命令行日志和截图保存在指定的 `/tmp/pocket-ledger-month-comparison-evidence` 目录，实际文件名以脚本输出为准。
+脚本默认启动真实浏览器，并使用临时账本核对 CLI、页面、分类明细与退款口径；命令行日志和截图保存在上述验收证据目录。
 
 现有分类对比回归流程仍可独立运行。加上 `--browser` 可同时检查真实浏览器，命令沿用上面已安装浏览器依赖的环境。
 
 ```bash
-"$ledger_venv/bin/python" scripts/smoke_category_month_comparison.py --browser
-"$ledger_venv/bin/python" -m compileall -q pocket_ledger scripts
-"$ledger_venv/bin/python" -m unittest discover -s tests -v
+python3 scripts/smoke_category_month_comparison.py --browser
+python3 -m compileall -q pocket_ledger scripts
+python3 -m unittest discover -s tests -v
 ```
 
 如需按现有 CI 流程隔离重跑 CLI、API 和真实浏览器检查，可使用恢复脚本，完整 CI 步骤见 `.github/workflows/ci.yml`。

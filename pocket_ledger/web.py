@@ -1147,15 +1147,19 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
                     comparison_month = _month(query.get("month", [None])[0])
                     base_month = _month(query.get("base_month", [None])[0])
                     category = query.get("category", [""])[0]
+                    currency = query.get("currency", [""])[0].strip().upper()
+                    if not currency:
+                        raise ValueError("币种不能为空")
                     self._send_json({
                         "month": comparison_month,
                         "base_month": base_month,
                         "category": category.strip(),
+                        "currency": currency,
                         "comparison_transactions": category_transactions(
-                            ledger, comparison_month, category
+                            ledger, comparison_month, category, currency=currency
                         ),
                         "base_transactions": category_transactions(
-                            ledger, base_month, category
+                            ledger, base_month, category, currency=currency
                         ),
                     })
                 except (ValueError, OverflowError) as error:

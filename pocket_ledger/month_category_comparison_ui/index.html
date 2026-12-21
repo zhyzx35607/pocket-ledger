@@ -26,21 +26,13 @@
       </form>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
-    <section class="cards" aria-label="月度分类净支出对比" aria-live="polite">
-      <article class="card"><span id="baseTotalLabel">基准月分类净支出</span><strong id="baseTotal">—</strong></article>
-      <article class="card"><span id="comparisonTotalLabel">对比月分类净支出</span><strong id="comparisonTotal">—</strong></article>
-      <article class="card"><span>净支出差额（对比月 − 基准月）</span><strong id="totalDelta">—</strong><small id="totalChange"></small></article>
-    </section>
     <section class="panel" aria-labelledby="comparisonTitle">
-      <div class="section-heading"><h2 id="comparisonTitle">分类净支出差额</h2><p>按净支出差额降序排列，增加优先</p></div>
+      <div class="section-heading"><h2 id="comparisonTitle">分类净支出差额</h2><label class="sort-control">分类排序<select id="sortOrder"><option value="increase">按增加金额排序</option><option value="category">按分类名称排序</option></select></label></div>
       <div id="comparisonSummary" class="comparison-summary" hidden>
         <p id="periodStatus"></p>
         <p id="increaseSummary"></p>
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>分类</th><th id="baseColumnLabel" class="amount">基准月</th><th id="comparisonColumnLabel" class="amount">对比月</th><th class="amount">差额（对比 − 基准）</th><th class="amount">变化率（相对基准月）</th></tr></thead>
-        <tbody id="comparisonResults"></tbody>
-      </table></div>
+      <div id="currencySections" class="currency-sections" aria-live="polite"></div>
     </section>
     <section class="panel" aria-labelledby="transactionsTitle">
       <div class="section-heading"><h2 id="transactionsTitle">分类交易明细</h2><p id="selectedCategory">选择上方分类查看两个月的明细</p></div>

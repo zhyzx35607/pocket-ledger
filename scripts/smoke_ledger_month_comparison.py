@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import os
@@ -183,6 +182,20 @@ def run_cli(cli: Path, db: Path, evidence: Path, name: str, *arguments: str) -> 
     )
 
 
+def run_rejected_cli(cli: Path, db: Path, evidence: Path, name: str, *arguments: str) -> str:
+    command = [str(cli), *arguments, "--db", str(db)]
+    metadata = record_command(evidence, name, command, db.parent)
+    result = subprocess.run(
+        command, cwd=db.parent, env=child_environment(db), capture_output=True, timeout=45,
+    )
+    (evidence / f"{name}.stdout.txt").write_bytes(result.stdout)
+    (evidence / f"{name}.stderr.txt").write_bytes(result.stderr)
+    metadata["exit_code"] = result.returncode
+    write_json(evidence / f"{name}.command.json", metadata)
+    require(result.returncode != 0, f"命令本应拒绝但成功：{name}")
+    return (result.stdout + result.stderr).decode("utf-8")
+
+
 def record_id(output: str) -> str:
     match = re.search(r"#(\d+)", output)
     require(match is not None, f"CLI 未返回记录编号：{output}")
@@ -190,18 +203,17 @@ def record_id(output: str) -> str:
 
 
 def seed_ledger(cli: Path, db: Path, evidence: Path) -> None:
-    books_id = ""
-    with SAMPLE.open(encoding="utf-8", newline="") as sample:
-        for transaction in csv.DictReader(sample):
-            output = run_cli(
-                cli, db, evidence, "seed-" + transaction["id"],
-                "transaction", "add", "--date", transaction["date"],
-                "--description", transaction["description"], "--amount", "-" + transaction["amount"],
-                "--category", transaction["category"],
-            )
-            if transaction["id"] == "books-jan":
-                books_id = record_id(output)
-    require(bool(books_id), "合成 CSV 缺少购书交易")
+    imported = run_cli(
+        cli, db, evidence, "seed-import", "import", str(SAMPLE),
+        "--amount-direction", "expense_positive", "--map-date", "date",
+        "--map-amount", "amount", "--map-description", "description",
+        "--map-category", "category", "--yes",
+    )
+    require("导入完成：新增 10 笔" in imported, "正式 CSV 导入未写入全部 10 笔交易")
+    listing = run_cli(cli, db, evidence, "seed-transaction-list", "transaction", "list")
+    books_match = re.search(r"(?m)^#(\d+)\s+2026-01-15｜合成一月购书｜", listing)
+    require(books_match is not None, "正式 CSV 导入后未找到购书交易")
+    books_id = books_match.group(1)
     run_cli(
         cli, db, evidence, "seed-refund", "transaction", "refund", books_id,
         "--amount", "30.00", "--date", "2026-02-05",
@@ -219,6 +231,42 @@ def seed_ledger(cli: Path, db: Path, evidence: Path) -> None:
         "--from-account", account_ids[0], "--to-account", account_ids[1],
         "--amount", "77.00", "--date", "2026-02-10", "--note", "合成账户调拨",
     )
+
+
+def check_duplicate_review(cli: Path, db: Path, evidence: Path) -> None:
+    before = snapshot_database(db)
+    (evidence / "duplicate-review-database-before.json").write_text(before, encoding="utf-8")
+    output = run_cli(cli, db, evidence, "duplicate-review", "transaction", "duplicate-review")
+    require("暂无疑似重复交易候选" in output, "示例账本不应有重复交易候选")
+    require("本命令只读，未修改账本数据" in output, "重复核对命令未声明只读")
+    after = snapshot_database(db)
+    (evidence / "duplicate-review-database-after.json").write_text(after, encoding="utf-8")
+    require(before == after, "重复核对命令改变了合成账本的 schema 或表记录")
+
+
+def check_mixed_currency_rejection(cli: Path, work: Path, evidence: Path) -> str:
+    db = work / "mixed-currency.sqlite3"
+    run_cli(
+        cli, db, evidence, "mixed-currency-cny", "transaction", "add",
+        "--date", "2026-01-10", "--description", "合成 CNY 支出",
+        "--amount", "-10.00", "--category", "测试", "--currency", "CNY",
+    )
+    run_cli(
+        cli, db, evidence, "mixed-currency-usd", "transaction", "add",
+        "--date", "2026-02-10", "--description", "合成 USD 支出",
+        "--amount", "-10.00", "--category", "测试", "--currency", "USD",
+    )
+    before = snapshot_database(db)
+    (evidence / "mixed-currency-database-before.json").write_text(before, encoding="utf-8")
+    output = run_rejected_cli(
+        cli, db, evidence, "mixed-currency-compare-rejected",
+        "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
+    )
+    require("包含多种币种（CNY、USD）" in output, "多币种比较未明确拒绝并列出币种")
+    after = snapshot_database(db)
+    (evidence / "mixed-currency-database-after.json").write_text(after, encoding="utf-8")
+    require(before == after, "拒绝多币种比较时意外改变了测试账本")
+    return output
 
 
 def snapshot_database(db: Path) -> str:
@@ -528,6 +576,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="pocket-ledger-month-comparison-work-", dir=temporary_root) as temporary:
         work = Path(temporary).resolve()
         cli = installed_cli(work, evidence)
+        mixed_currency_error = check_mixed_currency_rejection(cli, work, evidence)
         db = work / "ledger.sqlite3"
         seed_ledger(cli, db, evidence)
         # The web transaction list initializes this optional table lazily. Create
@@ -545,6 +594,7 @@ def main() -> None:
             get_json(url, evidence, "prewarm-dashboard", "/api/dashboard", month=BASE_MONTH)
             before = snapshot_database(db)
             (evidence / "database-before.json").write_text(before, encoding="utf-8")
+            check_duplicate_review(cli, db, evidence)
             output = check_cli(cli, db, evidence)
             details = check_api(url, evidence)
             browser = check_browser(url, evidence, details)
@@ -564,6 +614,9 @@ def main() -> None:
             "total_cents": 115000,
             "delta_cents": 7000,
             "database_unchanged": True,
+            "duplicate_review_read_only": True,
+            "mixed_currency_rejected": True,
+            "mixed_currency_error": mixed_currency_error.strip(),
             "schema_and_rows_sha256_before": digest,
             "schema_and_rows_sha256_after": hashlib.sha256(after.encode("utf-8")).hexdigest(),
             "default_ledger_files_unchanged": True,
@@ -571,7 +624,7 @@ def main() -> None:
             "browser_checks": browser["checks"],
         })
         print(output, end="")
-    print("通过：真实 CLI、API、浏览器切换月份与分类退款明细，账本 schema 和全部记录保持一致。")
+    print("通过：真实 CLI、API、浏览器、正式 CSV 导入、多币种拒绝与只读核对；比较未改变账本。")
     print(f"日志与截图：{evidence}")
 
 

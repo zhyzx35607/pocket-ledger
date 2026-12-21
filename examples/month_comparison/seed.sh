@@ -19,23 +19,26 @@ if ! command -v "$ledger_cli" >/dev/null 2>&1; then
   exit 2
 fi
 example_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-books_id=""
+import_output="$("$ledger_cli" import "$example_dir/transactions.csv" \
+  --amount-direction expense_positive --map-date date --map-amount amount \
+  --map-description description --map-category category --yes --db "$demo_db")"
+printf '%s\n' "$import_output"
+if [[ "$import_output" != *"导入完成：新增 10 笔"* ]]; then
+  printf '合成 CSV 未能完整导入。\n' >&2
+  exit 1
+fi
 
-{
-  read -r header
-  while IFS=, read -r row_id day description category kind amount; do
-    transaction_output="$("$ledger_cli" transaction add --date "$day" \
-      --description "$description" --amount "-$amount" --category "$category" \
-      --db "$demo_db")"
-    printf '%s\n' "$transaction_output"
-    if [[ "$row_id" == "books-jan" && "$transaction_output" =~ \#([0-9]+) ]]; then
-      books_id="${BASH_REMATCH[1]}"
-    fi
-  done
-} < "$example_dir/transactions.csv"
+listing_output="$("$ledger_cli" transaction list --db "$demo_db")"
+books_id=""
+while IFS= read -r transaction_line; do
+  if [[ "$transaction_line" == *"｜合成一月购书｜"* && "$transaction_line" =~ ^#([0-9]+)[[:space:]] ]]; then
+    books_id="${BASH_REMATCH[1]}"
+    break
+  fi
+done <<< "$listing_output"
 
 if [[ -z "$books_id" ]]; then
-  printf '未能读取合成购书交易编号。\n' >&2
+  printf '正式 CSV 导入后未能读取合成购书交易编号。\n' >&2
   exit 1
 fi
 "$ledger_cli" transaction refund "$books_id" --amount 30.00 --date 2026-02-05 \
