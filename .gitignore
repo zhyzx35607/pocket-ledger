@@ -14,3 +14,4 @@ data/*.sqlite3
 acceptance/*.sqlite3
 acceptance/*.sqlite3-shm
 acceptance/*.sqlite3-wal
+.config/google-chrome-for-testing/Crash Reports/settings.dat

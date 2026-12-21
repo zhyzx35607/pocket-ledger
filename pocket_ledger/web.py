@@ -37,6 +37,7 @@ from .merchant_summary import list_merchants, merchant_detail
 from .merchant_summary.ui import render_merchant_detail, render_merchant_list
 from . import receipt_attachments
 from .month_category_comparison.service import category_transactions, compare_months
+from .recurring_charges import recurring_charges_report
 
 
 _REFUND_UI = Path(__file__).resolve().parent / "refund_links_ui"
@@ -50,6 +51,71 @@ _ANNUAL_TAX_SUMMARY_UI = Path(__file__).resolve().parent / "annual_tax_summary_u
 _CATEGORY_BUDGETS_UI = Path(__file__).resolve().parent / "category_budgets_ui"
 _MONTH_CATEGORY_COMPARISON_UI = Path(__file__).resolve().parent / "month_category_comparison_ui"
 _RECEIPT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _recurring_currency_amount(cents: object, currency: object) -> str:
+    """以整数分格式化金额，避免重复扣款页面出现浮点误差。"""
+    value = int(cents)
+    sign = "-" if value < 0 else ""
+    value = abs(value)
+    return f"{escape(str(currency))} {sign}{value // 100:,}.{value % 100:02d}"
+
+
+def _render_recurring_charges_report(report: dict[str, object]) -> str:
+    """展示历史重复扣款候选、指定月份实际扣款与原始流水入口。"""
+    month = escape(str(report["month"]), quote=True)
+    totals = "".join(
+        f'<div><strong>{_recurring_currency_amount(cents, currency)}</strong></div>'
+        for currency, cents in report["monthly_totals_by_currency_cents"].items()
+    ) or '<p class="muted">该月没有候选扣款交易。</p>'
+    candidates = []
+    for candidate in report["candidates"]:
+        merchant = escape(str(candidate["merchant"]))
+        currency_value = str(candidate["currency"])
+        transactions = candidate["transactions"]
+        latest_date = str(transactions[-1]["date"])
+        transaction_rows = []
+        for transaction in transactions:
+            transaction_id = int(transaction["id"])
+            transaction_rows.append(
+                f'<tr><td>{escape(str(transaction["date"]))}</td>'
+                f'<td>{escape(str(transaction["description"]))}</td>'
+                f'<td>{escape(str(transaction["category"] or UNCATEGORIZED))}</td>'
+                f'<td class="money">{_recurring_currency_amount(transaction["amount_cents"], transaction["currency"])}</td>'
+                f'<td>{escape(str(transaction["note"] or "—"))}</td>'
+                f'<td><a class="transaction-link" href="/transactions/{transaction_id}">'
+                f'#{transaction_id} 详情</a></td></tr>'
+            )
+        candidates.append(
+            f'<article class="recurring-charge-candidate"><h3>{merchant}</h3>'
+            f'<p class="candidate-summary"><span>每笔 {_recurring_currency_amount(candidate["amount_cents"], currency_value)}</span>'
+            f'<span>连续 {int(candidate["month_count"])} 个月</span>'
+            f'<span>{escape(str(candidate["first_month"]))} 至 {escape(str(candidate["last_month"]))}</span>'
+            f'<span>最近扣款 {escape(latest_date)}</span></p>'
+            f'<details class="recurring-charge-transactions"><summary>查看 {len(transaction_rows)} 笔原始交易</summary>'
+            '<div class="table-wrap"><table><thead><tr><th>日期</th><th>摘要</th><th>分类</th>'
+            '<th class="money">原始金额</th><th>备注</th><th>原始账目</th></tr></thead><tbody>'
+            + "".join(transaction_rows)
+            + '</tbody></table></div></details></article>'
+        )
+    listing = "".join(candidates) or '<p class="muted" id="recurring-charges-empty">暂无连续至少三个月的重复扣款候选。</p>'
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>月度重复扣款 · 口袋账本</title><style>
+:root{{--ink:#192923;--muted:#718078;--paper:#f5f6f1;--line:#e5e9e2;--green:#226c4b}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}}
+header{{background:#173a2c;color:white;padding:18px max(18px,calc((100% - 1040px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}}header h1{{font-size:22px;margin:0}}header a{{color:white}}
+main{{max-width:1040px;margin:24px auto;padding:0 18px 48px}}section{{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}}h2{{font-size:19px;margin:0 0 12px}}h3{{font-size:17px;margin:0}}a{{color:var(--green)}}.muted{{color:var(--muted)}}
+form{{display:flex;align-items:end;gap:12px;flex-wrap:wrap}}label{{display:grid;gap:4px;color:var(--muted);font-size:13px}}input,button{{font:inherit;border:1px solid var(--line);border-radius:7px;padding:8px 11px}}button{{background:var(--green);color:white;cursor:pointer}}
+#recurring-charges-totals{{display:flex;gap:30px;flex-wrap:wrap}}#recurring-charges-totals strong{{display:block;font-size:26px}}
+.recurring-charge-candidate{{border-top:1px solid var(--line);padding:18px 0}}.recurring-charge-candidate:first-child{{border-top:0}}.candidate-summary{{display:flex;gap:8px 24px;flex-wrap:wrap;margin:6px 0 12px;color:var(--muted)}}summary{{cursor:pointer;color:var(--green)}}
+.table-wrap{{overflow-x:auto;margin-top:12px}}table{{border-collapse:collapse;width:100%;font-size:14px}}th,td{{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}}th{{color:var(--muted);font-weight:500;white-space:nowrap}}.money{{text-align:right;white-space:nowrap}}.transaction-link{{white-space:nowrap}}
+@media(max-width:600px){{header{{align-items:start}}header h1{{font-size:20px}}section{{padding:16px}}}}
+</style></head><body><header><h1>月度重复扣款</h1><a href="/">返回账本</a></header><main>
+<section><form id="recurring-charges-filters" action="/recurring-charges" method="get"><label>汇总月份<input id="recurring-charges-month" type="month" name="month" value="{month}" required></label><button>查看汇总</button></form><p class="muted" id="recurring-charges-readonly">本页提供只读分析，重复扣款候选需人工核对。</p><p class="muted" id="recurring-charges-scope">{escape(str(report["scope"]))}</p></section>
+<section><h2>{month} 实际扣款</h2><div id="recurring-charges-totals">{totals}</div></section>
+<section><h2>历史重复扣款候选</h2><div id="recurring-charges-candidates">{listing}</div></section>
+</main></body></html>'''
 
 
 def _render_receipt_attachments_page(transaction_id: int, attachments: list[dict]) -> str:
@@ -313,7 +379,7 @@ _PAGE = r'''<!doctype html>
   </style>
 </head>
 <body>
-  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
+  <header><div><h1>口袋账本</h1><p>导入账单，及时看清收支与预算</p></div><div><a class="local" href="/category-budgets" style="color:white;text-decoration:none;margin-right:8px">分类预算</a><a class="local" href="/annual-tax-summary" style="color:white;text-decoration:none;margin-right:8px">年度报税清单</a><a class="local" href="/merchants" style="color:white;text-decoration:none;margin-right:8px">商家汇总</a><a id="recurring-charges-link" class="local" href="/recurring-charges" style="color:white;text-decoration:none;margin-right:8px">月度重复扣款</a><a class="local" href="/import-transactions" style="color:white;text-decoration:none;margin-right:8px">导入银行账单</a><a class="local" href="/statement-reconciliation" style="color:white;text-decoration:none;margin-right:8px">流水核对</a><a class="local" href="/spending-calendar" style="color:white;text-decoration:none;margin-right:8px">每日收支月历</a><a class="local" href="/transfers" style="color:white;text-decoration:none;margin-right:8px">账户与转账</a><a class="local" href="/bills" style="color:white;text-decoration:none;margin-right:8px">固定账单</a><a class="local" href="/savings-goals" style="color:white;text-decoration:none;margin-right:8px">储蓄目标</a><a class="local" href="/shared-expenses" style="color:white;text-decoration:none;margin-right:8px">聚餐旅行结算</a><span class="local">● 数据保存在本机</span></div></header>
   <main>
     <div class="toolbar"><div><h2>收支概览</h2><a id="month-category-comparison-link" class="bill-link" href="/month-category-comparison">比较两个月分类</a></div><label>统计月份<input id="month" type="month"></label></div>
     <section class="cards" aria-label="月度收支"><article class="card"><span>本月收入</span><strong class="income" id="income">¥0.00</strong></article><article class="card"><span>本月支出</span><strong class="expense" id="expenses">¥0.00</strong></article><article class="card"><span>本月结余</span><strong id="net">¥0.00</strong></article><article class="card"><span>实际消费（归原消费月）</span><strong class="expense" id="actualConsumption">¥0.00</strong><small id="consumptionDetail">原消费 ¥0.00 · 已关联退款 ¥0.00</small></article></section>
@@ -437,6 +503,7 @@ async function refreshSavingsGoals() {
 }
 async function refresh() {
   $('month-category-comparison-link').href='/month-category-comparison?month='+encodeURIComponent(month.value);
+  $('recurring-charges-link').href='/recurring-charges?month='+encodeURIComponent(month.value);
   $('exportTransactions').href='/export.csv?month='+encodeURIComponent(month.value);
   $('exportSplits').href='/export-splits.csv?month='+encodeURIComponent(month.value);
   const params=new URLSearchParams({month:month.value,category:$('categoryFilter').value||requestedCategory,q:$('search').value});
@@ -936,6 +1003,24 @@ def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000) -> None:
             if parsed.path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
+                return
+            if parsed.path in ("/recurring-charges", "/api/recurring-charges"):
+                query = parse_qs(parsed.query)
+                try:
+                    report = recurring_charges_report(ledger, query.get("month", [None])[0])
+                    if parsed.path == "/api/recurring-charges":
+                        self._send_json(report)
+                    else:
+                        self._send_html(_render_recurring_charges_report(report))
+                except (TypeError, ValueError, OverflowError) as error:
+                    if parsed.path == "/api/recurring-charges":
+                        self._send_json({"error": str(error)}, 400)
+                    else:
+                        self._send_html(
+                            f"<p>{escape(str(error))}</p>"
+                            "<p><a href='/recurring-charges'>返回月度重复扣款</a></p>",
+                            status=400,
+                        )
                 return
             if parsed.path == "/merchants":
                 query = parse_qs(parsed.query)

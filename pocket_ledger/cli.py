@@ -2,6 +2,7 @@
 
 import argparse
 import calendar
+import json
 import sys
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -305,6 +306,19 @@ def add_recurring_commands(commands):
     merchant_detail_parser.add_argument("--from-date", help="原消费开始日期 YYYY-MM-DD，含当天")
     merchant_detail_parser.add_argument("--to-date", help="原消费结束日期 YYYY-MM-DD，含当天")
     _db_option(merchant_detail_parser)
+    recurring_charges_tx = actions.add_parser(
+        "recurring-charges", help="识别至少连续三个月的同商家同金额扣款候选",
+        description=(
+            "从历史真实支出中识别同商家、同币种、同金额且至少连续三个月发生的扣款候选，"
+            "展示原交易和指定月份按币种汇总的实际支出。只读分析，候选需人工核对。"
+        ),
+    )
+    recurring_charges_tx.add_argument(
+        "--month", type=_month_argument, metavar="YYYY-MM",
+        help="实际支出汇总月份，默认当前月。候选识别使用全部历史交易",
+    )
+    recurring_charges_tx.add_argument("--json", action="store_true", help="以 JSON 输出完整候选、原交易和月度汇总")
+    _db_option(recurring_charges_tx)
     refund_tx = actions.add_parser("refund", help="从一笔消费登记全部或部分退款")
     refund_tx.add_argument("expense_id", type=int, metavar="原消费编号", help="原消费交易编号")
     refund_tx.add_argument("--amount", required=True, type=_cents, help="退款金额（元），填写正数，例如 80.00")
@@ -927,6 +941,34 @@ def _print_merchant_detail(detail: dict[str, object]) -> None:
         print("暂无关联到账退款")
 
 
+def _print_recurring_charges(report: dict[str, object]) -> None:
+    print(f"月度重复扣款候选｜汇总月份 {report['month']}")
+    print(f"统计口径｜{report['scope']}")
+    print("仅进行只读分析，候选需人工核对是否为订阅或固定扣款。")
+    candidates = report["candidates"]
+    if not candidates:
+        print("暂无符合条件的月度重复扣款候选")
+    for candidate in candidates:
+        currency = candidate["currency"]
+        print(
+            f"{candidate['merchant']}｜每笔 {_currency_money(candidate['amount_cents'], currency)}｜"
+            f"连续 {candidate['month_count']} 个月｜{candidate['first_month']} 至 {candidate['last_month']}｜"
+            f"最近扣款 {candidate['transactions'][-1]['date']}"
+        )
+        print(f"  发生月份 {'、'.join(candidate['months'])}")
+        for transaction in candidate["transactions"]:
+            print(
+                f"  原交易 #{transaction['id']}｜{transaction['date']}｜{transaction['description']}｜"
+                f"{_currency_money(transaction['amount_cents'], currency)}｜{transaction['category']}"
+            )
+    print(f"{report['month']} 候选实际支出合计（按原交易发生月份）")
+    totals = report["monthly_totals_by_currency_cents"]
+    if not totals:
+        print("该月暂无候选实际支出")
+    for currency, amount_cents in sorted(totals.items()):
+        print(f"{currency}｜{_currency_money(amount_cents, currency)}")
+
+
 def _show_refund_preview(expense: dict, amount_cents: int, tx_date: date,
                          description: str, pending: bool, allocations: list[dict] | None) -> None:
     """显示退款写入前的交易、账户和分类影响。"""
@@ -1100,6 +1142,14 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 _print_merchant_detail(
                     merchant_detail(merchant_ledger, args.merchant, args.from_date, args.to_date)
                 )
+        elif args.transaction_action == "recurring-charges":
+            from pocket_ledger.recurring_charges import recurring_charges_report
+
+            report = recurring_charges_report(TransactionLedger(db_path), args.month)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                _print_recurring_charges(report)
         elif args.transaction_action == "list":
             for item in AccountLedger(db_path).transactions():
                 account = item["account_name"] or "未归属"
