@@ -1,0 +1,11 @@
+id,date,description,category,kind,amount
+food-jan,2026-01-05,合成一月餐饮,餐饮,expense,800.00
+transport-jan,2026-01-08,合成一月交通,交通,expense,120.00
+books-jan,2026-01-15,合成一月购书,书籍,expense,90.00
+household-jan,2026-01-18,合成一月日用,日用,expense,50.00
+phone-jan,2026-01-20,合成一月通讯,通讯,expense,50.00
+food-feb,2026-02-05,合成二月餐饮,餐饮,expense,600.00
+transport-feb,2026-02-08,合成二月交通,交通,expense,250.00
+entertainment-feb,2026-02-12,合成二月娱乐,娱乐,expense,200.00
+household-feb,2026-02-18,合成二月日用,日用,expense,50.00
+phone-feb,2026-02-20,合成二月通讯,通讯,expense,50.00

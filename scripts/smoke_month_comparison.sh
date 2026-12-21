@@ -66,11 +66,11 @@ from datetime import date, timedelta
 today = date.today()
 current_month = today.strftime("%Y-%m")
 previous_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-print(previous_month, current_month)
+print(previous_month, current_month, today.isoformat())
 PY
 }
 
-read -r PREVIOUS_MONTH CURRENT_MONTH < <(read_months)
+read -r PREVIOUS_MONTH CURRENT_MONTH AS_OF_DATE < <(read_months)
 
 run_cli transaction add --date "${PREVIOUS_MONTH}-15" --description "上月拆分消费" --amount -1000 --category 临时
 SPLIT_EXPENSE_ID="$(extract_id '已记录真实交易 #([0-9]+)' "拆分原消费")"
@@ -113,7 +113,7 @@ snapshot_database "$BEFORE"
 
 run_cli transaction compare-months --months "$PREVIOUS_MONTH" "$CURRENT_MONTH"
 assert_contains "月度分类净支出对比（按原消费月份）：$PREVIOUS_MONTH → $CURRENT_MONTH"
-assert_contains "月份状态：$PREVIOUS_MONTH 已结束；$CURRENT_MONTH 尚未结束，数据可能不完整。"
+assert_contains "月份状态：$PREVIOUS_MONTH 已结束；$CURRENT_MONTH 数据读取截至 $AS_OF_DATE（自然月尚未结束），数据可能不完整。"
 assert_contains '总计 | 980.00 元 | 650.00 元 | 减少 330.00 元 | 下降 33.7%'
 assert_contains '餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%'
 assert_contains '杂货 | 180.00 元 | 0.00 元 | 减少 180.00 元 | 下降 100.0%'

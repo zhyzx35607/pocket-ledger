@@ -9,6 +9,7 @@
 - 通过 CSV 导入向导批量导入银行或支付平台账单；预览字段映射、金额方向、重复行和分类后写入交易，并可撤销整批导入。
 - 将银行 CSV 流水与指定账户的账本交易逐笔核对；按金额和可调整的日期范围查找候选，手动确认关联，逐笔确认后才补记漏项。
 - 按年度汇总收入、支出和分类金额，可筛选年度交易明细并导出 CSV，便于自行核对报税资料。
+- 在网页或命令行比较两个月的分类净支出，查看各分类增加或减少的金额、变化率，并展开交易与关联退款明细。
 - 在“商家汇总”按日期范围查看各商家的消费笔数、退款抵扣后的实际支出和最近消费日期，并按实际支出排序；进入详情查看月度趋势与账单，并跳转到原交易修改。
 - 需要整理历史账单时，可导入收入、支出和退款 CSV；日常退款从原消费详情登记，并按月份查看现金流与分类消费。
 - 在月历中按天查看收入、支出和收支净额，并用支出颜色发现消费集中的日期；按月切换、点击日期核对交易并跳转到交易详情。
@@ -68,6 +69,8 @@ POCKET_LEDGER_DB="$demo_db" POCKET_LEDGER_HOST=127.0.0.1 \
 ```
 
 命令行与网页都可通过 `--db 路径` 指定账本文件，方便共用独立的演示数据。
+
+完成安装后，可直接运行下文的[月度分类对比示例](#复制即跑的双月对比示例)，在临时账本中查看两个月的分类变化。
 
 ## 本地启动与交易模板
 
@@ -283,95 +286,92 @@ CLI 和网页在确认时都会重新核对预览。若预览后匹配范围内�
 
 ## 按月对比分类净支出
 
-网页首页导航中的“月份分类对比”可打开对比页面，也可直接访问 <http://127.0.0.1:8000/month-category-comparison>。选择“基准月份”和“对比月份”后点击“开始对比”；默认选择上月和本月。基准月是比较参照，差额等于对比月净支出减去基准月净支出；差额为正表示净支出增加。结果表按净支出差额从高到低排列，增加项优先。变化率以基准月净支出为基数；某行基准月为零时不计算增长百分比，网页显示“—”。点击分类可查看两个所选月份内该分类的账目，再点击交易进入现有详情页核对记录。
+从首页导航进入“月份分类对比”，选择“基准月份”和“对比月份”，点击“开始对比”。默认比较上个自然月与当前月，结果按分类净支出差额降序排列，增加项优先。差额等于对比月净支出减去基准月净支出，变化率等于差额除以基准月净支出。基准月为零时，网页显示“—”，CLI 将新增消费标为“新增支出”。
 
-分类净支出按原消费月份统计：原始支出减去已到账且关联原消费的退款；即使退款次月到账，也归回原消费月份和分类抵扣，待退款不抵扣。拆分交易按拆分分类计入，拆分退款按分类分配抵扣；未指定分类的支出归入“未分类”。页面和命令行均列出两个月有净支出的分类，只有一侧有支出的分类仍会显示，另一侧金额为零。展开分类会分别列出两月的原始支出、退款及实际消费，退款明细保留实际到账日期，并可点击编号进入交易详情；某一侧无账目时会明确显示暂无交易。两个月都没有分类消费时，页面显示空结果，CLI 显示零额总计并说明所选月份无净分类支出；空账本会明确提示暂无交易记录。页面和命令均只读账本。
+点击分类可展开两个月的原始支出、退款抵扣与分类净贡献，再点击交易编号查看详情。只有一侧有净支出的分类也会列出，另一侧金额为零。两个月均无净支出时显示空结果，CLI 同时列出零额总计。对比查询只读账本。
 
-命令行可用 `pocket-ledger transaction compare-months` 查看同一账本的分类对比；省略月份时比较上月和本月，也可用 `--months 基准月 对比月` 指定两个月份。基准月净支出为零时不计算增长百分比，CLI 以“新增支出”标记，不代表百分比。运行 `pocket-ledger transaction list` 查找交易编号，再用 `pocket-ledger transaction detail 编号` 查看交易与退款关联详情。各命令可添加 `--db 路径` 读取指定账本，帮助信息可用 `pocket-ledger transaction compare-months --help` 查看。
+### 复制即跑的双月对比示例
 
-下面在临时账本中录入四笔虚构支出，比较 2025 年 11 月和 12 月。金额为负数表示支出：
-
-```bash
-demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度对比-XXXXXX.sqlite3")"
-pocket-ledger transaction add --date 2025-11-15 --description "午餐" \
-  --amount -800 --category 餐饮 --db "$demo_db"
-pocket-ledger transaction add --date 2025-11-18 --description "地铁" \
-  --amount -120 --category 交通 --db "$demo_db"
-pocket-ledger transaction add --date 2025-12-08 --description "午餐" \
-  --amount -600 --category 餐饮 --db "$demo_db"
-pocket-ledger transaction add --date 2025-12-12 --description "书籍" \
-  --amount -250 --category 购物 --db "$demo_db"
-pocket-ledger transaction compare-months --months 2025-11 2025-12 --db "$demo_db"
-```
-
-比较结果如下。基准月没有净支出而对比月有净支出时，CLI 显示“新增支出”而不显示增长百分比；两期均无净支出的分类不会列出。当前月份尚未结束时，输出会提示数据可能不完整：
-
-```text
-月度分类净支出对比（按原消费月份）：2025-11 → 2025-12
-分类按净支出差额降序排列，增加优先；差额为对比月减基准月。
-分类 | 2025-11（基准） | 2025-12（对比） | 净支出差额（对比-基准） | 变化率（相对基准月）
--- | ----------- | ----------- | --------- | ----------
-总计 | 920.00 元 | 850.00 元 | 减少 70.00 元 | 下降 7.6%
-购物 | 0.00 元 | 250.00 元 | 增加 250.00 元 | 新增支出
-餐饮 | 800.00 元 | 600.00 元 | 减少 200.00 元 | 下降 25.0%
-交通 | 120.00 元 | 0.00 元 | 减少 120.00 元 | 下降 100.0%
-月份状态：2025-11 已结束；2025-12 已结束。
-口径：已到账退款按原消费月份抵扣，待退款不抵扣实际支出；拆分交易按拆分分类计入。此命令只读，不修改账本。
-```
-
-也可以按日常账目记录收入和开销，再查看两个月的分类净支出变化。下面的工资用正数记录，支出用负数记录；金额为虚构示例，工资不计入分类净支出：
+先按“安装与运行”安装主 CLI，然后在项目根目录的同一终端执行下面的命令。示例使用独立临时账本，合成账目保存在 `examples/month_comparison/transactions.csv`，初始化脚本还会关联退款并建立账户转账。
 
 ```bash
-lifestyle_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本月度生活账目-XXXXXX.sqlite3")"
-pocket-ledger transaction add --date 2026-10-01 --description "工资" \
-  --amount 5200 --category 工资 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-10-03 --description "房租" \
-  --amount -1800 --category 住房 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-10-08 --description "日用品" \
-  --amount -480 --category 日用 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-10-12 --description "公交地铁" \
-  --amount -100 --category 交通 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-11-01 --description "工资" \
-  --amount 5200 --category 工资 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-11-03 --description "房租" \
-  --amount -1800 --category 住房 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-11-08 --description "日用品" \
-  --amount -610 --category 日用 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-11-12 --description "公交地铁" \
-  --amount -140 --category 交通 --db "$lifestyle_db"
-pocket-ledger transaction add --date 2026-11-20 --description "周末短途出行" \
-  --amount -280 --category 出行 --db "$lifestyle_db"
-pocket-ledger transaction compare-months --months 2026-10 2026-11 --db "$lifestyle_db"
+demo_db="$(mktemp "${TMPDIR:-/tmp}/pocket-ledger-month-comparison-XXXXXX.sqlite3")"
+bash examples/month_comparison/seed.sh "$demo_db"
+pocket-ledger transaction compare-months --months 2026-01 2026-02 --db "$demo_db"
 ```
 
-这个示例中，分类净支出总额从 10 月的 2,380 元增至 11 月的 2,830 元，增加 450 元（18.9%）；对比结果也会分别显示日用、交通和新增的出行支出。
+`--months` 后依次是基准月与对比月，上例即 `2026-01 → 2026-02`。金额单位为人民币元（CNY），主要结果如下。
 
-页面和 CLI 都比较原消费月的分类净支出，即分类原始支出减去已到账并关联的退款；待退款、收入和转账不计入。拆分退款按已保存的分类分配抵扣，页面展开明细可按两月核对支出和退款，单侧无账目会显示为空。对比只读账本，不会新增、修改或删除交易，也不会更改分类月预算。运行对比页面、分类明细和命令行的端到端冒烟流程，可使用临时账本验证结果与只读行为：
+| 分类 | 2026-01（基准） | 2026-02（对比） | 净支出差额 | 变化率 |
+| --- | ---: | ---: | ---: | --- |
+| 总计 | 1,080.00 | 1,150.00 | 增加 70.00 | 上升 6.5% |
+| 娱乐 | 0.00 | 200.00 | 增加 200.00 | 新增支出 |
+| 交通 | 120.00 | 250.00 | 增加 130.00 | 上升 108.3% |
+| 日用 | 50.00 | 50.00 | 无变化 | 无变化 |
+| 通讯 | 50.00 | 50.00 | 无变化 | 无变化 |
+| 书籍 | 60.00 | 0.00 | 减少 60.00 | 下降 100.0% |
+| 餐饮 | 800.00 | 600.00 | 减少 200.00 | 下降 25.0% |
+
+其中 1 月的 90 元书籍消费在 2 月收到 30 元退款，抵扣后归入 1 月的书籍净支出为 60 元。示例中的 77 元账户转账独立记录。
+
+可继续展开某个分类，或省略 `--months` 查看默认的上月与本月对比。
 
 ```bash
-python3 scripts/smoke_category_month_comparison.py
+pocket-ledger transaction compare-months --months 2026-01 2026-02 \
+  --category 书籍 --db "$demo_db"
+pocket-ledger transaction compare-months --db "$demo_db"
+pocket-ledger transaction compare-months --help
 ```
 
-在仓库根目录可复核分类月度对比对应的 CI 步骤。真实浏览器检查需要安装 `browser-smoke` 可选依赖和 Chromium；命令使用隔离的临时虚拟环境、账本和测试数据：
+在同一终端启动网页，继续查看这个演示账本。
 
 ```bash
-set -e
-ledger_ci_venv="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-ci-XXXXXX")"
-export PIP_CACHE_DIR="$ledger_ci_venv/pip-cache"
-python3 -m venv "$ledger_ci_venv"
-"$ledger_ci_venv/bin/python" -m pip install '.[browser-smoke]'
-"$ledger_ci_venv/bin/python" -m playwright install chromium
-PATH="$ledger_ci_venv/bin:$PATH" \
-  POCKET_LEDGER_CLI="$ledger_ci_venv/bin/pocket-ledger" \
-  "$ledger_ci_venv/bin/python" scripts/smoke_category_month_comparison.py --browser
-"$ledger_ci_venv/bin/python" -m compileall -q pocket_ledger scripts
-"$ledger_ci_venv/bin/python" -m unittest discover -s tests -v
+pocket-ledger serve --db "$demo_db"
 ```
 
-若分类月度对比冒烟失败，可运行恢复脚本隔离重跑 CLI、API 和真实浏览器检查；查看输出定位失败后，修复问题并重复运行：
+打开 <http://127.0.0.1:8000/month-category-comparison>，将基准月份设为 `2026-01`、对比月份设为 `2026-02`，点击“开始对比”即可核对同一结果。按 `Ctrl+C` 停止服务。
+
+### 金额与统计口径
+
+- 金额以整数分存储，命令行 `--amount` 接受元金额，例如 `--amount -12.34` 表示 12.34 元支出。普通收入用正数、支出用负数，展示金额保留两位小数。未指定币种时默认为 CNY。
+- 分类净支出按原消费月计算，等于原始支出减去已到账且关联原消费的退款。跨月到账退款归回原消费月份和分类抵扣一次，现金流按实际到账月记录。待退款单独展示，到账前不抵扣分类净支出。
+- 拆分交易按保存的分类分摊计入，拆分退款按分类分配抵扣。未指定分类的支出归入“未分类”。普通收入与账户转账均排除在分类净支出之外。
+- 月度对比要求单一币种，结果显示币种。遇到多币种会拒绝合计并提示使用单一币种账本。应用不进行汇率换算。
+- 当前自然月会显示“数据读取截至 YYYY-MM-DD（自然月尚未结束）”，日期使用运行应用的本机日期，表示读取账本的时间。统计包含所选自然月的全部已记账记录，也包括该月内未来日期的记录。已结束月份标记为“已结束”，未来月份标记为“尚未开始”。
+
+### 真实浏览器与命令行验收
+
+在项目根目录安装浏览器可选依赖，并优先复用本机已有的、与 Playwright 版本匹配的 Chromium。以下命令沿用安装步骤中的 `$ledger_venv`；已设置 `PLAYWRIGHT_BROWSERS_PATH` 时保留原值，否则使用当前用户的 Playwright 缓存目录：
 
 ```bash
-"$ledger_ci_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
+"$ledger_venv/bin/python" -m pip install '.[browser-smoke]'
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
+"$ledger_venv/bin/python" scripts/smoke_ledger_month_comparison.py \
+  --output-dir /tmp/pocket-ledger-month-comparison-evidence
+```
+
+缓存中没有匹配的 Chromium 时，才需要下载一次：
+
+```bash
+"$ledger_venv/bin/python" -m playwright install chromium
+```
+
+Linux 缺少 Chromium 所需系统库时，可改用 `"$ledger_venv/bin/python" -m playwright install --with-deps chromium`。安装系统库需要相应权限。
+
+脚本默认启动真实浏览器，并使用临时账本核对 CLI、页面、分类明细与退款口径。命令行日志和截图保存在指定的 `/tmp/pocket-ledger-month-comparison-evidence` 目录，实际文件名以脚本输出为准。
+
+现有分类对比回归流程仍可独立运行。加上 `--browser` 可同时检查真实浏览器，命令沿用上面已安装浏览器依赖的环境。
+
+```bash
+"$ledger_venv/bin/python" scripts/smoke_category_month_comparison.py --browser
+"$ledger_venv/bin/python" -m compileall -q pocket_ledger scripts
+"$ledger_venv/bin/python" -m unittest discover -s tests -v
+```
+
+如需按现有 CI 流程隔离重跑 CLI、API 和真实浏览器检查，可使用恢复脚本，完整 CI 步骤见 `.github/workflows/ci.yml`。
+
+```bash
+"$ledger_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
 ```
 
 ## 分类月预算
@@ -1089,7 +1089,7 @@ python3 scripts/smoke_category_budgets.py
 ```bash
 python3 scripts/smoke_category_budget.py
 # 可选：复用已安装的 Playwright Chromium，不会下载浏览器
-PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright python3 scripts/smoke_category_budget.py --browser
+PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright" python3 scripts/smoke_category_budget.py --browser
 ```
 
 运行月度分类对比网页与命令行冒烟测试，验证分类对比、分类交易明细、拆分交易按分类计入，以及次月到账退款回到原消费月份和分类抵扣；流程同时确认空月份和只读行为：

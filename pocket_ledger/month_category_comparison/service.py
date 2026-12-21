@@ -14,6 +14,16 @@ def _previous_month(month: str) -> str:
     return (date(year, month_number, 1) - timedelta(days=1)).strftime("%Y-%m")
 
 
+def _single_currency(currencies: set[str], scope: str) -> str | None:
+    if len(currencies) > 1:
+        currency_names = "、".join(sorted(currencies))
+        raise ValueError(
+            f"{scope}包含多种币种（{currency_names}），无法直接合计。"
+            "请使用单一币种账本进行比较"
+        )
+    return next(iter(currencies), None)
+
+
 def compare_months(
     ledger: Ledger, month: str, base_month: str | None = None
 ) -> dict[str, Any]:
@@ -21,11 +31,30 @@ def compare_months(
 
     ``month`` 是对比月，``base_month`` 是基准月。省略基准月时使用
     对比月的上一个自然月。分类按净支出差额降序排列，增加的分类优先。
+    所选月份的源支出及其已到账关联退款必须使用同一币种，全额退款的支出也参与币种检查。
     """
     month = _month(month)
     base_month = (
         _month(base_month) if base_month is not None else _previous_month(month)
     )
+    with ledger._connection() as db:
+        currencies = {
+            str(row["currency"])
+            for row in db.execute(
+                """WITH expenses AS (
+                       SELECT id, currency FROM transactions
+                       WHERE kind = 'expense' AND (date LIKE ? OR date LIKE ?)
+                   )
+                   SELECT currency FROM expenses
+                   UNION
+                   SELECT refund.currency FROM expenses
+                   JOIN refund_links link ON link.expense_id = expenses.id
+                   JOIN transactions refund ON refund.id = link.refund_id
+                   WHERE refund.kind = 'refund'""",
+                (month + "-%", base_month + "-%"),
+            )
+        }
+    currency = _single_currency(currencies, "所选月份的支出")
     summary = ledger.summary(month)
     base_summary = ledger.summary(base_month)
     current_total_cents = int(summary["consumption"]["net_expense_cents"])
@@ -57,10 +86,14 @@ def compare_months(
             }
         )
     categories.sort(key=lambda item: (-item["delta_cents"], item["category"]))
+    today = date.today().isoformat()
 
     return {
         "month": month,
         "base_month": base_month,
+        "currency": currency,
+        "as_of_date": today if month == today[:7] else None,
+        "base_as_of_date": today if base_month == today[:7] else None,
         "total_cents": current_total_cents,
         "base_total_cents": base_total_cents,
         "delta_cents": current_total_cents - base_total_cents,
@@ -86,25 +119,28 @@ def category_transactions(
 
     with ledger._connection() as db:
         transactions, links = ledger._refund_state(db)
+        transaction_currencies = {
+            str(row["id"]): str(row["currency"])
+            for row in db.execute(
+                "SELECT id, currency FROM transactions "
+                "WHERE kind IN ('expense', 'refund')"
+            )
+        }
         expense_ids = {
             str(item["id"])
             for item in transactions
             if item.get("kind") == "expense" and str(item.get("date", ""))[:7] == month
         }
-        splits = (
-            [
-                dict(row)
-                for row in db.execute(
-                    "SELECT transaction_id, category, amount_cents FROM splits "
-                    "WHERE transaction_id IN ("
-                    + ",".join("?" for _ in expense_ids)
-                    + ") ORDER BY position, id",
-                    tuple(sorted(int(expense_id) for expense_id in expense_ids)),
-                )
-            ]
-            if expense_ids
-            else []
-        )
+        splits = [
+            dict(row)
+            for row in db.execute(
+                "SELECT s.transaction_id, s.category, s.amount_cents FROM splits s "
+                "JOIN transactions t ON t.id = s.transaction_id "
+                "WHERE t.kind = 'expense' AND t.date LIKE ? "
+                "ORDER BY s.position, s.id",
+                (month + "-%",),
+            )
+        ]
         allocations = [
             dict(row)
             for row in db.execute(
@@ -141,7 +177,6 @@ def category_transactions(
             refunds_by_expense.get(expense_id, []),
             key=lambda item: (str(item["date"]), str(item["id"])),
         )
-        refund_by_category: dict[str, int] = {}
         refund_details: list[dict[str, Any]] = []
         prior_refund_by_category: dict[str, int] = {}
         for index, refund in enumerate(refund_transactions):
@@ -167,9 +202,6 @@ def category_transactions(
                     refund_category, 0
                 )
                 if allocated_cents:
-                    refund_by_category[refund_category] = (
-                        refund_by_category.get(refund_category, 0) + allocated_cents
-                    )
                     if refund_category == category:
                         refund_details.append(
                             {
@@ -206,12 +238,20 @@ def category_transactions(
                 "date": str(expense["date"]),
                 "description": str(expense["description"]),
                 "category": category,
+                "currency": transaction_currencies[expense_id],
                 "gross_expense_cents": gross_cents,
                 "refund_cents": refund_cents,
                 "amount_cents": gross_cents - refund_cents,
                 "refunds": refund_details,
             }
         )
+    currencies = {str(item["currency"]) for item in results}
+    currencies.update(
+        transaction_currencies[str(refund["id"])]
+        for item in results
+        for refund in item["refunds"]
+    )
+    _single_currency(currencies, "所选月份的分类支出")
     return results
 
 

@@ -230,7 +230,7 @@ def _check_cli(cli: Path, db_path: Path) -> str:
         EMPTY_BASE_MONTH, EMPTY_COMPARISON_MONTH,
     )
     require(
-        "总计 | 0.00 元 | 0.00 元 | 无变化 | 无变化" in empty,
+        "总计 | 0.00 | 0.00 | 无变化 | 无变化" in empty,
         f"空月份 CLI 对比结果不正确：\n{empty}",
     )
     require(
@@ -442,9 +442,9 @@ def _check_browser(
             expect(page.locator("#comparisonTotalLabel")).to_have_text(
                 f"{EMPTY_COMPARISON_MONTH} 分类净支出"
             )
-            expect(page.locator("#baseTotal")).to_have_text("¥0.00")
-            expect(page.locator("#comparisonTotal")).to_have_text("¥0.00")
-            expect(page.locator("#totalDelta")).to_have_text("¥0.00")
+            expect(page.locator("#baseTotal")).to_have_text("0.00")
+            expect(page.locator("#comparisonTotal")).to_have_text("0.00")
+            expect(page.locator("#totalDelta")).to_have_text("0.00")
             expect(page.locator("#comparisonResults")).to_contain_text(
                 "这两个月暂无分类消费"
             )
