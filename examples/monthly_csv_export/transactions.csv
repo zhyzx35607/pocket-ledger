@@ -1,0 +1,10 @@
+id,date,description,category,kind,amount,note
+csv-export-01,2026-12-01,十二月工资,收入,income,5200.00,脱敏收入样例
+csv-export-02,2026-12-02,社区超市,日用,expense,-126.80,"含咖啡,甜点"
+csv-export-03,2026-12-05,打车去车站,交通,expense,-48.50,"他说""已报销"""
+csv-export-04,2026-12-09,周末晚餐,餐饮,expense,-188.00,"第一行
+第二行"
+csv-export-05,2026-12-15,公交充值,交通,expense,-100.00,交通卡充值
+csv-export-06,2026-12-20,药店,健康,expense,-76.40,脱敏医疗消费
+csv-export-07,2026-11-30,十一月消费,餐饮,expense,-30.00,月份筛选之外
+csv-export-08,2027-01-02,一月预付,日用,expense,-55.00,月份筛选之外
