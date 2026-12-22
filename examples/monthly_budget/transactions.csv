@@ -1,0 +1,7 @@
+id,date,description,category,kind,amount,note
+monthly-budget-01,2026-12-02,超市日用品,日用,expense,-150.00,合成示例数据
+monthly-budget-02,2026-12-12,家居消耗品,日用,expense,-100.00,合成示例数据
+monthly-budget-03,2026-12-03,工作日午餐,餐饮,expense,-180.00,合成示例数据
+monthly-budget-04,2026-12-13,周末晚餐,餐饮,expense,-220.00,合成示例数据
+monthly-budget-05,2026-12-04,地铁通勤,交通,expense,-200.00,合成示例数据
+monthly-budget-06,2026-12-14,网约车,交通,expense,-150.00,合成示例数据
