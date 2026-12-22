@@ -44,6 +44,15 @@ fi
 "$ledger_cli" transaction refund "$books_id" --amount 30.00 --date 2026-02-05 \
   --description 合成跨月购书退款 --yes --db "$demo_db"
 
+"$ledger_cli" transaction add --date 2026-01-06 --description 合成一月美元餐饮 \
+  --amount -20.00 --category 餐饮 --currency USD --db "$demo_db"
+"$ledger_cli" transaction add --date 2026-01-16 --description 合成一月美元购书 \
+  --amount -15.00 --category 书籍 --currency USD --db "$demo_db"
+"$ledger_cli" transaction add --date 2026-02-06 --description 合成二月美元餐饮 \
+  --amount -30.00 --category 餐饮 --currency USD --db "$demo_db"
+"$ledger_cli" transaction add --date 2026-02-13 --description 合成二月美元娱乐 \
+  --amount -10.00 --category 娱乐 --currency USD --db "$demo_db"
+
 cash_output="$("$ledger_cli" account add --name 合成现金 --opening-balance 1000 --db "$demo_db")"
 printf '%s\n' "$cash_output"
 [[ "$cash_output" =~ \#([0-9]+) ]]

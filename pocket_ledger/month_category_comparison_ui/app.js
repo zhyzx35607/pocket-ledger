@@ -132,7 +132,13 @@ function renderCurrencySections(data) {
       if (item.currency === activeCurrency && category.category === activeCategory) {
         row.classList.add('selected');
       }
-      cell(row, category.category, 'category-name');
+      const categoryLink = document.createElement('a');
+      const categoryParams = new URLSearchParams({
+        base_month: data.base_month, month: data.month, category: category.category, currency: item.currency,
+      });
+      categoryLink.href = '/month-category-comparison?' + categoryParams + '#transactionsTitle';
+      categoryLink.textContent = category.category;
+      cell(row, '', 'category-name').append(categoryLink);
       cell(row, money(category.base_cents), 'amount');
       cell(row, money(category.current_cents), 'amount');
       cell(row, signedMoney(category.delta_cents, item.currency),
@@ -206,12 +212,15 @@ function addExpenseRow(body, item) {
   }
 }
 
-function renderMonthTransactions(container, month, items, currency) {
+function renderMonthTransactions(container, month, items, currency, role) {
   const section = document.createElement('section');
   section.className = 'month-transactions';
+  const roleLabel = document.createElement('p');
+  roleLabel.className = 'month-role';
+  roleLabel.textContent = role;
   const heading = document.createElement('h3');
   heading.textContent = month;
-  section.append(heading);
+  section.append(roleLabel, heading);
   if (!items.length) {
     const empty = document.createElement('p');
     empty.className = 'empty-state';
@@ -245,6 +254,8 @@ async function showCategory(currency, category) {
   const {base_month: baseMonth, month: comparisonMonth} = activeComparison;
   activeCategory = category;
   activeCurrency = currency;
+  const params = new URLSearchParams({base_month: baseMonth, month: comparisonMonth, category, currency});
+  history.replaceState(null, '', '/month-category-comparison?' + params + '#transactionsTitle');
   for (const row of $('currencySections').querySelectorAll('[data-category]')) {
     row.classList.toggle('selected', row.dataset.currency === currency && row.dataset.category === category);
   }
@@ -256,13 +267,12 @@ async function showCategory(currency, category) {
   loading.textContent = '正在读取分类明细…';
   $('categoryTransactions').append(loading);
   try {
-    const params = new URLSearchParams({base_month: baseMonth, month: comparisonMonth, category, currency});
     const data = await getJson('/api/month-category-comparison/transactions', params);
     if (request !== transactionRequest) return;
     const container = $('categoryTransactions');
     container.replaceChildren();
-    renderMonthTransactions(container, data.base_month, data.base_transactions, currency);
-    renderMonthTransactions(container, data.month, data.comparison_transactions, currency);
+    renderMonthTransactions(container, data.base_month, data.base_transactions, currency, '基准月份');
+    renderMonthTransactions(container, data.month, data.comparison_transactions, currency, '对比月份');
   } catch (error) {
     if (request !== transactionRequest) return;
     $('categoryTransactions').replaceChildren();
@@ -273,7 +283,7 @@ async function showCategory(currency, category) {
   }
 }
 
-async function compare() {
+async function compare(selection = null) {
   if (!$('comparisonForm').reportValidity()) return;
   const request = ++comparisonRequest;
   ++transactionRequest;
@@ -303,6 +313,10 @@ async function compare() {
     renderComparison(data);
     $('status').textContent = '差额为对比月减基准月，正数表示净支出增加。点击分类名称查看两月明细。';
     history.replaceState(null, '', '/month-category-comparison?' + params);
+    if (selection && (data.currencies || []).some(item => item.currency === selection.currency
+      && (item.categories || []).some(category => category.category === selection.category))) {
+      showCategory(selection.currency, selection.category);
+    }
   } catch (error) {
     if (request !== comparisonRequest) return;
     $('status').className = 'status error';
@@ -326,13 +340,17 @@ $('sortOrder').addEventListener('change', () => {
 });
 $('currencySections').addEventListener('click', event => {
   const row = event.target.closest('[data-category]');
-  if (row) showCategory(row.dataset.currency, row.dataset.category);
+  if (!row || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showCategory(row.dataset.currency, row.dataset.category);
 });
 $('currencySections').addEventListener('keydown', event => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
+  if (event.target.closest('a')) return;
   const row = event.target.closest('[data-category]');
   if (!row) return;
   event.preventDefault();
   showCategory(row.dataset.currency, row.dataset.category);
 });
-compare();
+const initialParams = new URLSearchParams(location.search);
+compare({category: initialParams.get('category'), currency: initialParams.get('currency')});

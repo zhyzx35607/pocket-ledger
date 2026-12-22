@@ -200,7 +200,7 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
         self.assertIn("基准月和对比月", output)
         self.assertIn("收入和账户转账排除", output)
         self.assertIn("金额保留两位小数", output)
-        self.assertIn("单一币种", output)
+        self.assertIn("各币种分开比较", output)
         self.assertIn("已到账退款", output)
         self.assertIn("当前月显示数据读取截至日期", output)
 

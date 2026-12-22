@@ -34,14 +34,30 @@ from pocket_ledger import receipt_attachments
 SAMPLE = ROOT / "examples" / "month_comparison" / "transactions.csv"
 BASE_MONTH = "2026-01"
 COMPARISON_MONTH = "2026-02"
-EXPECTED_CATEGORIES = ["娱乐", "交通", "日用", "通讯", "书籍", "餐饮"]
-EXPECTED_AMOUNTS = {
-    "娱乐": (0, 20000),
-    "交通": (12000, 25000),
-    "日用": (5000, 5000),
-    "通讯": (5000, 5000),
-    "书籍": (6000, 0),
-    "餐饮": (80000, 60000),
+EXPECTED_CURRENCIES = {
+    "CNY": {
+        "base_total_cents": 108000,
+        "total_cents": 115000,
+        "categories": ["娱乐", "交通", "日用", "通讯", "书籍", "餐饮"],
+        "amounts": {
+            "娱乐": (0, 20000),
+            "交通": (12000, 25000),
+            "日用": (5000, 5000),
+            "通讯": (5000, 5000),
+            "书籍": (6000, 0),
+            "餐饮": (80000, 60000),
+        },
+    },
+    "USD": {
+        "base_total_cents": 3500,
+        "total_cents": 4000,
+        "categories": ["娱乐", "餐饮", "书籍"],
+        "amounts": {
+            "娱乐": (0, 1000),
+            "餐饮": (2000, 3000),
+            "书籍": (1500, 0),
+        },
+    },
 }
 
 
@@ -110,6 +126,14 @@ def child_environment(db_path: Path | None = None) -> dict[str, str]:
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     if db_path is not None:
         environment["POCKET_LEDGER_DB"] = str(db_path)
+        isolated_home = db_path.parent / "child-home"
+    else:
+        environment.pop("POCKET_LEDGER_DB", None)
+        isolated_home = Path(environment.get("TMPDIR") or tempfile.gettempdir()) / "pocket-ledger-smoke-child-home"
+    environment["HOME"] = str(isolated_home)
+    environment["XDG_DATA_HOME"] = str(isolated_home / "data")
+    environment["XDG_CONFIG_HOME"] = str(isolated_home / "config")
+    environment["XDG_CACHE_HOME"] = str(isolated_home / "cache")
     return environment
 
 
@@ -231,6 +255,17 @@ def seed_ledger(cli: Path, db: Path, evidence: Path) -> None:
         "--from-account", account_ids[0], "--to-account", account_ids[1],
         "--amount", "77.00", "--date", "2026-02-10", "--note", "合成账户调拨",
     )
+    for index, (day, description, category, amount) in enumerate((
+        ("2026-01-06", "合成一月美元餐饮", "餐饮", "-20.00"),
+        ("2026-01-16", "合成一月美元购书", "书籍", "-15.00"),
+        ("2026-02-06", "合成二月美元餐饮", "餐饮", "-30.00"),
+        ("2026-02-13", "合成二月美元娱乐", "娱乐", "-10.00"),
+    ), start=1):
+        run_cli(
+            cli, db, evidence, f"seed-usd-{index}", "transaction", "add",
+            "--date", day, "--description", description,
+            "--amount", amount, "--category", category, "--currency", "USD",
+        )
 
 
 def check_duplicate_review(cli: Path, db: Path, evidence: Path) -> None:
@@ -242,31 +277,6 @@ def check_duplicate_review(cli: Path, db: Path, evidence: Path) -> None:
     after = snapshot_database(db)
     (evidence / "duplicate-review-database-after.json").write_text(after, encoding="utf-8")
     require(before == after, "重复核对命令改变了合成账本的 schema 或表记录")
-
-
-def check_mixed_currency_rejection(cli: Path, work: Path, evidence: Path) -> str:
-    db = work / "mixed-currency.sqlite3"
-    run_cli(
-        cli, db, evidence, "mixed-currency-cny", "transaction", "add",
-        "--date", "2026-01-10", "--description", "合成 CNY 支出",
-        "--amount", "-10.00", "--category", "测试", "--currency", "CNY",
-    )
-    run_cli(
-        cli, db, evidence, "mixed-currency-usd", "transaction", "add",
-        "--date", "2026-02-10", "--description", "合成 USD 支出",
-        "--amount", "-10.00", "--category", "测试", "--currency", "USD",
-    )
-    before = snapshot_database(db)
-    (evidence / "mixed-currency-database-before.json").write_text(before, encoding="utf-8")
-    output = run_rejected_cli(
-        cli, db, evidence, "mixed-currency-compare-rejected",
-        "transaction", "compare-months", "--months", BASE_MONTH, COMPARISON_MONTH,
-    )
-    require("包含多种币种（CNY、USD）" in output, "多币种比较未明确拒绝并列出币种")
-    after = snapshot_database(db)
-    (evidence / "mixed-currency-database-after.json").write_text(after, encoding="utf-8")
-    require(before == after, "拒绝多币种比较时意外改变了测试账本")
-    return output
 
 
 def snapshot_database(db: Path) -> str:

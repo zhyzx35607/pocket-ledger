@@ -110,10 +110,13 @@ def _add_transaction(
     description: str,
     amount: str,
     category: str | None = None,
+    *,
+    currency: str = "CNY",
 ) -> int:
     arguments = [
         "transaction", "add", "--date", day, "--description", description,
         "--amount", amount,
+        "--currency", currency,
     ]
     if category is not None:
         arguments.extend(("--category", category))
@@ -150,6 +153,10 @@ def _seed_ledger(cli: Path, db_path: Path) -> None:
         cli, db_path, f"{COMPARISON_MONTH}-11", "新增分类消费", "-50", "新增分类"
     )
     _add_transaction(cli, db_path, f"{COMPARISON_MONTH}-12", "对比月默认分类消费", "-30")
+    _add_transaction(
+        cli, db_path, f"{COMPARISON_MONTH}-13", "美元餐饮消费", "-25", "餐饮",
+        currency="USD",
+    )
 
 
 def _snapshot_database(db_path: Path) -> str:
@@ -189,6 +196,10 @@ def _check_cli(cli: Path, db_path: Path) -> str:
         "基准侧分类 | 60.00 元 | 0.00 元 | 减少 60.00 元 | 下降 100.0%",
         "餐饮 | 720.00 元 | 600.00 元 | 减少 120.00 元 | 下降 16.7%",
         "杂货 | 180.00 元 | 0.00 元 | 减少 180.00 元 | 下降 100.0%",
+        "金额币种｜CNY",
+        "金额币种｜USD",
+        "总计 | USD 0.00 | USD 25.00 | 增加 USD 25.00 | 新增支出",
+        "餐饮 | USD 0.00 | USD 25.00 | 增加 USD 25.00 | 新增支出",
         f"月份状态：{BASE_MONTH} 已结束；{COMPARISON_MONTH} 已结束。",
         "已到账退款按原消费月份抵扣一次",
         "拆分交易按拆分分类计入",
@@ -197,9 +208,12 @@ def _check_cli(cli: Path, db_path: Path) -> str:
     for expected in expected_lines:
         require(expected in output, f"CLI 对比输出缺少 {expected!r}：\n{output}")
 
+    output_lines = output.splitlines()
+    cny_start = output_lines.index("金额币种｜CNY") + 1
+    usd_start = output_lines.index("金额币种｜USD")
     category_lines = [
         line.split(" | ", 1)[0]
-        for line in output.splitlines()
+        for line in output_lines[cny_start:usd_start]
         if " | " in line and line.split(" | ", 1)[0] in CATEGORIES
     ]
     require(
@@ -230,7 +244,7 @@ def _check_cli(cli: Path, db_path: Path) -> str:
         EMPTY_BASE_MONTH, EMPTY_COMPARISON_MONTH,
     )
     require(
-        "总计 | 0.00 | 0.00 | 无变化 | 无变化" in empty,
+        "所选月份均无净分类支出。" in empty,
         f"空月份 CLI 对比结果不正确：\n{empty}",
     )
     require(
@@ -255,11 +269,33 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
     comparison = _json(url, f"/api/month-category-comparison?{query}")
     require(comparison["month"] == COMPARISON_MONTH, "API 返回的对比月错误")
     require(comparison["base_month"] == BASE_MONTH, "API 返回的基准月错误")
-    require(comparison["base_total_cents"] == 98000, "API 基准月总支出应为 98000 分")
-    require(comparison["total_cents"] == 68000, "API 对比月总支出应为 68000 分")
-    require(comparison["delta_cents"] == -30000, "API 总支出差额应为 -30000 分")
+    require(comparison["currency"] is None, "多币种 API 应分别返回币种结果")
+    require(
+        all(key not in comparison for key in ("total_cents", "base_total_cents", "delta_cents", "categories")),
+        "多币种 API 返回了跨币种合计",
+    )
+    currencies = {item["currency"]: item for item in comparison["currencies"]}
+    require(set(currencies) == {"CNY", "USD"}, f"API 币种集合错误：{set(currencies)}")
+    cny = currencies["CNY"]
+    require(cny["base_total_cents"] == 98000, "API CNY 基准月总支出应为 98000 分")
+    require(cny["total_cents"] == 68000, "API CNY 对比月总支出应为 68000 分")
+    require(cny["delta_cents"] == -30000, "API CNY 总支出差额应为 -30000 分")
+    usd = currencies["USD"]
+    require(
+        (usd["base_total_cents"], usd["total_cents"], usd["delta_cents"]) == (0, 2500, 2500),
+        f"API USD 零基期对比金额错误：{usd}",
+    )
+    require(
+        len(usd["categories"]) == 1
+        and usd["categories"][0]["category"] == "餐饮"
+        and usd["categories"][0]["base_cents"] == 0
+        and usd["categories"][0]["current_cents"] == 2500
+        and usd["categories"][0]["delta_cents"] == 2500
+        and usd["categories"][0]["change_percent"] is None,
+        f"API USD 分类结果错误：{usd['categories']}",
+    )
 
-    categories = {item["category"]: item for item in comparison["categories"]}
+    categories = {item["category"]: item for item in cny["categories"]}
     require(set(categories) == set(CATEGORIES), f"API 分类集合错误：{set(categories)}")
     for category, expected in CATEGORIES.items():
         item = categories[category]
@@ -274,19 +310,19 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
                 item["change_percent"] is None,
                 f"{category} 基准月金额为零时变化比例应为 null：{item}",
             )
-    ranked_categories = [item["category"] for item in comparison["categories"]]
+    ranked_categories = [item["category"] for item in cny["categories"]]
     require(
         ranked_categories == list(CATEGORIES),
         f"API 分类排序错误：{ranked_categories}，预期 {list(CATEGORIES)}",
     )
     require(
-        sum(item["base_cents"] for item in comparison["categories"])
-        == comparison["base_total_cents"],
+        sum(item["base_cents"] for item in cny["categories"])
+        == cny["base_total_cents"],
         "API 基准月分类金额之和与摘要不一致",
     )
     require(
-        sum(item["current_cents"] for item in comparison["categories"])
-        == comparison["total_cents"],
+        sum(item["current_cents"] for item in cny["categories"])
+        == cny["total_cents"],
         "API 对比月分类金额之和与摘要不一致",
     )
 
@@ -294,10 +330,12 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "month": COMPARISON_MONTH,
         "base_month": BASE_MONTH,
         "category": "餐饮",
+        "currency": "CNY",
         "period": "full_month",
     })
     details = _json(url, f"/api/month-category-comparison/transactions?{detail_query}")
     require(details["category"] == "餐饮", "交易明细 API 返回的分类错误")
+    require(details["currency"] == "CNY", "交易明细 API 返回的币种错误")
     base_details = details["base_transactions"]
     comparison_details = details["comparison_transactions"]
     require(
@@ -331,6 +369,24 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "餐饮基准月交易明细合计应为 72000 分",
     )
 
+    usd_detail_query = urllib.parse.urlencode({
+        "month": COMPARISON_MONTH,
+        "base_month": BASE_MONTH,
+        "category": "餐饮",
+        "currency": "USD",
+        "period": "full_month",
+    })
+    usd_details = _json(url, f"/api/month-category-comparison/transactions?{usd_detail_query}")
+    require(usd_details["currency"] == "USD", "USD 交易明细 API 返回的币种错误")
+    require(usd_details["base_transactions"] == [], "USD 零基期明细应为空")
+    require(
+        len(usd_details["comparison_transactions"]) == 1
+        and usd_details["comparison_transactions"][0]["description"] == "美元餐饮消费"
+        and usd_details["comparison_transactions"][0]["amount_cents"] == 2500
+        and usd_details["comparison_transactions"][0]["currency"] == "USD",
+        f"USD 明细混入其他币种交易：{usd_details}",
+    )
+
     empty_query = urllib.parse.urlencode({
         "month": EMPTY_COMPARISON_MONTH,
         "base_month": EMPTY_BASE_MONTH,
@@ -344,6 +400,7 @@ def _check_api(url: str) -> tuple[dict[str, Any], dict[str, Any]]:
         f"空月份 API 总额应全为零：{empty}",
     )
     require(empty["categories"] == [], f"空月份 API 分类列表应为空：{empty['categories']}")
+    require(empty["currencies"] == [], f"空月份 API 币种列表应为空：{empty['currencies']}")
     return comparison, details
 
 
@@ -436,49 +493,48 @@ def _check_browser(
             )
             expect(page.locator("#baseMonth")).to_have_value(EMPTY_BASE_MONTH)
             expect(page.locator("#comparisonMonth")).to_have_value(EMPTY_COMPARISON_MONTH)
-            expect(page.locator("#baseTotalLabel")).to_have_text(
-                f"{EMPTY_BASE_MONTH} 分类净支出"
+            expect(page.locator("#currencySections .empty-state")).to_have_text(
+                "所选月份暂无分类净支出"
             )
-            expect(page.locator("#comparisonTotalLabel")).to_have_text(
-                f"{EMPTY_COMPARISON_MONTH} 分类净支出"
-            )
-            expect(page.locator("#baseTotal")).to_have_text("0.00")
-            expect(page.locator("#comparisonTotal")).to_have_text("0.00")
-            expect(page.locator("#totalDelta")).to_have_text("0.00")
-            expect(page.locator("#comparisonResults")).to_contain_text(
-                "这两个月暂无分类消费"
-            )
+            expect(page.locator("#currencySections .currency-section")).to_have_count(0)
 
             page.locator("#baseMonth").fill(BASE_MONTH)
             page.locator("#comparisonMonth").fill(COMPARISON_MONTH)
             page.locator("#compareButton").click()
-            expect(page.locator("#baseTotalLabel")).to_have_text(f"{BASE_MONTH} 分类净支出")
-            expect(page.locator("#comparisonTotalLabel")).to_have_text(
-                f"{COMPARISON_MONTH} 分类净支出"
-            )
-            expect(page.locator("#baseTotal")).to_have_text("¥980.00")
-            expect(page.locator("#comparisonTotal")).to_have_text("¥680.00")
-            expect(page.locator("#totalDelta")).to_have_text("−¥300.00")
+            cny_section = page.locator('#currencySections .currency-section[data-currency="CNY"]')
+            usd_section = page.locator('#currencySections .currency-section[data-currency="USD"]')
+            expect(page.locator("#currencySections .currency-section")).to_have_count(2)
+            cny_cards = cny_section.locator(".currency-cards .card strong")
+            expect(cny_cards.nth(0)).to_have_text("¥980.00")
+            expect(cny_cards.nth(1)).to_have_text("¥680.00")
+            expect(cny_cards.nth(2)).to_have_text("−¥300.00")
+            usd_cards = usd_section.locator(".currency-cards .card strong")
+            expect(usd_cards.nth(0)).to_have_text("USD 0.00")
+            expect(usd_cards.nth(1)).to_have_text("USD 25.00")
+            expect(usd_cards.nth(2)).to_have_text("+USD 25.00")
 
             expected_order = list(CATEGORIES)
-            rendered_rows = page.locator("#comparisonResults [data-category]")
+            rendered_rows = cny_section.locator("[data-category]")
             expect(rendered_rows).to_have_count(len(expected_order))
             require(
                 rendered_rows.evaluate_all("rows => rows.map(row => row.dataset.category)")
                 == expected_order,
                 "网页分类排序与 CLI/API 结果不一致",
             )
-            category_rows = {item["category"]: item for item in comparison["categories"]}
+            currencies = {item["currency"]: item for item in comparison["currencies"]}
+            category_rows = {
+                item["category"]: item for item in currencies["CNY"]["categories"]
+            }
             for index, category in enumerate(expected_order):
                 row = rendered_rows.nth(index)
                 values = row.locator("td")
                 item = category_rows[category]
-                expect(values.nth(0)).to_have_text(category)
+                expect(values.nth(0)).to_contain_text(category)
                 expect(values.nth(1)).to_have_text(_money_text(item["base_cents"]))
                 expect(values.nth(2)).to_have_text(_money_text(item["current_cents"]))
                 expect(values.nth(3)).to_have_text(_signed_money_text(item["delta_cents"]))
 
-            food_row = page.locator('[data-category="餐饮"]')
+            food_row = cny_section.locator('[data-category="餐饮"]')
             food_row.click()
             detail_container = page.locator("#categoryTransactions")
             expect(detail_container).to_contain_text("拆分月度消费")
@@ -511,6 +567,21 @@ def _check_browser(
             expect(comparison_expense.nth(0).locator("td").nth(3)).to_have_text("600.00")
             expect(comparison_expense.nth(0).locator("td").nth(4)).to_have_text("0.00")
             expect(comparison_expense.nth(0).locator("td").nth(5)).to_have_text("600.00")
+
+            usd_food_row = usd_section.locator('[data-category="餐饮"]')
+            expect(usd_food_row).to_have_count(1)
+            expect(usd_food_row.locator("td").nth(1)).to_have_text("0.00")
+            expect(usd_food_row.locator("td").nth(2)).to_have_text("25.00")
+            usd_food_row.click()
+            expect(detail_container).to_contain_text("美元餐饮消费")
+            expect(detail_container).not_to_contain_text("对比月餐饮消费")
+            usd_sections = detail_container.locator(".month-transactions")
+            expect(usd_sections).to_have_count(2)
+            expect(usd_sections.nth(0)).to_contain_text("该月此分类暂无交易")
+            usd_expense = usd_sections.nth(1).locator("tbody tr:not(.refund-row)")
+            expect(usd_expense).to_have_count(1)
+            expect(usd_expense.nth(0).locator("td").nth(2)).to_have_text("美元餐饮消费")
+            expect(usd_expense.nth(0).locator("td").nth(5)).to_have_text("25.00")
 
             page.screenshot(path=str(screenshot_path), full_page=True)
             require(not browser_errors, "浏览器检测到错误：\n" + "\n".join(browser_errors))

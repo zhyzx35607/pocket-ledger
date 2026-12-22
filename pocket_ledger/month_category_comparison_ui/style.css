@@ -58,6 +58,7 @@ td.amount,th.amount{text-align:right;font-variant-numeric:tabular-nums}
 #currencySections tr[data-category]:focus-visible{outline:2px solid var(--green)}
 .transaction-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .month-transactions{min-width:0}
+.month-role{font-size:13px;color:var(--muted);margin:0}
 .month-transactions h3{font-size:15px;margin:0 0 10px}
 .month-transactions td,.month-transactions th{padding:8px 5px;font-size:13px}
 .month-transactions td.amount,.month-transactions th.amount{min-width:64px}
