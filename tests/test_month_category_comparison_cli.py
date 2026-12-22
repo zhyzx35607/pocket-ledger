@@ -169,17 +169,29 @@ class MonthCategoryComparisonCliTests(unittest.TestCase):
         self.assertIn("主要增支类别（最多三项）｜食品 增加 USD 21.25", output)
         self.assertNotIn(" 元", output)
 
-    def test_mixed_currencies_fail_with_a_chinese_error_before_any_totals(self):
+    def test_mixed_currencies_are_reported_separately_with_zero_baseline(self):
         self.ledger.add_transaction("2026-01-01", "食品采购", -1000, "食品", currency="CNY")
         self.ledger.add_transaction("2026-02-01", "食品采购", -1000, "食品", currency="USD")
 
-        with self.assertRaises(subprocess.CalledProcessError) as rejected:
-            self.run_cli("--months", "2026-01", "2026-02")
+        output = self.run_cli("--months", "2026-01", "2026-02")
 
-        self.assertEqual(rejected.exception.returncode, 2)
-        self.assertIn("多种币种", rejected.exception.stderr)
-        self.assertNotIn("Traceback", rejected.exception.stderr)
-        self.assertNotIn("总计", rejected.exception.stdout)
+        self.assertIn("金额币种｜CNY", output)
+        self.assertIn("总计 | 10.00 元 | 0.00 元 | 减少 10.00 元 | 下降 100.0%", output)
+        self.assertIn("食品 | 10.00 元 | 0.00 元 | 减少 10.00 元 | 下降 100.0%", output)
+        self.assertIn("金额币种｜USD", output)
+        self.assertIn("总计 | USD 0.00 | USD 10.00 | 增加 USD 10.00 | 新增支出", output)
+        self.assertIn("食品 | USD 0.00 | USD 10.00 | 增加 USD 10.00 | 新增支出", output)
+
+    def test_blank_category_is_rejected(self):
+        for category in ("", "   "):
+            with self.subTest(category=category):
+                with self.assertRaises(subprocess.CalledProcessError) as rejected:
+                    self.run_cli(
+                        "--months", "2026-01", "2026-02", "--category", category
+                    )
+
+                self.assertEqual(rejected.exception.returncode, 2)
+                self.assertIn("分类不能为空", rejected.exception.stderr)
 
     def test_help_explains_month_order_currency_and_reporting_rules(self):
         output = self.run_cli("--help")

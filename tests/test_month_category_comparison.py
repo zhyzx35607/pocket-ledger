@@ -110,27 +110,91 @@ class MonthCategoryComparisonTests(unittest.TestCase):
         self.assertEqual(result["categories"], [])
         self.assertIsNone(result["currency"])
 
-    def test_comparison_rejects_currency_mismatch_after_full_refund(self):
+    def test_comparison_keeps_currencies_separate_after_full_refund(self):
         expense = self.add_expense("2026-01-10", "退回商品", 1000, "食品")
         self.ledger.register_refund(expense["id"], 1000, date="2026-03-01")
         self.ledger.add_transaction(
             "2026-02-05", "外币食品", -2000, "食品", currency="USD"
         )
 
-        with self.assertRaisesRegex(ValueError, "多种币种.*CNY、USD"):
-            compare_months(self.ledger, "2026-02", "2026-01")
+        result = compare_months(self.ledger, "2026-02", "2026-01")
 
-    def test_comparison_and_detail_reject_multiple_currencies_in_one_month(self):
+        self.assertIsNone(result["currency"])
+        self.assertNotIn("total_cents", result)
+        self.assertEqual(
+            [
+                (
+                    item["currency"],
+                    item["total_cents"],
+                    item["base_total_cents"],
+                    item["delta_cents"],
+                    {
+                        category["category"]: (
+                            category["current_cents"],
+                            category["base_cents"],
+                            category["delta_cents"],
+                        )
+                        for category in item["categories"]
+                    },
+                )
+                for item in result["currencies"]
+            ],
+            [
+                ("CNY", 0, 0, 0, {}),
+                ("USD", 2000, 0, 2000, {"食品": (2000, 0, 2000)}),
+            ],
+        )
+
+    def test_comparison_splits_multiple_currencies_and_detail_requires_selection(self):
         expense = self.add_expense("2026-01-10", "退回商品", 1000, "食品")
         self.ledger.register_refund(expense["id"], 1000, date="2026-02-01")
         self.ledger.add_transaction(
             "2026-01-15", "外币食品", -2000, "食品", currency="USD"
         )
 
-        with self.assertRaisesRegex(ValueError, "多种币种.*CNY、USD"):
-            compare_months(self.ledger, "2026-02", "2026-01")
+        result = compare_months(self.ledger, "2026-02", "2026-01")
+
+        self.assertIsNone(result["currency"])
+        self.assertNotIn("total_cents", result)
+        self.assertEqual(
+            [
+                (
+                    item["currency"],
+                    item["total_cents"],
+                    item["base_total_cents"],
+                    item["delta_cents"],
+                    {
+                        category["category"]: (
+                            category["current_cents"],
+                            category["base_cents"],
+                            category["delta_cents"],
+                        )
+                        for category in item["categories"]
+                    },
+                )
+                for item in result["currencies"]
+            ],
+            [
+                ("CNY", 0, 0, 0, {}),
+                ("USD", 0, 2000, -2000, {"食品": (0, 2000, -2000)}),
+            ],
+        )
         with self.assertRaisesRegex(ValueError, "分类支出包含多种币种"):
             category_transactions(self.ledger, "2026-01", "食品")
+        yuan_rows = category_transactions(
+            self.ledger, "2026-01", "食品", currency="CNY"
+        )
+        dollar_rows = category_transactions(
+            self.ledger, "2026-01", "食品", currency="USD"
+        )
+        self.assertEqual(
+            [(row["currency"], row["amount_cents"]) for row in yuan_rows],
+            [("CNY", 0)],
+        )
+        self.assertEqual(
+            [(row["currency"], row["amount_cents"]) for row in dollar_rows],
+            [("USD", 2000)],
+        )
 
     def test_currency_validation_includes_only_received_linked_refunds(self):
         expense = self.add_expense("2026-01-10", "人民币食品", 1000, "食品")
@@ -163,8 +227,33 @@ class MonthCategoryComparisonTests(unittest.TestCase):
         )
         self.ledger.link_refund(received_refund["id"], expense["id"])
 
-        with self.assertRaisesRegex(ValueError, "多种币种.*CNY、USD"):
-            compare_months(self.ledger, "2026-02", "2026-01")
+        result = compare_months(self.ledger, "2026-02", "2026-01")
+
+        self.assertIsNone(result["currency"])
+        self.assertNotIn("total_cents", result)
+        self.assertEqual(
+            [
+                (
+                    item["currency"],
+                    item["total_cents"],
+                    item["base_total_cents"],
+                    item["delta_cents"],
+                    {
+                        category["category"]: (
+                            category["current_cents"],
+                            category["base_cents"],
+                            category["delta_cents"],
+                        )
+                        for category in item["categories"]
+                    },
+                )
+                for item in result["currencies"]
+            ],
+            [
+                ("CNY", 0, 1000, -1000, {"食品": (0, 1000, -1000)}),
+                ("USD", 0, 0, 0, {}),
+            ],
+        )
         with self.assertRaisesRegex(ValueError, "分类支出包含多种币种"):
             category_transactions(self.ledger, "2026-01", "食品")
 

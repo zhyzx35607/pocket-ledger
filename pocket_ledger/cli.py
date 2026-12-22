@@ -1451,7 +1451,9 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 previous_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
                 comparison_month = current_month
 
-            if args.currency and not args.category:
+            if args.category is not None and not args.category.strip():
+                raise ValueError("分类不能为空")
+            if args.currency and args.category is None:
                 raise ValueError("--currency 需与 --category 一起使用")
             selected_currency = args.currency.strip() if args.currency else None
             if args.currency is not None and not selected_currency:
