@@ -438,7 +438,7 @@ Linux 缺少 Chromium 所需系统库时，可改用 `"$ledger_venv/bin/python" 
 "$ledger_venv/bin/python" -m unittest discover -s tests -v
 ```
 
-如需按现有 CI 流程隔离重跑 CLI、API 和真实浏览器检查，可使用恢复脚本，完整 CI 步骤见 `.github/workflows/ci.yml`。
+如需只针对分类月度对比功能，隔离重跑 CLI、API 和真实浏览器检查，可使用恢复脚本；它不是完整 CI，不会执行 `.github/workflows/ci.yml` 中的其他检查。运行前需完成上文的 `.[browser-smoke]` 安装，并让 `PLAYWRIGHT_BROWSERS_PATH` 指向已有的 Playwright Chromium 缓存（脚本不会下载浏览器）。脚本会在临时目录中创建隔离环境和合成账本，结束时清理其他临时输出，只保留合成数据截图，并打印截图和退出码文件的位置。完整 CI 步骤见 `.github/workflows/ci.yml`。
 
 ```bash
 "$ledger_venv/bin/python" scripts/smoke_ledger_ci_recovery.py
@@ -1165,7 +1165,7 @@ PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright" python3
 运行月度分类对比网页与命令行冒烟测试，验证分类对比、分类交易明细、拆分交易按分类计入，以及次月到账退款回到原消费月份和分类抵扣；流程同时确认空月份和只读行为：
 
 ```bash
-python3 scripts/smoke_month_category_compare.py
+python3 scripts/smoke_category_month_comparison.py
 ```
 
 运行精简的月度分类预算实跑冒烟测试。脚本在临时 SQLite 账本中启动真实网页服务，通过 HTTP API 写入预算和交易，再用命令行读取同一账本，核对指定月份的分类支出、剩余额度、超支状态以及跨月交易隔离：
