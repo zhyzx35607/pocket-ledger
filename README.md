@@ -726,6 +726,30 @@ pocket-ledger upcoming --from-date "$today" --days 150 --db "$bill_db"
 python scripts/smoke_recurring_transactions.py
 ```
 
+仓库还提供固定收支样例和更完整的周期账单冒烟流程。样例脚本会通过正式 CLI 创建一笔合成房租和一笔合成工资；目标账本必须不存在，只有在确认可以丢弃目标文件时才使用 `--reset` 重建。下面的 `TMPDIR` 只用于选择临时目录；未设置时使用 `/tmp`，不会改变应用默认账本位置：
+
+```bash
+recurring_dir="$(mktemp -d "${TMPDIR:-/tmp}/pocket-ledger-recurring-XXXXXX")"
+recurring_db="$recurring_dir/ledger.sqlite3"
+python3 examples/recurring_transactions/seed.py --db "$recurring_db"
+pocket-ledger bill list --db "$recurring_db"
+```
+
+如需验证已经安装的 `pocket-ledger` 命令，可显式设置 `POCKET_LEDGER_CLI`；不设置时，样例脚本会使用当前 Python 环境中的 `pocket_ledger` 模块：
+
+```bash
+POCKET_LEDGER_CLI="$(command -v pocket-ledger)" \
+  python3 examples/recurring_transactions/seed.py --db "$recurring_db" --reset
+```
+
+运行新的周期账单冒烟流程：
+
+```bash
+python3 scripts/smoke_pocket_ledger_recurring.py
+```
+
+该流程会在系统临时目录创建独立账本，依次检查样例准备、未来安排和月份补记预览不改变交易与账期，再检查 `--confirm` 写入两笔真实交易。它会核对预览前后的正式交易列表，并验证确认后再次预览仍只读、再次确认不会重复入账。流程结束时会自动清理临时账本；若要验证指定的已安装 CLI，也可以先设置 `POCKET_LEDGER_CLI` 再运行同一命令。
+
 ### 生成指定月份账目
 
 1. 在“固定账单”（`/bills`）的“查看月份”中选择月份，点击“查看账单”，再点击该月份的“预览并补记”按钮。
@@ -737,6 +761,8 @@ python scripts/smoke_recurring_transactions.py
 账期以账单的首个付款日为起点，按模板当前的周期配置推算，包括编辑过下次付款日的账单。暂停的账单恢复后也可生成指定月份账目。交易日期取账期日期，金额、收支类型、分类和账户取自模板当前设置。
 
 命令行使用 `pocket-ledger bill generate-month --month YYYY-MM` 预览指定月份；默认只读，不会写入交易。核对后追加 `--confirm` 才会为该月待生成的账期创建真实交易，并沿用账单模板当前设置的分类、金额、收支类型和账户，交易日期为账期日期。每次只处理一个月份，逐月预览并确认；旧命令 `bill backfill` 仍作为兼容别名可用。以下示例在独立临时账本中设置包含末期日期的周期安排，再预览并确认 2024 年 12 月和 2025 年 1 月。
+
+不带 `--confirm` 的 `generate-month`、`bill month` 和 `upcoming` 都是只读操作：不会创建交易、账期付款关联或推进账单的下次日期。带上 `--confirm` 后，每个尚未处理的账期最多写入一笔关联的真实交易；历史月份补记不会改写账单当前的下次日期。已支付、已跳过或已经关联交易的账期会被跳过。对同一个月份再次确认时应显示生成 0 笔，不会重复占用预算。预览和确认应分开执行，核对输出无误后再执行带 `--confirm` 的命令。
 
 ```bash
 generation_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本指定月份记账-XXXXXX.sqlite3")"
