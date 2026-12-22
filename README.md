@@ -462,6 +462,22 @@ python3 scripts/smoke_budget_transaction_detail.py
 
 新月份可复制上月已启用的分类预算，复制时只补入目标月份尚未设置的分类；目标月份已有预算（包括已停用的预算）不会被覆盖。预算可暂时停用或恢复：停用后该项不显示在预算进度中，但预算记录和交易都保留；恢复后会按该月现有交易重新计算进度。停用预算不等于删除预算。
 
+### 复制即跑
+
+`examples/monthly_budget/` 提供固定为 2026 年 12 月的合成脱敏交易。运行下面的命令会创建独立账本，导入日用、餐饮和交通三类支出，并设置对应的月预算：
+
+```bash
+python3 examples/monthly_budget/seed.py \
+  --db "${TMPDIR:-/tmp}/pocket-ledger-monthly-budget.sqlite3" \
+  --reset
+```
+
+输出中的日用会处于预算内，餐饮会显示接近预算，交通会显示超支 50 元。重复运行时保留 `--reset`，避免覆盖已有账本。月度预算冒烟命令如下：
+
+```bash
+python3 scripts/smoke_pocket_ledger_monthly_budget.py
+```
+
 命令行支持新增或保存、编辑、删除和按月查看预算。`pocket-ledger budget list --month YYYY-MM` 在该月没有预算时会显示“暂无分类预算”；`pocket-ledger transaction summary --month YYYY-MM` 在该月没有交易时会提示“本月暂无交易”。下面在 `mktemp` 创建的独立临时账本中走一遍可复制执行的路径：先为 2026 年 11 月设置交通预算，再设置 12 月餐饮预算、录入一笔真实支出并查看剩余额度。示例中的 `--db "$demo_db"` 会让命令行和网页共同使用这个临时账本，不会修改个人账本：
 
 可用 `pocket-ledger budget list --month YYYY-MM` 单独查看预算，也可用 `pocket-ledger transaction summary --month YYYY-MM` 查看月度交易摘要与分类预算进度。`pocket-ledger overview --month YYYY-MM` 的月度固定支出概览也会列出该月分类预算进度。
@@ -497,6 +513,12 @@ python3 scripts/smoke_monthly_category_budgets.py
 
 ```bash
 python scripts/smoke_monthly_budget.py
+```
+
+若只需核对 Pocket Ledger 正式模块入口，可运行更精简的月预算端到端冒烟。脚本会在临时账本中设置预算、录入两笔真实支出，并检查预算进度和超支提醒：
+
+```bash
+python3 scripts/smoke_pocket_ledger_monthly_budget.py
 ```
 
 ```bash
