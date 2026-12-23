@@ -125,10 +125,15 @@ class RecurringWebSmokeTest(unittest.TestCase):
         rows = list(csv.reader(io.StringIO(body.decode("utf-8-sig"), newline="")))
         self.assertEqual(
             rows[0],
-            ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"],
+            ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "币种", "账户", "备注"],
         )
-        self.assertEqual([row[2] for row in rows[1:]], ["咖啡", "工资"])
-        self.assertEqual(rows[1][7], "早晨")
+        self.assertEqual([row[2] for row in rows[1:-1]], ["咖啡", "工资"])
+        self.assertEqual(rows[1][6], "CNY")
+        self.assertEqual(rows[1][8], "早晨")
+        self.assertEqual(
+            rows[-1],
+            ["", "", "合计", "", "", "3487.66", "CNY", "", ""],
+        )
 
         page_status, _, page = self.get("/")
         self.assertEqual(page_status, 200)

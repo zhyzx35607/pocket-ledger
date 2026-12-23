@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+from decimal import Decimal
 import os
 from pathlib import Path
 import subprocess
@@ -195,7 +196,7 @@ def main() -> int:
             "--category",
             "餐饮",
         )
-        if "已导出 2 条交易明细（日期：2026-05-01 至 2026-05-15；类别：餐饮）至 " not in output:
+        if "已导出 3 条交易明细（日期：2026-05-01 至 2026-05-15；类别：餐饮）至 " not in output:
             raise AssertionError(f"筛选导出数量不符：\n{output}")
         assert_csv_export(
             destination,
