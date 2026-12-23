@@ -14,6 +14,7 @@ from pocket_ledger.category_budgets.service import monthly_progress
 from pocket_ledger.month_category_comparison.service import (
     category_transactions,
     compare_months,
+    compare_spending_change,
 )
 from pocket_ledger.merchant_summary import list_merchants, merchant_detail
 from pocket_ledger.recurring_bills import Ledger
@@ -416,6 +417,27 @@ def add_recurring_commands(commands):
         "--category", metavar="分类", help="展开该分类两个月的账目，显示日期、金额及关联退款",
     )
     _db_option(compare_months_tx)
+
+    spending_change_tx = actions.add_parser(
+        "spending-change",
+        help="按截至日期比较本月与上月同期分类净支出",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "比较本月月初至截至日期与上月同期的净支出，两个区间均含首尾日期。"
+            "上月没有对应日期时截断至上月月末；分类按净支出差额降序排列。"
+        ),
+        epilog=(
+            "差额为本期减上期，变化率以上期为基数；上期为零时显示新增支出或无变化。\n"
+            "已到账关联退款抵扣原消费日期和分类，即使到账日期晚于截至日期也会抵扣；"
+            "\n待退款、未关联退款、收入和账户转账排除，拆分交易按拆分分类计入。\n"
+            "金额保留两位小数，按币种分别展示，不跨币种合计或进行汇率换算。"
+        ),
+    )
+    spending_change_tx.add_argument(
+        "--as-of", type=_date_argument, metavar="YYYY-MM-DD",
+        help="本月截至日期，默认使用运行机器的本地今天",
+    )
+    _db_option(spending_change_tx)
 
     templates = actions.add_parser("template", help="管理真实交易模板")
     template_actions = templates.add_subparsers(dest="template_action", required=True)
@@ -1411,6 +1433,56 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 print(f"已导出 {count} 条交易明细（{'；'.join(filters)}）至 {args.path}")
             if count == 0:
                 print("未找到符合筛选条件的交易。")
+        elif args.transaction_action == "spending-change":
+            comparison = compare_spending_change(TransactionLedger(db_path), args.as_of)
+            print("本月与上月同期分类净支出变化（按原消费日期）")
+            print(
+                f"上月同期（基准）：{comparison['base_start']} 至 "
+                f"{comparison['base_end']}（含首尾日期）"
+            )
+            print(
+                f"本月截至日（对比）：{comparison['current_start']} 至 "
+                f"{comparison['current_end']}（含首尾日期）"
+            )
+            if comparison["base_end"][-2:] != comparison["current_end"][-2:]:
+                print(f"上月没有对应日期，基准区间已截断至上月月末 {comparison['base_end']}。")
+            print("分类贡献按净支出差额降序排列，增加优先；差额为本期减上期。")
+            print("各币种分别统计，不跨币种合计，不进行汇率换算。")
+            headers = (
+                "分类", "上月同期净支出", "本月截至日净支出",
+                "净支出差额（本期-上期）", "变化率（相对上期）",
+            )
+            groups = comparison["groups"]
+            if not groups:
+                print(" | ".join(headers))
+                print("总计 | 0.00 | 0.00 | 无变化 | 无变化")
+                print("所选区间均无分类净支出，暂无可对比的支出记录。")
+            for group in groups:
+                currency = group["currency"]
+                print(f"金额币种｜{currency}")
+                print(" | ".join(headers))
+                print(
+                    " | ".join((
+                        "总计", _comparison_money(group["base_total_cents"], currency),
+                        _comparison_money(group["total_cents"], currency),
+                        _comparison_delta(group["delta_cents"], currency),
+                        _comparison_change(group["base_total_cents"], group["total_cents"]),
+                    ))
+                )
+                for item in sorted(
+                    group["categories"],
+                    key=lambda item: (-int(item["delta_cents"]), item["category"]),
+                ):
+                    print(
+                        " | ".join((
+                            item["category"], _comparison_money(item["base_cents"], currency),
+                            _comparison_money(item["current_cents"], currency),
+                            _comparison_delta(item["delta_cents"], currency),
+                            _comparison_change(item["base_cents"], item["current_cents"]),
+                        ))
+                    )
+                if not group["categories"]:
+                    print("所选区间均无净分类支出。")
         elif args.transaction_action == "compare-months":
             today = date.today()
             current_month = today.strftime("%Y-%m")

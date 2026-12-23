@@ -1,0 +1,15 @@
+id,date,description,category,kind,amount
+outside-before,2026-03-31,合成范围外支出,餐饮,expense,-999.00
+food-april,2026-04-01,合成四月餐饮,餐饮,expense,-200.00
+transport-april,2026-04-15,合成四月交通,交通,expense,-100.00
+subscription-april,2026-04-15,合成四月订阅,订阅,expense,-30.00
+books-april,2026-04-30,合成四月购书,书籍,expense,-90.00
+food-may,2026-05-01,合成五月餐饮,餐饮,expense,-140.00
+shopping-may,2026-05-10,合成五月购物,购物,expense,-70.00
+subscription-may,2026-05-15,合成五月订阅,订阅,expense,-30.00
+food-last-week,2026-05-18,合成上周餐饮,餐饮,expense,-60.00
+transport-last-week,2026-05-24,合成上周交通,交通,expense,-40.00
+food-this-week,2026-05-25,合成本周餐饮,餐饮,expense,-100.00
+entertainment-this-week,2026-05-31,合成本周娱乐,娱乐,expense,-60.00
+income-may,2026-05-31,合成普通收入,收入,income,2000.00
+outside-after,2026-06-01,合成范围外支出,餐饮,expense,-999.00
