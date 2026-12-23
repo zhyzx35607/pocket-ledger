@@ -13,7 +13,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADERS = ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"]
+HEADERS = ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "币种", "账户", "备注"]
 TOTAL_DESCRIPTION = "合计"
 
 
@@ -100,6 +100,7 @@ def split_total_row(rows: list[dict[str, str]], expected_total_cents: int) -> li
         raise AssertionError("CSV 缺少末尾合计行")
 
     total_row = rows[-1]
+    expected_currency = "CNY" if len(rows) > 1 else ""
     expected_total_row = {
         "交易编号": "",
         "日期": "",
@@ -107,6 +108,7 @@ def split_total_row(rows: list[dict[str, str]], expected_total_cents: int) -> li
         "分类": "",
         "收支类型": "",
         "金额（元）": format_cents(expected_total_cents),
+        "币种": expected_currency,
         "账户": "",
         "备注": "",
     }
@@ -146,6 +148,8 @@ def assert_export_csv(
         )
         if actual_fields != expected_fields:
             raise AssertionError(f"交易 {description!r} 的 CSV 字段不符：{row!r}")
+        if row["币种"] != "CNY":
+            raise AssertionError(f"交易 {description!r} 的币种不符：{row!r}")
         if not row["交易编号"].isdigit():
             raise AssertionError(f"交易 {description!r} 缺少有效交易编号：{row!r}")
 
