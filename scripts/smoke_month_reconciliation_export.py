@@ -22,6 +22,15 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 CLI = os.environ.get("POCKET_LEDGER_CLI") or shutil.which("pocket-ledger") or ""
 HEADERS = ["交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"]
+TOTAL_ROW = {
+    "交易编号": "",
+    "日期": "",
+    "摘要": "合计",
+    "分类": "",
+    "收支类型": "",
+    "账户": "",
+    "备注": "",
+}
 
 
 def command(*args: str) -> list[str]:
@@ -94,6 +103,15 @@ def read_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
         return reader.fieldnames or [], list(reader)
 
 
+def split_total_row(rows: list[dict[str, str]], expected_total: str) -> list[dict[str, str]]:
+    if not rows:
+        raise AssertionError("CSV 缺少末尾合计行")
+    expected_row = {**TOTAL_ROW, "金额（元）": expected_total}
+    if rows[-1] != expected_row:
+        raise AssertionError(f"CSV 末尾合计行不符：期望 {expected_row!r}，实际 {rows[-1]!r}")
+    return rows[:-1]
+
+
 def start_server(db: Path, port: int) -> subprocess.Popen[str]:
     env = os.environ.copy()
     cwd = ROOT
@@ -114,11 +132,12 @@ def start_server(db: Path, port: int) -> subprocess.Popen[str]:
 
 def assert_january_export(path: Path) -> None:
     headers, rows = read_csv(path)
-    if headers != HEADERS or len(rows) != 3:
-        raise AssertionError(f"浏览器 CSV 表头或交易数量不符：{headers!r}，{rows!r}")
-    if any(row["日期"][:7] != "2025-01" for row in rows):
-        raise AssertionError(f"浏览器 CSV 混入了目标月份之外的交易：{rows!r}")
-    rows_by_description = {row["摘要"]: row for row in rows}
+    transaction_rows = split_total_row(rows, "3441.99")
+    if headers != HEADERS or len(transaction_rows) != 3:
+        raise AssertionError(f"CSV 表头或交易数量不符：{headers!r}，{rows!r}")
+    if any(row["日期"][:7] != "2025-01" for row in transaction_rows):
+        raise AssertionError(f"CSV 混入了目标月份之外的交易：{transaction_rows!r}")
+    rows_by_description = {row["摘要"]: row for row in transaction_rows}
     expected = {
         "新年收入": ("2025-01-01", "薪资", "收入", "3500.00"),
         "多行备注咖啡": ("2025-01-15", "餐饮", "支出", "-12.34"),
@@ -127,15 +146,15 @@ def assert_january_export(path: Path) -> None:
     for description, fields in expected.items():
         row = rows_by_description.get(description)
         if row is None:
-            raise AssertionError(f"浏览器 CSV 缺少交易 {description!r}：{rows!r}")
+            raise AssertionError(f"CSV 缺少交易 {description!r}：{rows!r}")
         actual = (row["日期"], row["分类"], row["收支类型"], row["金额（元）"])
         if actual != fields:
-            raise AssertionError(f"浏览器 CSV 交易 {description!r} 字段不符：{actual!r}")
+            raise AssertionError(f"CSV 交易 {description!r} 字段不符：{actual!r}")
         if not row["交易编号"] or row["账户"] != "日常账户":
-            raise AssertionError(f"浏览器 CSV 交易 {description!r} 编号或账户未保留：{row!r}")
+            raise AssertionError(f"CSV 交易 {description!r} 编号或账户未保留：{row!r}")
     if rows_by_description["多行备注咖啡"]["备注"] != "第一行备注\n第二行：燕麦奶":
         raise AssertionError(
-            f"浏览器 CSV 中文换行备注未完整保留：{rows_by_description['多行备注咖啡']!r}"
+            f"CSV 中文换行备注未完整保留：{rows_by_description['多行备注咖啡']!r}"
         )
 
 
@@ -191,7 +210,8 @@ def browser_download_exports(db: Path, work: Path) -> None:
                 empty_path = work / "browser-2025-03.csv"
                 empty.save_as(empty_path)
                 empty_headers, empty_rows = read_csv(empty_path)
-                if empty_headers != HEADERS or empty_rows:
+                empty_transaction_rows = split_total_row(empty_rows, "0.00")
+                if empty_headers != HEADERS or empty_transaction_rows:
                     raise AssertionError(
                         f"浏览器空月份 CSV 表头或内容不符：{empty_headers!r}，{empty_rows!r}"
                     )
@@ -243,29 +263,7 @@ def main() -> None:
             raise AssertionError(f"CLI 导出月份或数量不符：\n{exported.stdout}")
         if str(destination) not in exported.stdout or not destination.is_file():
             raise AssertionError(f"CLI 未创建指定导出文件：\n{exported.stdout}")
-        headers, rows = read_csv(destination)
-        if headers != HEADERS or len(rows) != 3:
-            raise AssertionError(f"CSV 表头或交易数量不符：{headers!r}，{rows!r}")
-        if any(row["日期"][:7] != "2025-01" for row in rows):
-            raise AssertionError(f"CSV 混入了目标月份之外的交易：{rows!r}")
-
-        rows_by_description = {row["摘要"]: row for row in rows}
-        expected = {
-            "新年收入": ("2025-01-01", "薪资", "收入", "3500.00"),
-            "多行备注咖啡": ("2025-01-15", "餐饮", "支出", "-12.34"),
-            "月末采购": ("2025-01-31", "食品", "支出", "-45.67"),
-        }
-        for description, fields in expected.items():
-            row = rows_by_description.get(description)
-            if row is None:
-                raise AssertionError(f"CSV 缺少交易 {description!r}：{rows!r}")
-            actual = (row["日期"], row["分类"], row["收支类型"], row["金额（元）"])
-            if actual != fields:
-                raise AssertionError(f"交易 {description!r} 字段不符：{actual!r}")
-            if not row["交易编号"] or row["账户"] != "日常账户":
-                raise AssertionError(f"交易 {description!r} 编号或账户未保留：{row!r}")
-        if rows_by_description["多行备注咖啡"]["备注"] != "第一行备注\n第二行：燕麦奶":
-            raise AssertionError(f"中文换行备注未完整保留：{rows_by_description['多行备注咖啡']!r}")
+        assert_january_export(destination)
 
         empty_destination = work / "exports" / "empty.csv"
         empty_export = run_cli(
@@ -274,7 +272,8 @@ def main() -> None:
         if "已导出 2025-03 月 0 条交易明细" not in empty_export.stdout:
             raise AssertionError(f"空月份导出数量不符：\n{empty_export.stdout}")
         empty_headers, empty_rows = read_csv(empty_destination)
-        if empty_headers != HEADERS or empty_rows:
+        empty_transaction_rows = split_total_row(empty_rows, "0.00")
+        if empty_headers != HEADERS or empty_transaction_rows:
             raise AssertionError(f"空月份 CSV 表头或内容不符：{empty_headers!r}，{empty_rows!r}")
 
         browser_download_exports(db, work)

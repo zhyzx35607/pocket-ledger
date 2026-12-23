@@ -1003,7 +1003,7 @@ class Ledger:
         to_date: str | None = None,
         category: str | None = None,
     ) -> int:
-        """按月份、日期范围或分类导出逐笔交易明细为 CSV。"""
+        """按筛选条件导出逐笔交易明细和分币种合计，并返回明细笔数。"""
         if month:
             month = _month(month)
         records = self.transactions(
@@ -1018,15 +1018,30 @@ class Ledger:
             stream = destination
         try:
             writer = csv.writer(stream, lineterminator="\n")
-            writer.writerow(("交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "账户", "备注"))
+            writer.writerow((
+                "交易编号", "日期", "摘要", "分类", "收支类型", "金额（元）", "币种", "账户", "备注",
+            ))
             labels = {"income": "收入", "expense": "支出", "refund": "退款", "refund_pending": "待退款"}
+            totals_by_currency_cents: dict[str, int] = {}
             for record in records:
+                amount_cents = int(record["amount_cents"])
+                currency = str(record["currency"])
+                totals_by_currency_cents[currency] = (
+                    totals_by_currency_cents.get(currency, 0) + amount_cents
+                )
                 writer.writerow((
                     record["id"], record["date"], record["description"], record["category"],
                     labels.get(str(record["kind"]), record["kind"]),
-                    self._format_csv_money(int(record["amount_cents"])),
+                    self._format_csv_money(amount_cents), currency,
                     record.get("account_name") or "", record.get("note") or "",
                 ))
+            if totals_by_currency_cents:
+                for currency, total_cents in sorted(totals_by_currency_cents.items()):
+                    writer.writerow((
+                        "", "", "合计", "", "", self._format_csv_money(total_cents), currency, "", "",
+                    ))
+            else:
+                writer.writerow(("", "", "合计", "", "", "0.00", "", "", ""))
             return len(records)
         finally:
             if close_stream:

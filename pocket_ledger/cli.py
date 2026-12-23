@@ -385,7 +385,7 @@ def add_recurring_commands(commands):
         help="连续汇总月数，须为正整数；默认 1 个月，范围截至 --month",
     )
     _db_option(cashflow_tx)
-    export_tx = actions.add_parser("export", help="按月份、日期范围或类别导出逐笔交易 CSV")
+    export_tx = actions.add_parser("export", help="按筛选条件导出交易 CSV，并附金额合计")
     export_tx.add_argument("path", type=Path, metavar="CSV_PATH", help="CSV 导出路径")
     month_filter = export_tx.add_mutually_exclusive_group()
     month_filter.add_argument("--month", type=_month_argument, metavar="YYYY-MM", help="要导出的交易月份")
@@ -1409,6 +1409,8 @@ def run_recurring_command(args, db_path: str | Path) -> int:
                 if category:
                     filters.append(f"类别：{category}")
                 print(f"已导出 {count} 条交易明细（{'；'.join(filters)}）至 {args.path}")
+            if count == 0:
+                print("未找到符合筛选条件的交易。")
         elif args.transaction_action == "compare-months":
             today = date.today()
             current_month = today.strftime("%Y-%m")
