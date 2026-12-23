@@ -103,6 +103,181 @@ def compare_months(
     }
 
 
+def compare_spending_change(
+    ledger: Ledger, as_of: str | date | None = None
+) -> dict[str, Any]:
+    """按币种比较本月截至指定日期与上月同期的分类净支出。
+
+    日期范围包含首尾，上月没有对应日期时截断到月末。退款沿用账本的原消费
+    归属口径：全部已到账关联退款抵扣原支出，不按截至日期截断退款到账时间。
+    待退款、未关联退款、收入和转账不抵扣净支出，也不进行跨币种换算。
+    """
+    if as_of is None:
+        comparison_date = date.today()
+    elif isinstance(as_of, date):
+        comparison_date = date(as_of.year, as_of.month, as_of.day)
+    else:
+        try:
+            comparison_date = date.fromisoformat(as_of)
+        except (TypeError, ValueError):
+            raise ValueError("截至日期必须是有效的 YYYY-MM-DD 日期") from None
+        if comparison_date.isoformat() != as_of:
+            raise ValueError("截至日期必须是有效的 YYYY-MM-DD 日期")
+
+    current_start = comparison_date.replace(day=1)
+    try:
+        previous_month_end = current_start - timedelta(days=1)
+    except OverflowError:
+        raise ValueError("截至日期所在月份没有可比较的上月") from None
+    base_start = previous_month_end.replace(day=1)
+    base_end = previous_month_end.replace(
+        day=min(comparison_date.day, previous_month_end.day)
+    )
+    current_start_text = current_start.isoformat()
+    current_end_text = comparison_date.isoformat()
+    base_start_text = base_start.isoformat()
+    base_end_text = base_end.isoformat()
+
+    with ledger._connection() as db:
+        transactions, links = ledger._refund_state(db)
+        transaction_currencies = {
+            str(row["id"]): str(row["currency"])
+            for row in db.execute("SELECT id, currency FROM transactions")
+        }
+        splits = [
+            dict(row)
+            for row in db.execute(
+                "SELECT s.transaction_id, s.category, s.amount_cents FROM splits s "
+                "JOIN transactions t ON t.id = s.transaction_id "
+                "WHERE t.kind = 'expense' ORDER BY s.position, s.id"
+            )
+        ]
+        allocations = [
+            dict(row)
+            for row in db.execute(
+                "SELECT refund_id, category, amount_cents FROM refund_allocations "
+                "ORDER BY position, id"
+            )
+        ]
+
+    by_id = {str(item["id"]): item for item in transactions}
+    expense_ids = {
+        str(item["id"])
+        for item in transactions
+        if item.get("kind") == "expense"
+        and (
+            current_start_text <= str(item["date"]) <= current_end_text
+            or base_start_text <= str(item["date"]) <= base_end_text
+        )
+    }
+    selected_links = [
+        link for link in links if str(link["expense_id"]) in expense_ids
+    ]
+    for link in selected_links:
+        refund_id = str(link["refund_id"])
+        expense_id = str(link["expense_id"])
+        refund = by_id.get(refund_id)
+        if (
+            refund
+            and refund.get("kind") == "refund"
+            and transaction_currencies[refund_id]
+            != transaction_currencies[expense_id]
+        ):
+            currency_names = "、".join(
+                sorted(
+                    {
+                        transaction_currencies[refund_id],
+                        transaction_currencies[expense_id],
+                    }
+                )
+            )
+            raise ValueError(
+                f"关联退款包含多种币种（{currency_names}），不支持跨币种抵扣净支出"
+            )
+
+    groups = []
+    currencies = {transaction_currencies[expense_id] for expense_id in expense_ids}
+    for currency in sorted(currencies):
+        group_expense_ids = {
+            expense_id
+            for expense_id in expense_ids
+            if transaction_currencies[expense_id] == currency
+        }
+        group_links = [
+            link
+            for link in selected_links
+            if str(link["expense_id"]) in group_expense_ids
+            and transaction_currencies[str(link["refund_id"])] == currency
+        ]
+        group_refund_ids = {str(link["refund_id"]) for link in group_links}
+        group_transactions = [
+            item
+            for item in transactions
+            if str(item["id"]) in group_expense_ids | group_refund_ids
+        ]
+        group_splits = [
+            split
+            for split in splits
+            if str(split["transaction_id"]) in group_expense_ids
+        ]
+        summary = calculate_summary(
+            group_transactions,
+            group_links,
+            current_start_text[:7],
+            group_splits,
+            allocations,
+        )
+        base_summary = calculate_summary(
+            group_transactions,
+            group_links,
+            base_start_text[:7],
+            group_splits,
+            allocations,
+        )
+        current_by_category = {
+            str(item["category"]): int(item["net_expense_cents"])
+            for item in summary["categories"]
+        }
+        base_by_category = {
+            str(item["category"]): int(item["net_expense_cents"])
+            for item in base_summary["categories"]
+        }
+        categories = []
+        for category in current_by_category.keys() | base_by_category.keys():
+            current_cents = current_by_category.get(category, 0)
+            base_cents = base_by_category.get(category, 0)
+            if current_cents == 0 and base_cents == 0:
+                continue
+            categories.append(
+                {
+                    "category": category,
+                    "current_cents": current_cents,
+                    "base_cents": base_cents,
+                    "delta_cents": current_cents - base_cents,
+                }
+            )
+        categories.sort(key=lambda item: (-item["delta_cents"], item["category"]))
+        total_cents = int(summary["consumption"]["net_expense_cents"])
+        base_total_cents = int(base_summary["consumption"]["net_expense_cents"])
+        groups.append(
+            {
+                "currency": currency,
+                "total_cents": total_cents,
+                "base_total_cents": base_total_cents,
+                "delta_cents": total_cents - base_total_cents,
+                "categories": categories,
+            }
+        )
+
+    return {
+        "current_start": current_start_text,
+        "current_end": current_end_text,
+        "base_start": base_start_text,
+        "base_end": base_end_text,
+        "groups": groups,
+    }
+
+
 def category_transactions(
     ledger: Ledger, month: str, category: str
 ) -> list[dict[str, Any]]:
@@ -255,4 +430,4 @@ def category_transactions(
     return results
 
 
-__all__ = ["category_transactions", "compare_months"]
+__all__ = ["category_transactions", "compare_months", "compare_spending_change"]
