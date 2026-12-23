@@ -344,6 +344,65 @@ CSV 使用 UTF-8 BOM 编码，表头及含义如下：
 
 导出的 CSV 在逐笔交易明细后按币种附加合计行，每种币种各一行。合计行的“摘要”为“合计”，金额为该币种已导出交易金额的带符号总和；不同币种不会合并求和或相互换算。没有匹配记录时仍会生成表头和一行合计，金额为 0.00、币种留空；CLI 会显示“已导出 0 条交易明细”并提示“未找到符合筛选条件的交易”，导出行数只统计交易明细。导出只读取账本，不会修改交易。分类筛选沿用账目查询规则，拆分支出按拆分分类匹配，但每笔原交易仍只导出一行，保留完整原金额。
 
+### 日期范围与分类筛选的可核对示例
+
+下面的示例使用正式 `pocket-ledger` CLI 在临时账本中写入六笔账目，再从同一个账本导出。日期范围 `2026-05-01` 至 `2026-05-15` 两端都包含；分类筛选为 `餐饮`，因此会命中起始日、结束日和范围内的外币午餐，排除 `交通`、范围前和范围后的餐饮账目：
+
+```bash
+demo_db="$(mktemp "${TMPDIR:-/tmp}/口袋账本日期分类导出-XXXXXX.sqlite3")"
+pocket-ledger transaction add --date 2026-05-01 --description "期初咖啡" \
+  --amount -12.34 --category 餐饮 --note "筛选起始日" --currency CNY --db "$demo_db"
+pocket-ledger transaction add --date 2026-05-15 --description "期末午餐" \
+  --amount -28.00 --category 餐饮 --note "筛选结束日" --currency CNY --db "$demo_db"
+pocket-ledger transaction add --date 2026-05-10 --description "日期内交通" \
+  --amount -3.50 --category 交通 --currency CNY --db "$demo_db"
+pocket-ledger transaction add --date 2026-05-12 --description "外币午餐" \
+  --amount -10.00 --category 餐饮 --currency USD --db "$demo_db"
+pocket-ledger transaction add --date 2026-04-30 --description "日期前餐饮" \
+  --amount -8.00 --category 餐饮 --currency CNY --db "$demo_db"
+pocket-ledger transaction add --date 2026-05-16 --description "日期后餐饮" \
+  --amount -19.00 --category 餐饮 --currency CNY --db "$demo_db"
+
+pocket-ledger transaction export /tmp/餐饮筛选.csv \
+  --from-date 2026-05-01 --to-date 2026-05-15 --category 餐饮 --db "$demo_db"
+```
+
+导出命令的实际 CLI 提示如下，清楚显示日期两端和分类条件，以及命中的 3 条交易：
+
+```text
+已导出 3 条交易明细（日期：2026-05-01 至 2026-05-15；类别：餐饮）至 /tmp/餐饮筛选.csv
+```
+
+`/tmp/餐饮筛选.csv`（以下为去掉 UTF-8 BOM 后的 CSV 原文）为：
+
+```csv
+交易编号,日期,摘要,分类,收支类型,金额（元）,币种,账户,备注
+2,2026-05-15,期末午餐,餐饮,支出,-28.00,CNY,,筛选结束日
+4,2026-05-12,外币午餐,餐饮,支出,-10.00,USD,,
+1,2026-05-01,期初咖啡,餐饮,支出,-12.34,CNY,,筛选起始日
+,,合计,,,-40.34,CNY,,
+,,合计,,,-10.00,USD,,
+```
+
+因此，`2026-05-01` 和 `2026-05-15` 的边界记录均保留，`交通` 分类以及日期范围外的三笔餐饮记录均被排除；CNY 和 USD 的合计分别为 `-40.34` 和 `-10.00`，不会跨币种相加。若筛选不存在的分类，仍会生成表头和零合计：
+
+```bash
+pocket-ledger transaction export /tmp/空结果.csv \
+  --from-date 2026-05-01 --to-date 2026-05-15 --category 不存在的分类 --db "$demo_db"
+```
+
+```text
+已导出 0 条交易明细（日期：2026-05-01 至 2026-05-15；类别：不存在的分类）至 /tmp/空结果.csv
+未找到符合筛选条件的交易。
+```
+
+```csv
+交易编号,日期,摘要,分类,收支类型,金额（元）,币种,账户,备注
+,,合计,,,0.00,,,
+```
+
+CI 执行的日期范围与分类筛选冒烟命令是 `python scripts/smoke_transaction_csv_export.py`。该脚本会在临时账本中用同一组正式 CLI 命令写入上述六笔账目，并打印命令追踪、两次 CLI 输出和实际 CSV 原文，便于核对脚本与本节示例一致。脚本原有的筛选边界、分类集合、字段与 UTF-8 BOM、分币种合计、空结果以及账本只读快照断言均保留并通过；本次仅增加证据输出，没有删除或弱化断言。
+
 ## 按关键词批量归类未分类交易
 
 可通过网页首页或 `pocket-ledger transaction categorize-batch` 整理**已经入账**、当前分类为“未分类”的交易：先按摘要关键词及可选日期范围生成只读预览，核对后再显式确认，统一归入已有分类。这不是 CSV 导入预览中的逐行编辑，不会重新导入交易，也不会新增自动分类规则。

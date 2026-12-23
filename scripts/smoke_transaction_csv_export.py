@@ -7,6 +7,7 @@ import csv
 from decimal import Decimal
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,11 @@ HEADERS = ["交易编号", "日期", "摘要", "分类", "收支类型", "金额
 TOTAL_DESCRIPTION = "合计"
 
 
-def run_cli(db_path: Path, *arguments: str | Path) -> str:
+def run_cli(
+    db_path: Path,
+    *arguments: str | Path,
+    trace: list[str] | None = None,
+) -> str:
     command = [
         sys.executable,
         "-m",
@@ -26,6 +31,8 @@ def run_cli(db_path: Path, *arguments: str | Path) -> str:
         "--db",
         str(db_path),
     ]
+    if trace is not None:
+        trace.append(shlex.join(command))
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
     result = subprocess.run(
@@ -53,6 +60,7 @@ def add_transaction(
     category: str,
     note: str = "",
     currency: str = "CNY",
+    trace: list[str] | None = None,
 ) -> None:
     run_cli(
         db_path,
@@ -70,6 +78,7 @@ def add_transaction(
         note,
         "--currency",
         currency,
+        trace=trace,
     )
 
 
@@ -171,16 +180,43 @@ def assert_database_unchanged(db_path: Path, before: bytes, context: str) -> Non
         raise AssertionError(f"{context}改变了账本文件内容")
 
 
+def print_evidence(
+    cli_trace: list[str],
+    filtered_output: str,
+    filtered_csv: Path,
+    empty_output: str,
+    empty_csv: Path,
+) -> None:
+    print("\n验证证据：临时账本由正式 pocket_ledger CLI 写入并导出。")
+    for command in cli_trace:
+        print(f"$ {command}")
+    print("\n日期范围 + 分类筛选 CLI 输出：")
+    print(filtered_output.strip())
+    print("日期范围 + 分类筛选 CSV（去掉 UTF-8 BOM 后的原文）：")
+    print(filtered_csv.read_text(encoding="utf-8-sig").rstrip())
+    print("\n空分类筛选 CLI 输出：")
+    print(empty_output.strip())
+    print("空分类筛选 CSV（去掉 UTF-8 BOM 后的原文）：")
+    print(empty_csv.read_text(encoding="utf-8-sig").rstrip())
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="transaction-csv-export-") as folder:
         work = Path(folder)
         db_path = work / "账本.sqlite3"
-        add_transaction(db_path, "2026-05-01", "期初咖啡", "-12.34", "餐饮", "筛选起始日")
-        add_transaction(db_path, "2026-05-15", "期末午餐", "-28.00", "餐饮", "筛选结束日")
-        add_transaction(db_path, "2026-05-10", "日期内交通", "-3.50", "交通")
-        add_transaction(db_path, "2026-05-12", "外币午餐", "-10.00", "餐饮", currency="USD")
-        add_transaction(db_path, "2026-04-30", "日期前餐饮", "-8.00", "餐饮")
-        add_transaction(db_path, "2026-05-16", "日期后餐饮", "-19.00", "餐饮")
+        cli_trace: list[str] = []
+        add_transaction(
+            db_path, "2026-05-01", "期初咖啡", "-12.34", "餐饮", "筛选起始日", trace=cli_trace
+        )
+        add_transaction(
+            db_path, "2026-05-15", "期末午餐", "-28.00", "餐饮", "筛选结束日", trace=cli_trace
+        )
+        add_transaction(db_path, "2026-05-10", "日期内交通", "-3.50", "交通", trace=cli_trace)
+        add_transaction(
+            db_path, "2026-05-12", "外币午餐", "-10.00", "餐饮", currency="USD", trace=cli_trace
+        )
+        add_transaction(db_path, "2026-04-30", "日期前餐饮", "-8.00", "餐饮", trace=cli_trace)
+        add_transaction(db_path, "2026-05-16", "日期后餐饮", "-19.00", "餐饮", trace=cli_trace)
         database_snapshot = db_path.read_bytes()
 
         destination = work / "餐饮筛选.csv"
@@ -195,6 +231,7 @@ def main() -> int:
             "2026-05-15",
             "--category",
             "餐饮",
+            trace=cli_trace,
         )
         if "已导出 3 条交易明细（日期：2026-05-01 至 2026-05-15；类别：餐饮）至 " not in output:
             raise AssertionError(f"筛选导出数量不符：\n{output}")
@@ -221,6 +258,7 @@ def main() -> int:
             "2026-05-15",
             "--category",
             "不存在的分类",
+            trace=cli_trace,
         )
         if "已导出 0 条交易明细（日期：2026-05-01 至 2026-05-15；类别：不存在的分类）至 " not in empty_output:
             raise AssertionError(f"空筛选导出数量不符：\n{empty_output}")
@@ -228,8 +266,12 @@ def main() -> int:
             raise AssertionError(f"空筛选提示缺少无匹配交易说明：\n{empty_output}")
         assert_csv_export(empty_destination, {}, {})
         assert_database_unchanged(db_path, database_snapshot, "空结果导出")
+        print_evidence(cli_trace, output, destination, empty_output, empty_destination)
 
-    print("交易 CSV 导出冒烟通过：筛选边界、合计行、CLI 提示和只读行为均正确。")
+    print(
+        "交易 CSV 导出冒烟通过：筛选边界、分类集合、字段/BOM、分币种合计、"
+        "空结果和只读快照断言均保留并通过。"
+    )
     return 0
 
 
